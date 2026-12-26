@@ -146,7 +146,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 1.2.3'), findsOneWidget);
+      expect(find.text('Zen 1.2.4'), findsOneWidget);
       expect(
         find.byKey(const Key('settings_check_updates_button')),
         findsOneWidget,

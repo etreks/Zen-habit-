@@ -568,31 +568,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _handleExportJson() async {
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+    });
     try {
-      final jsonStr = await ExportImportService.exportToJson(widget.db);
+      await widget.db.reconcileExpiredTimedSessions();
+      try {
+        await _accountService.syncNow().timeout(const Duration(seconds: 6));
+      } catch (_) {}
+
+      final snap = await ExportImportService.exportSnapshot(widget.db);
+      final jsonStr = snap.json;
+
+      final now = DateTime.now();
+      final stamp = '${now.year.toString().padLeft(4, '0')}-'
+          '${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}_'
+          '${now.hour.toString().padLeft(2, '0')}'
+          '${now.minute.toString().padLeft(2, '0')}'
+          '${now.second.toString().padLeft(2, '0')}';
+      final fileName = 'zen_backup_$stamp.json';
+
       String? savedPath;
       try {
-        final dir = await getApplicationDocumentsDirectory();
-        savedPath = p.join(dir.path, 'zen_export_v1.json');
-        await File(savedPath).writeAsString(jsonStr);
+        final docsDir = await getApplicationDocumentsDirectory();
+        final exportsDir = Directory(p.join(docsDir.path, 'exports'));
+        if (!exportsDir.existsSync()) {
+          await exportsDir.create(recursive: true);
+        }
+        try {
+          for (final entity in exportsDir.listSync()) {
+            if (entity is File && entity.path.endsWith('.json')) {
+              await entity.delete();
+            }
+          }
+        } catch (_) {}
+        savedPath = p.join(exportsDir.path, fileName);
+        await File(savedPath).writeAsString(jsonStr, flush: true);
       } catch (_) {}
+
       await Clipboard.setData(ClipboardData(text: jsonStr));
       if (savedPath != null && File(savedPath).existsSync()) {
         try {
           await Share.shareXFiles(
-            [XFile(savedPath)],
-            subject: 'Zen Data Backup',
+            [
+              XFile(
+                savedPath,
+                mimeType: 'application/json',
+                name: fileName,
+              ),
+            ],
+            subject: 'Zen Backup ($stamp)',
           );
         } catch (_) {}
       }
       if (mounted) {
+        final rangeText = snap.latestDataDate != null
+            ? 'up to ${snap.latestDataDate} · ${snap.sessionCount} sessions'
+            : '${snap.habitCount} chats';
         setState(() {
-          _statusMessage = 'Exported JSON backup (copied to clipboard).';
+          _busy = false;
+          _statusMessage = 'Exported $fileName ($rangeText).';
         });
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _statusMessage = 'Export failed: $e');
+        setState(() {
+          _busy = false;
+          _statusMessage = 'Export failed: $e';
+        });
+      }
+    } finally {
+      if (mounted && _busy) {
+        setState(() => _busy = false);
       }
     }
   }

@@ -749,7 +749,7 @@
               email,
               category,
               message,
-              appVersion: "1.2.3",
+              appVersion: "1.2.4",
               platform: /iPhone|iPad|iPod/i.test(navigator.userAgent) ? "ios-pwa" : "web"
             })
           });
@@ -1472,7 +1472,7 @@
               <div class="m3-badge">i</div>
               <div class="m3-tile-text">
                 <div class="m3-tile-title">App version</div>
-                <div class="m3-tile-sub">Zen 1.2.3 (Web &amp; Desktop)</div>
+                <div class="m3-tile-sub">Zen 1.2.4 (Web &amp; Desktop)</div>
               </div>
             </div>
             <button class="m3-tile" id="btn-send-feedback">
@@ -1670,12 +1670,43 @@
     `;
   }
 
-  function exportBackupJson() {
+  async function exportBackupJson() {
+    reconcileTimers();
+    if (auth?.token) {
+      await syncWithServer(false);
+    }
+    const now = new Date();
+    const sortedSessions = [...(state.sessions || [])].sort(
+      (a, b) => (b.startedAt || 0) - (a.startedAt || 0)
+    );
+    const sortedBlocks = [...(state.sessionBlocks || [])].sort(
+      (a, b) => (b.startedAt || 0) - (a.startedAt || 0)
+    );
+    const dates = sortedSessions
+      .map((s) => String(s.localDate || "").trim())
+      .filter(Boolean)
+      .sort();
+    const earliestDataDate = dates.length ? dates[0] : null;
+    const latestDataDate = dates.length ? dates[dates.length - 1] : null;
+    const stamp = `${localDateKey(now)}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+
     const jsonStr = JSON.stringify(
       {
+        exportVersion: 1,
         schemaVersion: 3,
-        exportedAt: new Date().toISOString(),
-        ...state
+        exportedAt: now.toISOString(),
+        exportedLocalDate: localDateKey(now),
+        earliestDataDate,
+        latestDataDate,
+        counts: {
+          habits: (state.habits || []).length,
+          sessions: sortedSessions.length,
+          sessionBlocks: sortedBlocks.length,
+          bottlenecks: (state.bottlenecks || []).length
+        },
+        ...state,
+        sessions: sortedSessions,
+        sessionBlocks: sortedBlocks
       },
       null,
       2
@@ -1685,7 +1716,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `zen_backup_${localDateKey()}.json`;
+      a.download = `zen_backup_${stamp}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1694,7 +1725,11 @@
     if (navigator.clipboard) {
       navigator.clipboard.writeText(jsonStr).catch(() => {});
     }
-    showToast("Backup downloaded & copied to clipboard.");
+    showToast(
+      latestDataDate
+        ? `Backup exported (up to ${latestDataDate} · ${sortedSessions.length} sessions).`
+        : "Backup downloaded & copied to clipboard."
+    );
   }
 
   function importBackupJson(rawText) {

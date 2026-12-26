@@ -5,29 +5,87 @@ import 'package:drift/drift.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
 
+class ExportSnapshot {
+  final String json;
+  final String exportedLocalDate;
+  final String? earliestDataDate;
+  final String? latestDataDate;
+  final int habitCount;
+  final int sessionCount;
+  final int bottleneckCount;
+
+  const ExportSnapshot({
+    required this.json,
+    required this.exportedLocalDate,
+    required this.earliestDataDate,
+    required this.latestDataDate,
+    required this.habitCount,
+    required this.sessionCount,
+    required this.bottleneckCount,
+  });
+}
+
 class ExportImportService {
   static const int currentExportVersion = 1;
 
-  /// Exports all database tables to a structured JSON string including
-  /// `exportVersion` and `schemaVersion`.
-  static Future<String> exportToJson(AppDatabase db) async {
+  static String _toLocalDateKey(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  /// Exports all database tables up to the latest second, reconciling any
+  /// finished timers first, sorting sessions newest-first, and including
+  /// `earliestDataDate` / `latestDataDate` metadata at the top.
+  static Future<ExportSnapshot> exportSnapshot(AppDatabase db) async {
+    try {
+      await db.reconcileExpiredTimedSessions();
+    } catch (_) {
+      // Safe fallback for older schema migration test databases.
+    }
+
+    final now = DateTime.now();
     final habitsList = await db.getAllHabits();
     final sessionsList = await (db.select(db.sessions)
-          ..orderBy([(s) => OrderingTerm.asc(s.startedAt)]))
+          ..orderBy([(s) => OrderingTerm.desc(s.startedAt)]))
         .get();
     final blocksList = await (db.select(db.sessionBlocks)
-          ..orderBy([(b) => OrderingTerm.asc(b.startedAt)]))
+          ..orderBy([(b) => OrderingTerm.desc(b.startedAt)]))
         .get();
     final repLogsList = await (db.select(db.repLogs)
-          ..orderBy([(r) => OrderingTerm.asc(r.loggedAt)]))
+          ..orderBy([(r) => OrderingTerm.desc(r.loggedAt)]))
         .get();
     final calendarLinksList = await db.getAllCalendarLinks();
     final settingsMap = await db.getAllSettingsMap();
 
+    final allDates = <String>[
+      for (final s in sessionsList)
+        if (s.localDate.trim().isNotEmpty) s.localDate.trim(),
+      for (final r in repLogsList)
+        if (r.localDate.trim().isNotEmpty) r.localDate.trim(),
+    ]..sort();
+    final earliestDate = allDates.isEmpty ? null : allDates.first;
+    final latestDate = allDates.isEmpty ? null : allDates.last;
+    final bottleneckCount = settingsMap.keys
+        .where((k) => k.startsWith('bottleneck:'))
+        .length;
+    final exportedLocalDate = _toLocalDateKey(now);
+
     final payload = <String, dynamic>{
       'exportVersion': currentExportVersion,
       'schemaVersion': db.schemaVersion,
-      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'exportedAt': now.toUtc().toIso8601String(),
+      'exportedLocalDate': exportedLocalDate,
+      'earliestDataDate': earliestDate,
+      'latestDataDate': latestDate,
+      'counts': {
+        'habits': habitsList.length,
+        'sessions': sessionsList.length,
+        'sessionBlocks': blocksList.length,
+        'repLogs': repLogsList.length,
+        'bottlenecks': bottleneckCount,
+      },
       'habits': habitsList
           .map((h) => {
                 'id': h.id,
@@ -108,7 +166,22 @@ class ExportImportService {
       'settings': settingsMap,
     };
 
-    return const JsonEncoder.withIndent('  ').convert(payload);
+    return ExportSnapshot(
+      json: const JsonEncoder.withIndent('  ').convert(payload),
+      exportedLocalDate: exportedLocalDate,
+      earliestDataDate: earliestDate,
+      latestDataDate: latestDate,
+      habitCount: habitsList.length,
+      sessionCount: sessionsList.length,
+      bottleneckCount: bottleneckCount,
+    );
+  }
+
+  /// Exports all database tables to a structured JSON string including
+  /// `exportVersion`, `schemaVersion`, and `latestDataDate`.
+  static Future<String> exportToJson(AppDatabase db) async {
+    final snapshot = await exportSnapshot(db);
+    return snapshot.json;
   }
 
   /// Exports directly from a raw SQLite file (e.g. `habits.backup-v{N}.sqlite` on the
