@@ -1,0 +1,54 @@
+name: habit_chats
+description: "Zen — A calm, minimalist conscious time tracker with customizable focus chats, bottlenecks, and stats."
+publish_to: 'none'
+
+# Track app version (versionName+versionCode) separately from Drift schemaVersion.
+version: 1.2.3+10
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  drift: ^2.22.1
+  sqlite3_flutter_libs: ^0.5.27
+  sqlite3: ^2.5.0
+  path_provider: ^2.1.5
+  path: ^1.9.0
+  intl: ^0.19.0
+  uuid: ^4.5.1
+  google_sign_in: ^6.2.2
+  googleapis: ^13.2.0
+  http: ^1.2.2
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.10.0
+  connectivity_plus: ^6.1.1
+  share_plus: ^10.1.3
+  file_picker: ^8.1.7
+
+dependency_overrides:
+  path_provider_android: ">=2.2.15 <2.3.0"
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  drift_dev: ^2.22.1
+  build_runner: ^2.4.13
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/zen_wordmark.png
+    - assets/images/zen_lotus.png
+  fonts:
+    - family: HelveticaNeue
+      fonts:
+        - asset: assets/fonts/HelveticaNeue-Medium.ttf
+          weight: 500
+    - family: Helvetica
+      fonts:
+        - asset: assets/fonts/Helvetica-Regular.ttf
+          weight: 400

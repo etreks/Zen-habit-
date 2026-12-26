@@ -1,0 +1,700 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:habit_chats/data/database/app_database.dart';
+import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:http/http.dart' as http;
+
+class ZenAccountSession {
+  final String userId;
+  final String email;
+  final String token;
+
+  const ZenAccountSession({
+    required this.userId,
+    required this.email,
+    required this.token,
+  });
+}
+
+class ZenAuthResult {
+  final bool ok;
+  final ZenAccountSession? session;
+  final String? error;
+  final bool otpSent;
+
+  const ZenAuthResult({
+    required this.ok,
+    this.session,
+    this.error,
+    this.otpSent = false,
+  });
+}
+
+class ZenSyncResult {
+  final bool synced;
+  final int mergedChats;
+  final int mergedSessions;
+  final String? error;
+
+  const ZenSyncResult({
+    required this.synced,
+    this.mergedChats = 0,
+    this.mergedSessions = 0,
+    this.error,
+  });
+}
+
+class ZenFeedbackResult {
+  final bool sent;
+  final String? error;
+
+  const ZenFeedbackResult({required this.sent, this.error});
+}
+
+/// Handles zero-OAuth user accounts (Email + Password & 6-digit Email OTP),
+/// encrypted-in-transit two-way sync with the Zen Web + iOS PWA, and direct
+/// feedback delivery to the developer's inbox.
+class ZenAccountService {
+  static const String defaultApiBaseUrl = String.fromEnvironment(
+    'ZEN_API_URL',
+    defaultValue: 'https://zen-focus-app.netlify.app',
+  );
+
+  static const String keyToken = 'zen_account_token';
+  static const String keyEmail = 'zen_account_email';
+  static const String keyUserId = 'zen_account_user_id';
+  static const String keyOwnerUserId = 'zen_account_owner_user_id';
+  static const String keyLastSyncIso = 'zen_account_last_sync_iso';
+  static const String keyDeletedChatIds = 'zen_account_deleted_chat_ids';
+  static const Set<String> _starterHabitIds = {
+    'deep_work',
+    'workout',
+    'build',
+    'reading',
+  };
+
+  final AppDatabase db;
+  final String baseUrl;
+  final http.Client _client;
+  Future<ZenSyncResult>? _inFlightSync;
+
+  ZenAccountService({
+    required this.db,
+    String? baseUrl,
+    http.Client? client,
+  })  : baseUrl = (baseUrl ?? defaultApiBaseUrl).replaceAll(RegExp(r'/+$'), ''),
+        _client = client ?? http.Client();
+
+  Future<ZenAccountSession?> getSession() async {
+    final token = (await db.getSetting(keyToken))?.trim() ?? '';
+    final email = (await db.getSetting(keyEmail))?.trim() ?? '';
+    final userId = (await db.getSetting(keyUserId))?.trim() ?? '';
+    if (token.isEmpty || email.isEmpty) return null;
+    return ZenAccountSession(userId: userId, email: email, token: token);
+  }
+
+  Future<String?> getLastSyncedIso() => db.getSetting(keyLastSyncIso);
+
+  Future<void> _saveSession(ZenAccountSession session) async {
+    await db.setSetting(keyToken, session.token);
+    await db.setSetting(keyEmail, session.email);
+    await db.setSetting(keyUserId, session.userId);
+  }
+
+  Future<void> signOut() async {
+    await db.deleteSetting(keyToken);
+    await db.deleteSetting(keyEmail);
+    await db.deleteSetting(keyUserId);
+    await db.deleteSetting(keyLastSyncIso);
+  }
+
+  /// Tracks locally deleted chat IDs so two-way sync propagates deletions cleanly.
+  Future<void> recordDeletedChatId(String habitId) async {
+    final raw = await db.getSetting(keyDeletedChatIds);
+    final set = <String>{};
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        for (final item in (jsonDecode(raw) as List<dynamic>)) {
+          set.add(item.toString());
+        }
+      } catch (_) {}
+    }
+    set.add(habitId);
+    await db.setSetting(keyDeletedChatIds, jsonEncode(set.toList()));
+  }
+
+  Future<List<String>> _getDeletedChatIds() async {
+    final raw = await db.getSetting(keyDeletedChatIds);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      return (jsonDecode(raw) as List<dynamic>).map((e) => e.toString()).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Unified Instagram/Notion-style auth: signs into an existing account or
+  /// creates a new one automatically if the email is new.
+  Future<ZenAuthResult> continueWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    return _postAuth(
+      '/api/auth/continue',
+      {'email': email.trim().toLowerCase(), 'password': password},
+    );
+  }
+
+  Future<ZenAuthResult> signUp({
+    required String email,
+    required String password,
+  }) async {
+    return _postAuth(
+      '/api/auth/signup',
+      {'email': email.trim().toLowerCase(), 'password': password},
+    );
+  }
+
+  Future<ZenAuthResult> signIn({
+    required String email,
+    required String password,
+  }) async {
+    return _postAuth(
+      '/api/auth/login',
+      {'email': email.trim().toLowerCase(), 'password': password},
+    );
+  }
+
+  Future<ZenAuthResult> requestEmailOtp(String email) async {
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/auth/otp/request'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim().toLowerCase()}),
+          )
+          .timeout(const Duration(seconds: 12));
+      final body = _tryDecodeMap(res.body);
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return const ZenAuthResult(ok: true, otpSent: true);
+      }
+      return ZenAuthResult(
+        ok: false,
+        error: body?['error']?.toString() ?? 'Could not send email code.',
+      );
+    } catch (_) {
+      return const ZenAuthResult(
+        ok: false,
+        error: 'No internet connection. Try again in a moment.',
+      );
+    }
+  }
+
+  Future<ZenAuthResult> verifyEmailOtp({
+    required String email,
+    required String code,
+  }) async {
+    return _postAuth('/api/auth/otp/verify', {
+      'email': email.trim().toLowerCase(),
+      'code': code.trim(),
+    });
+  }
+
+  Future<ZenAuthResult> _postAuth(
+    String path,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl$path'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 12));
+      final body = _tryDecodeMap(res.body);
+      if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
+        final token = body['token']?.toString() ?? '';
+        final user = body['user'] as Map<String, dynamic>?;
+        final email = user?['email']?.toString() ?? '';
+        final userId = user?['id']?.toString() ?? '';
+        if (token.isEmpty || email.isEmpty) {
+          return const ZenAuthResult(
+            ok: false,
+            error: 'Unexpected response from server.',
+          );
+        }
+        final session = ZenAccountSession(
+          userId: userId,
+          email: email,
+          token: token,
+        );
+        await _saveSession(session);
+        unawaited(syncNow());
+        return ZenAuthResult(ok: true, session: session);
+      }
+      return ZenAuthResult(
+        ok: false,
+        error: body?['error']?.toString() ?? 'Authentication failed.',
+      );
+    } catch (_) {
+      return const ZenAuthResult(
+        ok: false,
+        error: 'Could not reach Zen servers. Check your connection.',
+      );
+    }
+  }
+
+  /// Sends direct feedback to Zen's backend, which saves it and routes it to
+  /// the developer's email inbox.
+  Future<ZenFeedbackResult> submitFeedback({
+    required String category,
+    required String message,
+    String? emailOverride,
+    String appVersion = '1.1.0',
+  }) async {
+    try {
+      final session = await getSession();
+      final email = (emailOverride?.trim().isNotEmpty == true)
+          ? emailOverride!.trim()
+          : (session?.email ?? '');
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/feedback'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (session != null) 'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({
+              'email': email,
+              'category': category,
+              'message': message.trim(),
+              'appVersion': appVersion,
+              'platform': 'android',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return const ZenFeedbackResult(sent: true);
+      }
+      final body = _tryDecodeMap(res.body);
+      return ZenFeedbackResult(
+        sent: false,
+        error: body?['error']?.toString() ?? 'Could not send feedback.',
+      );
+    } catch (_) {
+      return const ZenFeedbackResult(
+        sent: false,
+        error: 'Offline — please try again when connected.',
+      );
+    }
+  }
+
+  /// Two-way lossless sync with the Zen backend (Android <-> Web <-> iOS PWA).
+  Future<ZenSyncResult> syncNow() {
+    final existing = _inFlightSync;
+    if (existing != null) return existing;
+    final fut = _doSyncNow();
+    _inFlightSync = fut;
+    fut.whenComplete(() {
+      if (identical(_inFlightSync, fut)) {
+        _inFlightSync = null;
+      }
+    });
+    return fut;
+  }
+
+  Future<bool> _isLocalUntouchedStarterState() async {
+    final deletedIds = await _getDeletedChatIds();
+    if (deletedIds.isNotEmpty) return false;
+    final habits = await db.getTopLevelHabits();
+    if (habits.isEmpty) return true;
+    for (final h in habits) {
+      if (!_starterHabitIds.contains(h.id)) return false;
+      final sessions = await db.getSessionsForHabit(h.id);
+      if (sessions.isNotEmpty) return false;
+      final bns = await db.getBottlenecksForHabit(h.id);
+      if (bns.isNotEmpty) return false;
+    }
+    return true;
+  }
+
+  Future<ZenSyncResult> _doSyncNow() async {
+    final session = await getSession();
+    if (session == null) {
+      return const ZenSyncResult(synced: false, error: 'Not signed in.');
+    }
+
+    try {
+      final lastOwner = (await db.getSetting(keyOwnerUserId))?.trim() ?? '';
+      final isDifferentAccount = lastOwner.isNotEmpty &&
+          session.userId.isNotEmpty &&
+          lastOwner != session.userId;
+      final shouldPullFirst = isDifferentAccount ||
+          (lastOwner.isEmpty && await _isLocalUntouchedStarterState());
+
+      if (shouldPullFirst) {
+        final pullRes = await _client
+            .get(
+              Uri.parse('$baseUrl/api/sync'),
+              headers: {'Authorization': 'Bearer ${session.token}'},
+            )
+            .timeout(const Duration(seconds: 15));
+        if (pullRes.statusCode == 401) {
+          return const ZenSyncResult(
+            synced: false,
+            error: 'Session expired. Please sign in again.',
+          );
+        }
+        if (pullRes.statusCode >= 200 && pullRes.statusCode < 300) {
+          final pullBody = _tryDecodeMap(pullRes.body);
+          final remote = pullBody?['data'] as Map<String, dynamic>?;
+          final remoteHabits = remote?['habits'] as List<dynamic>? ?? const [];
+          final remoteSessions =
+              remote?['sessions'] as List<dynamic>? ?? const [];
+          if (remote != null &&
+              (remoteHabits.isNotEmpty || remoteSessions.isNotEmpty)) {
+            final counts = await _applyMergedPayload(
+              remote,
+              replaceLocal: true,
+            );
+            if (session.userId.isNotEmpty) {
+              await db.setSetting(keyOwnerUserId, session.userId);
+            }
+            await db.setSetting(
+              keyLastSyncIso,
+              DateTime.now().toUtc().toIso8601String(),
+            );
+            return ZenSyncResult(
+              synced: true,
+              mergedChats: counts.chats,
+              mergedSessions: counts.sessions,
+            );
+          }
+        }
+      }
+
+      final localPayload = await _buildLocalSyncPayload();
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/sync'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode(localPayload),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 401) {
+        return const ZenSyncResult(
+          synced: false,
+          error: 'Session expired. Please sign in again.',
+        );
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return ZenSyncResult(
+          synced: false,
+          error: 'Sync failed (${res.statusCode}).',
+        );
+      }
+
+      final body = _tryDecodeMap(res.body);
+      final merged = body?['data'] as Map<String, dynamic>?;
+      int mergedChats = 0;
+      int mergedSessions = 0;
+      if (merged != null) {
+        final counts = await _applyMergedPayload(merged);
+        mergedChats = counts.chats;
+        mergedSessions = counts.sessions;
+      }
+
+      if (session.userId.isNotEmpty) {
+        await db.setSetting(keyOwnerUserId, session.userId);
+      }
+      await db.setSetting(keyLastSyncIso, DateTime.now().toUtc().toIso8601String());
+      return ZenSyncResult(
+        synced: true,
+        mergedChats: mergedChats,
+        mergedSessions: mergedSessions,
+      );
+    } catch (e) {
+      return ZenSyncResult(synced: false, error: 'Offline ($e)');
+    }
+  }
+
+  Future<Map<String, dynamic>> _buildLocalSyncPayload() async {
+    final habits = await db.getTopLevelHabits();
+    final deletedIds = await _getDeletedChatIds();
+
+    final habitsJson = <Map<String, dynamic>>[];
+    final sessionsJson = <Map<String, dynamic>>[];
+    final blocksJson = <Map<String, dynamic>>[];
+    final bottlenecksJson = <Map<String, dynamic>>[];
+    final sessionBottlenecks = <String, String>{};
+    final sessionBottleneckNotes = <String, String>{};
+    final lastBottlenecks = <String, String>{};
+
+    for (final h in habits) {
+      habitsJson.add({
+        'id': h.id,
+        'name': h.name,
+        'type': h.type,
+        'purpose': h.purpose,
+        'goal': h.goal,
+        'goalUnit': h.goalUnit,
+        'defaultSessionTitle': h.defaultSessionTitle,
+        'calendarColorId': h.calendarColorId,
+        'presetsJson': h.presetsJson,
+        'sortOrder': h.sortOrder,
+        'createdAt': h.createdAt,
+        'isArchived': h.isArchived,
+      });
+
+      final sessions = await db.getSessionsForHabit(h.id);
+      for (final s in sessions) {
+        sessionsJson.add({
+          'id': s.id,
+          'habitId': s.habitId,
+          'title': s.title,
+          'startedAt': s.startedAt,
+          'endedAt': s.endedAt,
+          'activeBlockEndAt': s.activeBlockEndAt,
+          'isStopwatch': s.isStopwatch,
+          'status': s.status,
+          'totalMinutes': s.totalMinutes,
+          'blockCount': s.blockCount,
+          'localDate': s.localDate,
+        });
+        final bnId = await db.getSessionBottleneckId(s.id);
+        if (bnId != null && bnId.isNotEmpty) {
+          sessionBottlenecks[s.id] = bnId;
+        }
+        final bnNote = await db.getSessionBottleneckNote(s.id);
+        if (bnNote != null && bnNote.isNotEmpty) {
+          sessionBottleneckNotes[s.id] = bnNote;
+        }
+      }
+
+      final blocks = await (db.select(db.sessionBlocks)
+            ..where((b) => b.habitId.equals(h.id)))
+          .get();
+      for (final b in blocks) {
+        blocksJson.add({
+          'id': b.id,
+          'sessionId': b.sessionId,
+          'habitId': b.habitId,
+          'blockIndex': b.blockIndex,
+          'durationMinutes': b.durationMinutes,
+          'isStopwatch': b.isStopwatch,
+          'startedAt': b.startedAt,
+          'targetEndAt': b.targetEndAt,
+          'completedAt': b.completedAt,
+          'localDate': b.localDate,
+        });
+      }
+
+      final bns = await db.getBottlenecksForHabit(h.id);
+      for (final bn in bns) {
+        bottlenecksJson.add(bn.toJson());
+      }
+
+      final lastBn = await db.getLastSelectedBottleneckId(h.id);
+      if (lastBn != null && lastBn.isNotEmpty) {
+        lastBottlenecks[h.id] = lastBn;
+      }
+    }
+
+    return {
+      'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+      'deletedHabitIds': deletedIds,
+      'habits': habitsJson,
+      'sessions': sessionsJson,
+      'sessionBlocks': blocksJson,
+      'bottlenecks': bottlenecksJson,
+      'sessionBottlenecks': sessionBottlenecks,
+      'sessionBottleneckNotes': sessionBottleneckNotes,
+      'lastBottlenecks': lastBottlenecks,
+    };
+  }
+
+  Future<({int chats, int sessions})> _applyMergedPayload(
+    Map<String, dynamic> data, {
+    bool replaceLocal = false,
+  }) async {
+    final habitsList = data['habits'] as List<dynamic>? ?? const [];
+    final sessionsList = data['sessions'] as List<dynamic>? ?? const [];
+    final blocksList = data['sessionBlocks'] as List<dynamic>? ?? const [];
+    final bottlenecksList = data['bottlenecks'] as List<dynamic>? ?? const [];
+    final sessionBns = data['sessionBottlenecks'] as Map<String, dynamic>? ?? const {};
+    final sessionBnNotes =
+        data['sessionBottleneckNotes'] as Map<String, dynamic>? ?? const {};
+    final lastBns = data['lastBottlenecks'] as Map<String, dynamic>? ?? const {};
+    final deletedIds = (data['deletedHabitIds'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString())
+        .toSet();
+
+    int chatsApplied = 0;
+    int sessionsApplied = 0;
+
+    await db.transaction(() async {
+      if (replaceLocal) {
+        await db.delete(db.sessionBlocks).go();
+        await db.delete(db.sessions).go();
+        await db.delete(db.habits).go();
+        await (db.delete(db.settings)
+              ..where(
+                (s) =>
+                    s.key.like('bottleneck:%') |
+                    s.key.like('session_bottleneck:%') |
+                    s.key.like('session_bn_note:%') |
+                    s.key.like('last_bottleneck:%'),
+              ))
+            .go();
+      }
+      for (final delId in deletedIds) {
+        await (db.delete(db.habits)..where((h) => h.id.equals(delId))).go();
+      }
+
+      for (final raw in habitsList) {
+        if (raw is! Map<String, dynamic>) continue;
+        final id = raw['id']?.toString() ?? '';
+        if (id.isEmpty || deletedIds.contains(id)) continue;
+        await db.into(db.habits).insertOnConflictUpdate(
+              HabitsCompanion.insert(
+                id: id,
+                parentId: const Value(null),
+                name: raw['name']?.toString() ?? 'Focus',
+                type: raw['type']?.toString() ?? 'timed',
+                purpose: raw['purpose']?.toString() ?? '',
+                goal: (raw['goal'] as num?)?.toInt() ?? 45,
+                goalUnit: Value(raw['goalUnit']?.toString() ?? 'min'),
+                defaultSessionTitle: Value(
+                  raw['defaultSessionTitle']?.toString() ??
+                      raw['name']?.toString() ??
+                      'Focus',
+                ),
+                calendarColorId: Value(raw['calendarColorId']?.toString() ?? '9'),
+                presetsJson: Value(
+                  raw['presetsJson']?.toString() ?? '[10,20,30,40,-1]',
+                ),
+                isGroup: const Value(false),
+                sortOrder: Value((raw['sortOrder'] as num?)?.toInt() ?? 1),
+                createdAt: (raw['createdAt'] as num?)?.toInt() ??
+                    DateTime.now().millisecondsSinceEpoch,
+                isArchived: Value(raw['isArchived'] == true),
+              ),
+            );
+        chatsApplied++;
+      }
+
+      for (final raw in sessionsList) {
+        if (raw is! Map<String, dynamic>) continue;
+        final id = raw['id']?.toString() ?? '';
+        final habitId = raw['habitId']?.toString() ?? '';
+        if (id.isEmpty || habitId.isEmpty || deletedIds.contains(habitId)) {
+          continue;
+        }
+        await db.into(db.sessions).insertOnConflictUpdate(
+              SessionsCompanion.insert(
+                id: id,
+                habitId: habitId,
+                title: raw['title']?.toString() ?? 'Session',
+                startedAt: (raw['startedAt'] as num?)?.toInt() ?? 0,
+                endedAt: Value((raw['endedAt'] as num?)?.toInt()),
+                activeBlockEndAt: Value((raw['activeBlockEndAt'] as num?)?.toInt()),
+                isStopwatch: Value(raw['isStopwatch'] == true),
+                status: raw['status']?.toString() ?? 'completed',
+                totalMinutes: Value((raw['totalMinutes'] as num?)?.toInt() ?? 0),
+                blockCount: Value((raw['blockCount'] as num?)?.toInt() ?? 1),
+                calendarEventId: const Value.absent(),
+                localDate: raw['localDate']?.toString() ?? '',
+              ),
+            );
+        sessionsApplied++;
+      }
+
+      for (final raw in blocksList) {
+        if (raw is! Map<String, dynamic>) continue;
+        final id = raw['id']?.toString() ?? '';
+        final sessionId = raw['sessionId']?.toString() ?? '';
+        final habitId = raw['habitId']?.toString() ?? '';
+        if (id.isEmpty || sessionId.isEmpty || deletedIds.contains(habitId)) {
+          continue;
+        }
+        await db.into(db.sessionBlocks).insertOnConflictUpdate(
+              SessionBlocksCompanion.insert(
+                id: id,
+                sessionId: sessionId,
+                habitId: habitId,
+                blockIndex: (raw['blockIndex'] as num?)?.toInt() ?? 1,
+                durationMinutes: (raw['durationMinutes'] as num?)?.toInt() ?? 10,
+                isStopwatch: Value(raw['isStopwatch'] == true),
+                startedAt: (raw['startedAt'] as num?)?.toInt() ?? 0,
+                targetEndAt: (raw['targetEndAt'] as num?)?.toInt() ?? 0,
+                completedAt: Value((raw['completedAt'] as num?)?.toInt()),
+                localDate: raw['localDate']?.toString() ?? '',
+              ),
+            );
+      }
+
+      for (final raw in bottlenecksList) {
+        if (raw is! Map<String, dynamic>) continue;
+        final item = BottleneckItem.tryParse(jsonEncode(raw));
+        if (item == null || deletedIds.contains(item.habitId)) continue;
+        final existing = await db.getBottleneckById(item.habitId, item.id);
+        if (existing == null || item.updatedAtMs >= existing.updatedAtMs) {
+          await db.setSetting(
+            'bottleneck:${item.habitId}:${item.id}',
+            item.toJsonString(),
+          );
+        }
+      }
+
+      for (final entry in sessionBns.entries) {
+        if (entry.value != null && entry.value.toString().isNotEmpty) {
+          await db.setSetting(
+            'session_bottleneck:${entry.key}',
+            entry.value.toString(),
+          );
+        }
+      }
+
+      for (final entry in sessionBnNotes.entries) {
+        if (entry.value != null && entry.value.toString().trim().isNotEmpty) {
+          await db.setSetting(
+            'session_bn_note:${entry.key}',
+            entry.value.toString().trim(),
+          );
+        }
+      }
+
+      for (final entry in lastBns.entries) {
+        if (entry.value != null && entry.value.toString().isNotEmpty) {
+          await db.setSetting(
+            'last_bottleneck:${entry.key}',
+            entry.value.toString(),
+          );
+        }
+      }
+
+      if (habitsList.isNotEmpty) {
+        await db.setSetting('seed_completed_v1', 'true');
+      }
+    });
+
+    return (chats: chatsApplied, sessions: sessionsApplied);
+  }
+
+  Map<String, dynamic>? _tryDecodeMap(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+}

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@mipmap/ic_launcher,@layout/zen_widget,@layout/zen_widget_configure,@layout/zen_widget_chat_item,@layout/ongoing_timer_notification,@xml/zen_widget_info,@drawable/zen_widget_bg_dark,@drawable/zen_widget_bg_light,@drawable/zen_widget_pill_dark,@drawable/zen_widget_pill_light,@drawable/zen_widget_circle,@drawable/ic_zen_bg,@drawable/ic_zen_logo_fg,@drawable/ic_stat_zen" />

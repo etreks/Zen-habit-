@@ -1,0 +1,2132 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' show lerpDouble;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:habit_chats/core/app_theme.dart';
+import 'package:habit_chats/core/calendar_colors.dart';
+import 'package:habit_chats/core/date_utils.dart';
+import 'package:habit_chats/data/database/app_database.dart';
+import 'package:habit_chats/data/database/default_habits.dart';
+import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:habit_chats/data/services/google_calendar_service.dart';
+import 'package:habit_chats/data/services/notification_service.dart';
+import 'package:habit_chats/data/services/zen_account_service.dart';
+import 'package:habit_chats/data/services/zen_widget_service.dart';
+import 'package:habit_chats/ui/screens/habit_info_screen.dart';
+import 'package:habit_chats/ui/widgets/bottlenecks_tab_view.dart';
+
+enum _ChatSection { tracker, bottlenecks }
+
+class HabitChatScreen extends StatefulWidget {
+  final AppDatabase db;
+  final GoogleCalendarService calendarService;
+  final String habitId;
+
+  const HabitChatScreen({
+    super.key,
+    required this.db,
+    required this.calendarService,
+    required this.habitId,
+  });
+
+  @override
+  State<HabitChatScreen> createState() => _HabitChatScreenState();
+}
+
+class _HabitChatScreenState extends State<HabitChatScreen>
+    with WidgetsBindingObserver {
+  Habit? _habit;
+  Map<String, Habit> _habitsById = {};
+  List<Session> _sessions = [];
+  List<RepLog> _repLogs = [];
+  Session? _activeSession;
+  int? _activeStopwatchBlockStartMs;
+
+  List<BottleneckItem> _bottlenecks = [];
+  Map<String, int> _bottleneckMinutes = {};
+  Map<String, String> _sessionNotes = {};
+  final Set<String> _expandedSessionIds = {};
+  bool _didInitialScrollToToday = false;
+  String? _selectedBottleneckId;
+  _ChatSection _section = _ChatSection.tracker;
+
+  late TextEditingController _sessionTitleController;
+  int _selectedPreset = 10;
+  Timer? _ticker;
+  String? _selectedSubHabitId;
+  bool _isSubmittingTimedAction = false;
+
+  final ScrollController _scrollController = ScrollController();
+  late final PageController _sectionPageController;
+  late final ZenAccountService _accountService;
+
+  @override
+  void initState() {
+    super.initState();
+    _accountService = ZenAccountService(db: widget.db);
+    _sectionPageController = PageController(initialPage: _section.index);
+    WidgetsBinding.instance.addObserver(this);
+    _sessionTitleController = TextEditingController();
+    _loadInitial();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      _onTick();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker?.cancel();
+    _sessionTitleController.dispose();
+    _scrollController.dispose();
+    _sectionPageController.dispose();
+    super.dispose();
+  }
+
+  void _switchSection(_ChatSection target) {
+    if (_section != target) {
+      setState(() => _section = target);
+    }
+    if (_sectionPageController.hasClients) {
+      _sectionPageController.animateToPage(
+        target.index,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _reconcileAndRefresh();
+    }
+  }
+
+  List<int> _parsePresets(String presetsJson) {
+    try {
+      final list = jsonDecode(presetsJson) as List<dynamic>;
+      return list.map((e) => (e as num).toInt()).toList();
+    } catch (_) {
+      return const [10, 20, 30, 40];
+    }
+  }
+
+  BottleneckItem? get _selectedBottleneck {
+    final id = _selectedBottleneckId;
+    if (id == null) return null;
+    for (final b in _bottlenecks) {
+      if (b.id == id && !b.isOvercome) return b;
+    }
+    return null;
+  }
+
+  Future<void> _loadInitial() async {
+    await widget.db.reconcileExpiredTimedSessions();
+    final habit = await widget.db.getHabitById(widget.habitId);
+    if (habit == null) return;
+
+    final allHabits = await widget.db.getAllHabits();
+    final habitsById = {for (final h in allHabits) h.id: h};
+    final subs = habit.isGroup
+        ? await widget.db.getSubHabits(habit.id)
+        : <Habit>[];
+    final lastBottleneckId =
+        await widget.db.getLastSelectedBottleneckId(habit.id);
+
+    final presets = _parsePresets(habit.presetsJson);
+    if (_sessionTitleController.text.isEmpty) {
+      _sessionTitleController.text = habit.defaultSessionTitle;
+    }
+
+    if (mounted) {
+      setState(() {
+        _habit = habit;
+        _habitsById = habitsById;
+        _selectedBottleneckId = lastBottleneckId;
+        if (presets.isNotEmpty) {
+          _selectedPreset = presets.first;
+        }
+        if (subs.isNotEmpty && _selectedSubHabitId == null) {
+          _selectedSubHabitId = subs.first.id;
+        }
+      });
+    }
+
+    await _refreshMessages(scrollToBottom: true);
+    unawaited(_syncAccountSilently());
+  }
+
+  Future<void> _syncAccountSilently() async {
+    final accRes = await _accountService.syncNow();
+    if (accRes.synced &&
+        (accRes.mergedChats > 0 || accRes.mergedSessions > 0) &&
+        mounted) {
+      await _refreshMessages();
+    }
+  }
+
+  Future<void> _reconcileAndRefresh() async {
+    await widget.db.reconcileExpiredTimedSessions();
+    await _refreshMessages();
+    unawaited(_syncAccountSilently());
+  }
+
+  Future<void> _onTick() async {
+    if (!mounted || _habit == null) return;
+    if (_habit!.type != 'timed') return;
+
+    if (_activeSession != null) {
+      final prevStatus = _activeSession!.status;
+      await widget.db.reconcileExpiredTimedSessions();
+      final latestActive =
+          await widget.db.getActiveOrKeepGoingSession(_habit!.id);
+      if (latestActive?.status != _activeSession?.status ||
+          latestActive?.id != _activeSession?.id) {
+        if (prevStatus == 'running' &&
+            (latestActive == null ||
+                latestActive.status == 'awaiting_keep_going')) {
+          unawaited(_triggerHapticComplete());
+          unawaited(
+            NotificationService.instance.cancelOngoingNotification(
+              _activeSession!.id,
+            ),
+          );
+          unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+        }
+        await _refreshMessages(scrollToBottom: true);
+      } else {
+        setState(() {
+          _activeSession = latestActive;
+        });
+      }
+    }
+  }
+
+  Future<void> _triggerHapticComplete() async {
+    await NotificationService.instance.triggerBlockEndHaptic();
+    unawaited(HapticFeedback.heavyImpact());
+  }
+
+  Future<void> _refreshMessages({bool scrollToBottom = false}) async {
+    final habit = await widget.db.getHabitById(widget.habitId);
+    if (habit == null) return;
+    final allHabits = await widget.db.getAllHabits();
+    final habitsById = {for (final h in allHabits) h.id: h};
+    final bottlenecks = await widget.db.getBottlenecksForHabit(habit.id);
+    final bottleneckMinutes =
+        await widget.db.getBottleneckMinutesForHabit(habit.id);
+
+    // Always stay in sync with the persisted last-chosen default bottleneck
+    final persistedDefaultId =
+        await widget.db.getLastSelectedBottleneckId(habit.id);
+    String? validSelectedId = persistedDefaultId;
+    if (validSelectedId != null &&
+        !bottlenecks.any((b) => b.id == validSelectedId && !b.isOvercome)) {
+      validSelectedId = null;
+    }
+
+    if (habit.type == 'timed') {
+      final sessions = await widget.db.getSessionsForHabit(habit.id);
+      final sessionNotes = await widget.db.getSessionNotesForHabit(habit.id);
+      final active = await widget.db.getActiveOrKeepGoingSession(habit.id);
+      int? stopwatchBlockStart;
+      if (active != null && active.isStopwatch) {
+        final blocks = await widget.db.getBlocksForSession(active.id);
+        if (blocks.isNotEmpty) {
+          stopwatchBlockStart = blocks.last.startedAt;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _habit = habit;
+          _habitsById = habitsById;
+          _sessions = sessions;
+          _sessionNotes = sessionNotes;
+          _activeSession = active;
+          _activeStopwatchBlockStartMs = stopwatchBlockStart;
+          _bottlenecks = bottlenecks;
+          _bottleneckMinutes = bottleneckMinutes;
+          _selectedBottleneckId = validSelectedId;
+        });
+      }
+    } else {
+      final logs = await widget.db.getRepLogsForHabitOrGroup(habit.id);
+      if (mounted) {
+        setState(() {
+          _habit = habit;
+          _habitsById = habitsById;
+          _repLogs = logs;
+          _bottlenecks = bottlenecks;
+          _bottleneckMinutes = bottleneckMinutes;
+          _selectedBottleneckId = validSelectedId;
+        });
+      }
+    }
+
+    if ((scrollToBottom || !_didInitialScrollToToday) &&
+        _section == _ChatSection.tracker) {
+      final shouldJump = !_didInitialScrollToToday;
+      _didInitialScrollToToday = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scrollController.hasClients) return;
+        final target = _scrollController.position.maxScrollExtent;
+        if (shouldJump) {
+          _scrollController.jumpTo(target);
+        } else {
+          _scrollController.animateTo(
+            target,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
+  }
+
+  Future<void> _selectBottleneck(String? bottleneckId) async {
+    final habit = _habit;
+    if (habit == null) return;
+    await widget.db.setLastSelectedBottleneckId(habit.id, bottleneckId);
+    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+    if (!mounted) return;
+    setState(() {
+      _selectedBottleneckId = bottleneckId;
+    });
+  }
+
+  Future<void> _openBottleneckPickerSheet(Color habitColor) async {
+    final active = _bottlenecks.where((b) => !b.isOvercome).toList();
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppTheme.secondarySystemBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: AppTheme.cardBorder, width: 1),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 34,
+                    height: 3.5,
+                    decoration: BoxDecoration(
+                      color: AppTheme.quaternarySystemFill,
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text('Choose Bottleneck', style: AppTheme.title3),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Container(
+                      decoration: AppTheme.obsidianCardDecoration(radius: 14),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          InkWell(
+                            key: const Key('pick_bottleneck_general'),
+                            onTap: () => Navigator.of(ctx).pop(''),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 13,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'General session',
+                                      style: AppTheme.body.copyWith(
+                                        color: AppTheme.labelSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_selectedBottleneckId == null)
+                                    Icon(
+                                      CupertinoIcons.checkmark,
+                                      size: 16,
+                                      color: AppTheme.labelPrimary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          for (int i = 0; i < active.length; i++) ...[
+                            Divider(
+                              height: 0.75,
+                              thickness: 0.75,
+                              indent: 14,
+                              endIndent: 14,
+                              color: AppTheme.separator,
+                            ),
+                            InkWell(
+                              key: Key('pick_bottleneck_${active[i].id}'),
+                              onTap: () => Navigator.of(ctx).pop(active[i].id),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 13,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: habitColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 11),
+                                    Expanded(
+                                      child: Text(
+                                        active[i].title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTheme.body,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      BottleneckItem.formatDedicatedTime(
+                                        _bottleneckMinutes[active[i].id] ?? 0,
+                                      ),
+                                      style: AppTheme.caption1.copyWith(
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    if (_selectedBottleneckId ==
+                                        active[i].id) ...[
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        CupertinoIcons.checkmark,
+                                        size: 16,
+                                        color: AppTheme.labelPrimary,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (chosen != null) {
+      await _selectBottleneck(chosen.isEmpty ? null : chosen);
+    }
+  }
+
+  Future<void> _handleStartTimedSession() async {
+    final habit = _habit;
+    if (habit == null || _isSubmittingTimedAction) return;
+    _isSubmittingTimedAction = true;
+
+    try {
+      final isStopwatch = _selectedPreset == DefaultHabits.stopwatchPresetValue;
+      final durationMinutes = isStopwatch ? 0 : _selectedPreset;
+      final selectedBottleneck = _selectedBottleneck;
+      final customTitle = selectedBottleneck != null
+          ? selectedBottleneck.title
+          : (_sessionTitleController.text.trim().isEmpty
+              ? habit.defaultSessionTitle
+              : _sessionTitleController.text.trim());
+
+      final session = await widget.db.startTimedSession(
+        habitId: habit.id,
+        title: customTitle,
+        durationMinutes: durationMinutes,
+        isStopwatch: isStopwatch,
+        bottleneckId: selectedBottleneck?.id,
+      );
+
+      if (!isStopwatch && session.activeBlockEndAt != null) {
+        final targetEnd =
+            DateTime.fromMillisecondsSinceEpoch(session.activeBlockEndAt!);
+        await NotificationService.instance.showOngoingCountdownNotification(
+          sessionId: session.id,
+          habitId: habit.id,
+          habitName: habit.name,
+          sessionTitle: session.title,
+          targetEndAt: targetEnd,
+        );
+        await NotificationService.instance.scheduleBlockEndNotification(
+          sessionId: session.id,
+          habitId: habit.id,
+          habitName: habit.name,
+          sessionTitle: session.title,
+          targetEndAt: targetEnd,
+          totalSessionMinutes: session.totalMinutes,
+          blockMinutes: durationMinutes,
+        );
+      } else if (isStopwatch) {
+        await NotificationService.instance.showOngoingStopwatchNotification(
+          sessionId: session.id,
+          habitId: habit.id,
+          habitName: habit.name,
+          sessionTitle: session.title,
+          startedAt: DateTime.fromMillisecondsSinceEpoch(session.startedAt),
+        );
+      }
+
+      await _refreshMessages(scrollToBottom: true);
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+      unawaited(widget.calendarService.syncAll());
+      } finally {
+      _isSubmittingTimedAction = false;
+    }
+  }
+
+  Future<void> _handleFinishStopwatch() async {
+    final active = _activeSession;
+    if (active == null) return;
+
+    await widget.db.finishStopwatchSession(sessionId: active.id);
+    await NotificationService.instance.cancelSessionNotification(active.id);
+    await _refreshMessages(scrollToBottom: true);
+    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+    unawaited(widget.calendarService.syncAll());
+  }
+
+  Future<void> _handleStopGymSession() async {
+    final active = _activeSession;
+    if (active == null) return;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final elapsedSec =
+        ((nowMs - active.startedAt) / 1000).clamp(0, 86400).toInt();
+    final elapsedMin = elapsedSec ~/ 60;
+    final remSec = elapsedSec % 60;
+    final saveMins = elapsedMin < 1 ? 1 : (elapsedSec / 60).round();
+    final elapsedText = elapsedMin >= 60
+        ? '${elapsedMin ~/ 60}h ${elapsedMin % 60}m'
+        : '${elapsedMin}m ${remSec}s';
+
+    final action = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('Stop Gym Session?'),
+        message: Text('Elapsed so far: $elapsedText'),
+        actions: [
+          CupertinoActionSheetAction(
+            key: const Key('gym_stop_save_action'),
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: Text('Finish & Save ($saveMins min)'),
+          ),
+          CupertinoActionSheetAction(
+            key: const Key('gym_stop_discard_action'),
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: const Text('Discard Session'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(ctx).pop(null),
+          child: const Text('Keep Running'),
+        ),
+      ),
+    );
+
+    if (action == 'save') {
+      await widget.db.stopTimedSessionEarly(sessionId: active.id);
+      await NotificationService.instance.cancelSessionNotification(active.id);
+      await _refreshMessages(scrollToBottom: true);
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+      unawaited(widget.calendarService.syncAll());
+      } else if (action == 'discard') {
+      await widget.db.discardTimedSession(sessionId: active.id);
+      await NotificationService.instance.cancelSessionNotification(active.id);
+      await _refreshMessages(scrollToBottom: true);
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+      unawaited(widget.calendarService.syncAll());
+      }
+  }
+
+  Future<void> _handleKeepGoing(
+    int additionalMinutes, {
+    bool isStopwatch = false,
+  }) async {
+    final active = _activeSession;
+    final habit = _habit;
+    if (active == null || habit == null) return;
+
+    await NotificationService.instance.cancelSessionNotification(active.id);
+    final result = await widget.db.keepGoingSession(
+      sessionId: active.id,
+      additionalMinutes: additionalMinutes,
+      isStopwatch: isStopwatch,
+    );
+
+    if (isStopwatch) {
+      final blocks = await widget.db.getBlocksForSession(result.session.id);
+      final blockStartMs =
+          blocks.isNotEmpty ? blocks.last.startedAt : result.session.startedAt;
+      await NotificationService.instance.showOngoingStopwatchNotification(
+        sessionId: result.session.id,
+        habitId: habit.id,
+        habitName: habit.name,
+        sessionTitle: result.session.title,
+        startedAt: DateTime.fromMillisecondsSinceEpoch(blockStartMs),
+      );
+    } else if (result.session.activeBlockEndAt != null) {
+      final targetEnd = DateTime.fromMillisecondsSinceEpoch(
+        result.session.activeBlockEndAt!,
+      );
+      await NotificationService.instance.showOngoingCountdownNotification(
+        sessionId: result.session.id,
+        habitId: habit.id,
+        habitName: habit.name,
+        sessionTitle: result.session.title,
+        targetEndAt: targetEnd,
+      );
+      await NotificationService.instance.scheduleBlockEndNotification(
+        sessionId: result.session.id,
+        habitId: habit.id,
+        habitName: habit.name,
+        sessionTitle: result.session.title,
+        targetEndAt: targetEnd,
+        totalSessionMinutes: result.session.totalMinutes,
+        blockMinutes: additionalMinutes,
+      );
+    }
+
+    await _refreshMessages(scrollToBottom: true);
+    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+    unawaited(widget.calendarService.syncAll());
+  }
+
+  Future<void> _handleCloseKeepGoingSession() async {
+    final active = _activeSession;
+    if (active == null) return;
+    await widget.db.closeSession(active.id);
+    await NotificationService.instance.cancelSessionNotification(active.id);
+    await _refreshMessages();
+    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+  }
+
+  Future<void> _handleQuickLogReps(int reps) async {
+    final habit = _habit;
+    if (habit == null) return;
+    final targetHabitId = habit.isGroup
+        ? (_selectedSubHabitId ?? habit.id)
+        : habit.id;
+
+    await widget.db.logReps(
+      habitId: targetHabitId,
+      reps: reps,
+    );
+    await _refreshMessages(scrollToBottom: true);
+  }
+
+  Color _onAccentColor(Color accent) {
+    return accent.computeLuminance() > 0.45 ? Colors.black : Colors.white;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Theme.of(context);
+    final habit = _habit;
+    if (habit == null) {
+      return Scaffold(
+        backgroundColor: AppTheme.systemBackground,
+        body: const Center(child: CupertinoActivityIndicator(radius: 13)),
+      );
+    }
+
+    final colorSpec = GoogleCalendarColors.byId(habit.calendarColorId);
+    final habitColor = colorSpec.color;
+    final unit = habit.type == 'timed' ? 'min' : 'reps';
+    final activeBottleneckCount =
+        _bottlenecks.where((b) => !b.isOvercome).length;
+
+    return Scaffold(
+      backgroundColor: AppTheme.systemBackground,
+      appBar: AppBar(
+        backgroundColor: AppTheme.systemBackground,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: IconThemeData(color: AppTheme.labelPrimary),
+        centerTitle: true,
+        title: Text(
+          habit.name,
+          overflow: TextOverflow.ellipsis,
+          style: AppTheme.headline,
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: GestureDetector(
+              key: const Key('chat_info_button'),
+              onTap: () async {
+                final deleted = await Navigator.of(context).push<bool>(
+                  CupertinoPageRoute(
+                    builder: (_) => HabitInfoScreen(
+                      db: widget.db,
+                      habitId: habit.id,
+                    ),
+                  ),
+                );
+                if (deleted == true && context.mounted) {
+                  Navigator.of(context).pop();
+                  return;
+                }
+                await _loadInitial();
+              },
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppTheme.secondarySystemBackground,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppTheme.cardBorder,
+                    width: 1,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  CupertinoIcons.chart_bar,
+                  color: AppTheme.labelSecondary,
+                  size: 16,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Smooth sliding 2-section switcher: Tracker | Bottlenecks
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: _ZenSlidingSectionSwitcher(
+              pageController: _sectionPageController,
+              fallbackIndex: _section.index,
+              trackerLabel: 'Tracker',
+              bottlenecksLabel: activeBottleneckCount > 0
+                  ? 'Bottlenecks · $activeBottleneckCount'
+                  : 'Bottlenecks',
+              onSelectTracker: () => _switchSection(_ChatSection.tracker),
+              onSelectBottlenecks: () =>
+                  _switchSection(_ChatSection.bottlenecks),
+            ),
+          ),
+          Divider(height: 0.75, thickness: 0.75, color: AppTheme.separator),
+
+          Expanded(
+            child: PageView(
+              controller: _sectionPageController,
+              physics: const BouncingScrollPhysics(),
+              onPageChanged: (index) {
+                final next = _ChatSection.values[index];
+                if (_section != next) {
+                  setState(() => _section = next);
+                }
+              },
+              children: [
+                _KeepAliveTabPage(
+                  child: Column(
+                    children: [
+                      _buildDailyGoalProgressStrip(habit, habitColor, unit),
+                      Expanded(
+                        child: habit.type == 'timed'
+                            ? _buildTimedMessagesList(habit, habitColor, unit)
+                            : _buildCountedMessagesList(
+                                habit,
+                                habitColor,
+                                unit,
+                              ),
+                      ),
+                      habit.type == 'timed'
+                          ? _buildTimedBottomBar(habit, habitColor)
+                          : _buildCountedBottomBar(habit, habitColor),
+                    ],
+                  ),
+                ),
+                BottlenecksTabView(
+                  habitName: habit.name,
+                  accentColor: habitColor,
+                  bottlenecks: _bottlenecks,
+                  dedicatedMinutesById: _bottleneckMinutes,
+                  selectedBottleneckId: _selectedBottleneckId,
+                  onCreate: (title, solutionNotes, photoPaths) async {
+                    await widget.db.createBottleneck(
+                      habitId: habit.id,
+                      title: title,
+                      solutionNotes: solutionNotes,
+                      photoPaths: photoPaths,
+                    );
+                    await _refreshMessages();
+                    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+                                  },
+                  onUpdate: (item, title, solutionNotes, photoPaths) async {
+                    await widget.db.updateBottleneck(
+                      habitId: habit.id,
+                      bottleneckId: item.id,
+                      title: title,
+                      solutionNotes: solutionNotes,
+                      photoPaths: photoPaths,
+                    );
+                    await _refreshMessages();
+                    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+                                  },
+                  onToggleOvercome: (item, overcome) async {
+                    await widget.db.updateBottleneck(
+                      habitId: habit.id,
+                      bottleneckId: item.id,
+                      isOvercome: overcome,
+                    );
+                    await _refreshMessages();
+                    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+                                  },
+                  onDelete: (item) async {
+                    await widget.db.deleteBottleneck(
+                      habitId: habit.id,
+                      bottleneckId: item.id,
+                    );
+                    await _refreshMessages();
+                    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
+                                  },
+                  onFocusNow: (item) async {
+                    await _selectBottleneck(item.id);
+                    if (mounted) {
+                      _switchSection(_ChatSection.tracker);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _formatCompactMinutes(int mins) {
+    final safe = mins < 0 ? 0 : mins;
+    if (safe == 0) return '0m';
+    if (safe >= 60) {
+      final h = safe ~/ 60;
+      final m = safe % 60;
+      return m == 0 ? '${h}h' : '${h}h ${m}m';
+    }
+    return '${safe}m';
+  }
+
+  Widget _buildDailyGoalProgressStrip(
+    Habit habit,
+    Color habitColor,
+    String unit,
+  ) {
+    final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    int todayDone = 0;
+    if (habit.type == 'timed') {
+      for (final s in _sessions) {
+        if (s.localDate != todayKey) continue;
+        if (s.isStopwatch && s.status == 'running') {
+          final elapsed = ((nowMs - s.startedAt) ~/ 60000);
+          todayDone += elapsed > s.totalMinutes ? elapsed : s.totalMinutes;
+        } else {
+          todayDone += s.totalMinutes;
+        }
+      }
+    } else {
+      for (final l in _repLogs) {
+        if (l.localDate == todayKey) todayDone += l.reps;
+      }
+    }
+
+    final goal = habit.goal > 0 ? habit.goal : 1;
+    final ratio = (todayDone / goal).clamp(0.0, 1.0);
+    final visualRatio = todayDone > 0 && ratio < 0.025 ? 0.025 : ratio;
+    final remaining = (goal - todayDone).clamp(0, goal);
+    final goalMet = todayDone >= goal;
+
+    final doneLabel = habit.type == 'timed'
+        ? _formatCompactMinutes(todayDone)
+        : '$todayDone';
+    final goalLabel = habit.type == 'timed'
+        ? _formatCompactMinutes(goal)
+        : '$goal $unit';
+    final remainingLabel = habit.type == 'timed'
+        ? _formatCompactMinutes(remaining)
+        : '$remaining $unit';
+
+    return Column(
+      key: const Key('chat_daily_goal_progress'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 11, 20, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: doneLabel,
+                            style: AppTheme.headline.copyWith(
+                              fontSize: 14.5,
+                              color: AppTheme.labelPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' / $goalLabel goal',
+                            style: AppTheme.subheadline.copyWith(
+                              fontSize: 13.5,
+                              color: AppTheme.labelSecondary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  if (goalMet)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.checkmark_alt,
+                          size: 13.5,
+                          color: AppTheme.systemGreen,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Goal met',
+                          style: AppTheme.caption1.copyWith(
+                            fontFamily: AppTheme.headingFont,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppTheme.systemGreen,
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Text(
+                      '$remainingLabel left',
+                      style: AppTheme.caption1.copyWith(
+                        fontSize: 12.5,
+                        color: todayDone > 0
+                            ? AppTheme.labelSecondary
+                            : AppTheme.labelTertiary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(100),
+                child: Container(
+                  height: 5,
+                  width: double.infinity,
+                  color: AppTheme.tertiarySystemBackground,
+                  alignment: Alignment.centerLeft,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: visualRatio),
+                    duration: const Duration(milliseconds: 340),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, value, _) {
+                      return FractionallySizedBox(
+                        widthFactor: value,
+                        heightFactor: 1,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: habitColor,
+                            borderRadius: BorderRadius.circular(100),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Divider(height: 0.75, thickness: 0.75, color: AppTheme.separator),
+      ],
+    );
+  }
+
+  void _toggleSessionNote(String sessionId) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_expandedSessionIds.contains(sessionId)) {
+        _expandedSessionIds.remove(sessionId);
+      } else {
+        _expandedSessionIds.add(sessionId);
+      }
+    });
+  }
+
+  Widget _buildTimedMessagesList(Habit habit, Color habitColor, String unit) {
+    final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
+    final pastSessions =
+        _sessions.where((s) => s.localDate != todayKey).toList();
+    final todaySessions =
+        _sessions.where((s) => s.localDate == todayKey).toList();
+
+    // Group past sessions chronologically by localDate (oldest -> newest)
+    final pastByDate = <String, List<Session>>{};
+    for (final s in pastSessions) {
+      pastByDate.putIfAbsent(s.localDate, () => <Session>[]).add(s);
+    }
+    final sortedPastDates = pastByDate.keys.toList()..sort();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportHeight =
+            constraints.maxHeight.isFinite ? constraints.maxHeight : 520.0;
+
+        return SingleChildScrollView(
+          key: const Key('chat_history_scroll_view'),
+          controller: _scrollController,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Historical days sit above Today — hidden by default, revealed by scrolling up
+              if (sortedPastDates.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final dateKey in sortedPastDates) ...[
+                        _DateHeaderChip(localDateKey: dateKey),
+                        for (final session in pastByDate[dateKey]!)
+                          _TimedSessionBubble(
+                            key: Key('session_bubble_${session.id}'),
+                            session: session,
+                            accentColor: habitColor,
+                            noteText: _sessionNotes[session.id],
+                            expanded: _expandedSessionIds.contains(session.id),
+                            onToggleExpand: () =>
+                                _toggleSessionNote(session.id),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+
+              // Today viewport stage: fills screen cleanly so default view shows only Today or blank Goal
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: viewportHeight),
+                child: todaySessions.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 40),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: habitColor,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Ready when you are',
+                                style: AppTheme.headline,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Goal: ${habit.goal} $unit',
+                                key: const Key('empty_state_goal_label'),
+                                textAlign: TextAlign.center,
+                                style: AppTheme.subheadline.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _DateHeaderChip(localDateKey: todayKey),
+                            for (final session in todaySessions)
+                              _TimedSessionBubble(
+                                key: Key('session_bubble_${session.id}'),
+                                session: session,
+                                accentColor: habitColor,
+                                noteText: _sessionNotes[session.id],
+                                expanded:
+                                    _expandedSessionIds.contains(session.id),
+                                onToggleExpand: () =>
+                                    _toggleSessionNote(session.id),
+                              ),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCountedMessagesList(Habit habit, Color habitColor, String unit) {
+    final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
+    final todayLogs =
+        _repLogs.where((l) => l.localDate == todayKey).toList();
+
+    if (todayLogs.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 36),
+          child: Text(
+            'Goal: ${habit.goal} $unit',
+            textAlign: TextAlign.center,
+            style: AppTheme.subheadline.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final showExerciseLabel = _habit?.isGroup ?? false;
+    final widgets = <Widget>[
+      _DateHeaderChip(localDateKey: todayKey),
+      for (final log in todayLogs)
+        _RepLogBubble(
+          repLog: log,
+          exerciseName: showExerciseLabel
+              ? (_habitsById[log.habitId]?.name ?? log.habitId)
+              : null,
+          accentColor: habitColor,
+        ),
+    ];
+
+    return ListView(
+      controller: _scrollController,
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+      children: widgets,
+    );
+  }
+
+  Widget _buildFloatingMinimalDock({
+    required Widget child,
+    Color? borderColor,
+    double? topProgress,
+    Color? progressColor,
+  }) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: AppTheme.secondarySystemBackground,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: borderColor ?? AppTheme.cardBorder,
+              width: 1,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (topProgress != null)
+                SizedBox(
+                  height: 2.5,
+                  width: double.infinity,
+                  child: LinearProgressIndicator(
+                    value: topProgress.clamp(0.0, 1.0),
+                    backgroundColor: AppTheme.tertiarySystemBackground,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      progressColor ?? AppTheme.labelPrimary,
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+                child: child,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTimedBottomBar(Habit habit, Color habitColor) {
+    final active = _activeSession;
+
+    // 1. Running session
+    if (active != null && active.status == 'running') {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+      if (active.isStopwatch) {
+        final blockStartMs = _activeStopwatchBlockStartMs ?? active.startedAt;
+        final elapsedSec =
+            ((nowMs - blockStartMs) / 1000).clamp(0, 86400 * 10).toInt();
+        final hh = elapsedSec ~/ 3600;
+        final mm = ((elapsedSec % 3600) ~/ 60).toString().padLeft(2, '0');
+        final ss = (elapsedSec % 60).toString().padLeft(2, '0');
+        final formattedElapsed = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
+        final titleLabel = active.totalMinutes > 0
+            ? '${active.title} (+${active.totalMinutes} min prior)'
+            : active.title;
+
+        return _buildFloatingMinimalDock(
+          borderColor: AppTheme.systemGreen.withValues(alpha: 0.35),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 6.5,
+                          height: 6.5,
+                          decoration: BoxDecoration(
+                            color: AppTheme.systemGreen,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            titleLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.footnote.copyWith(
+                              color: AppTheme.systemGreen,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      formattedElapsed,
+                      key: const Key('stopwatch_elapsed_display'),
+                      style: AppTheme.timerDisplay,
+                    ),
+                  ],
+                ),
+              ),
+              CupertinoButton(
+                key: const Key('finish_stopwatch_button'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 11,
+                ),
+                color: AppTheme.labelPrimary,
+                borderRadius: BorderRadius.circular(100),
+                onPressed: _handleFinishStopwatch,
+                child: Text(
+                  'Finish',
+                  style: AppTheme.headline.copyWith(
+                    color: AppTheme.systemBackground,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      } else {
+        final targetEndMs = active.activeBlockEndAt ?? nowMs;
+        final totalBlockMs = (targetEndMs - active.startedAt).clamp(1, 86400000);
+        final elapsedMs = (nowMs - active.startedAt).clamp(0, totalBlockMs);
+        final progress = elapsedMs / totalBlockMs;
+        final remainingSec =
+            ((targetEndMs - nowMs) / 1000).ceil().clamp(0, 86400);
+        final hh = remainingSec ~/ 3600;
+        final mm = ((remainingSec % 3600) ~/ 60).toString().padLeft(2, '0');
+        final ss = (remainingSec % 60).toString().padLeft(2, '0');
+        final formattedRemaining = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
+        final isFixedBlock = DefaultHabits.isSingleFixedBlock(
+          _parsePresets(habit.presetsJson),
+        );
+
+        return _buildFloatingMinimalDock(
+          borderColor: AppTheme.cardBorderStrong,
+          topProgress: progress,
+          progressColor: habitColor,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 6.5,
+                          height: 6.5,
+                          decoration: BoxDecoration(
+                            color: habitColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            active.title,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.footnote,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      formattedRemaining,
+                      key: const Key('countdown_timer_display'),
+                      style: isFixedBlock
+                          ? AppTheme.timerDisplay.copyWith(fontSize: 36)
+                          : AppTheme.timerDisplay,
+                    ),
+                  ],
+                ),
+              ),
+              if (isFixedBlock)
+                CupertinoButton(
+                  key: const Key('stop_gym_session_button'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  color: AppTheme.systemRed.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(100),
+                  onPressed: _handleStopGymSession,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        CupertinoIcons.stop_fill,
+                        size: 12,
+                        color: AppTheme.systemRed,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Stop',
+                        style: AppTheme.headline.copyWith(
+                          color: AppTheme.systemRed,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+    }
+
+    // 2. Block finished: Keep going window
+    if (active != null && active.status == 'awaiting_keep_going') {
+      const keepGoingOptions = [10, 20, 30, 40];
+      return _buildFloatingMinimalDock(
+        borderColor: AppTheme.cardBorderStrong,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Total this session: ${active.totalMinutes} min',
+                  key: const Key('session_total_banner'),
+                  style: AppTheme.headline,
+                ),
+                CupertinoButton(
+                  key: const Key('close_keep_going_button'),
+                  padding: EdgeInsets.zero,
+                  minSize: 28,
+                  onPressed: _handleCloseKeepGoingSession,
+                  child: Text(
+                    'Done',
+                    style: AppTheme.headline.copyWith(
+                      color: habitColor,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text('Keep going', style: AppTheme.footnote),
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ...keepGoingOptions.map((mins) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: CupertinoButton(
+                        key: Key('keep_going_$mins'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 9,
+                        ),
+                        color: AppTheme.tertiarySystemBackground,
+                        borderRadius: BorderRadius.circular(100),
+                        onPressed: () => _handleKeepGoing(mins),
+                        child: Text(
+                          '+$mins',
+                          style: AppTheme.headline.copyWith(
+                            fontSize: 15,
+                            color: AppTheme.labelPrimary,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                  CupertinoButton(
+                    key: const Key('keep_going_stopwatch'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 9,
+                    ),
+                    color: AppTheme.tertiarySystemBackground,
+                    borderRadius: BorderRadius.circular(100),
+                    onPressed: () => _handleKeepGoing(0, isStopwatch: true),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.stopwatch,
+                          size: 14,
+                          color: AppTheme.labelPrimary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Stopwatch',
+                          style: AppTheme.headline.copyWith(
+                            fontSize: 15,
+                            color: AppTheme.labelPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 3. Idle state: minimal Zen dock with Bottleneck picker + presets + Start
+    final presets = _parsePresets(habit.presetsJson);
+    final selectedBottleneck = _selectedBottleneck;
+    final activeBottlenecks = _bottlenecks.where((b) => !b.isOvercome).toList();
+
+    return _buildFloatingMinimalDock(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Bottleneck selector bar (only if active bottlenecks exist or one is selected)
+          if (selectedBottleneck != null || activeBottlenecks.isNotEmpty) ...[
+            GestureDetector(
+              key: const Key('bottleneck_picker_chip'),
+              onTap: () => _openBottleneckPickerSheet(habitColor),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.tertiarySystemBackground,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selectedBottleneck != null
+                        ? habitColor.withValues(alpha: 0.4)
+                        : AppTheme.cardBorder,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 6.5,
+                      height: 6.5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selectedBottleneck != null
+                            ? habitColor
+                            : AppTheme.labelTertiary,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        selectedBottleneck != null
+                            ? selectedBottleneck.title
+                            : 'Select a bottleneck…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.footnote.copyWith(
+                          fontFamily: selectedBottleneck != null
+                              ? AppTheme.headingFont
+                              : AppTheme.bodyFont,
+                          color: selectedBottleneck != null
+                              ? AppTheme.labelPrimary
+                              : AppTheme.labelSecondary,
+                          fontWeight: selectedBottleneck != null
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                    if (selectedBottleneck != null) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        BottleneckItem.formatDedicatedTime(
+                          _bottleneckMinutes[selectedBottleneck.id] ?? 0,
+                        ),
+                        style: AppTheme.caption2.copyWith(
+                          color: AppTheme.labelSecondary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        key: const Key('clear_bottleneck_button'),
+                        onTap: () => _selectBottleneck(null),
+                        child: Icon(
+                          CupertinoIcons.xmark,
+                          size: 13,
+                          color: AppTheme.labelSecondary,
+                        ),
+                      ),
+                    ] else
+                      Icon(
+                        CupertinoIcons.chevron_down,
+                        size: 13,
+                        color: AppTheme.labelTertiary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          // Duration presets row
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: presets.map((preset) {
+                  final isStopwatch =
+                      preset == DefaultHabits.stopwatchPresetValue;
+                  final isSelected = _selectedPreset == preset;
+                  final String label;
+                  if (isStopwatch) {
+                    label = 'Stopwatch';
+                  } else if (preset >= 60) {
+                    final hours = preset ~/ 60;
+                    final mins = preset % 60;
+                    label = mins == 0 ? '${hours}h' : '${hours}h ${mins}m';
+                  } else {
+                    label = '$preset min';
+                  }
+
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: GestureDetector(
+                      key: Key(
+                        isStopwatch ? 'preset_stopwatch' : 'preset_$preset',
+                      ),
+                      onTap: () {
+                        setState(() {
+                          _selectedPreset = preset;
+                        });
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 7.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? AppTheme.labelPrimary
+                              : AppTheme.tertiarySystemBackground,
+                          borderRadius: BorderRadius.circular(100),
+                          border: Border.all(
+                            color: isSelected
+                                ? AppTheme.labelPrimary
+                                : AppTheme.cardBorder,
+                            width: 1,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          label,
+                          style: AppTheme.footnote.copyWith(
+                            fontFamily: isSelected
+                                ? AppTheme.headingFont
+                                : AppTheme.bodyFont,
+                            color: isSelected
+                                ? AppTheme.systemBackground
+                                : AppTheme.labelSecondary,
+                            fontWeight:
+                                isSelected ? FontWeight.w500 : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 11),
+
+          // Start row (shows title input when no bottleneck is pinned; 1-tap full Start when bottleneck is selected!)
+          Row(
+            children: [
+              if (selectedBottleneck == null) ...[
+                Expanded(
+                  child: TextField(
+                    key: const Key('session_title_input'),
+                    controller: _sessionTitleController,
+                    style: AppTheme.callout,
+                    decoration: InputDecoration(
+                      hintText: habit.defaultSessionTitle.isEmpty
+                          ? 'Session title'
+                          : habit.defaultSessionTitle,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                flex: selectedBottleneck != null ? 1 : 0,
+                child: CupertinoButton(
+                  key: const Key('start_timed_session_button'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  color: AppTheme.labelPrimary,
+                  borderRadius: BorderRadius.circular(100),
+                  onPressed: _handleStartTimedSession,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        CupertinoIcons.play_fill,
+                        size: 13,
+                        color: AppTheme.systemBackground,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        selectedBottleneck != null ? 'Start Focus' : 'Start',
+                        style: AppTheme.headline.copyWith(
+                          color: AppTheme.systemBackground,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCountedBottomBar(Habit habit, Color habitColor) {
+    final presets = _parsePresets(habit.presetsJson);
+    final repButtons = presets.isEmpty ? const [3, 5, 10] : presets;
+    final onAccent = _onAccentColor(habitColor);
+
+    return _buildFloatingMinimalDock(
+      child: Row(
+        children: repButtons.map((reps) {
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: CupertinoButton(
+                key: Key('quick_log_$reps'),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                color: habitColor,
+                borderRadius: BorderRadius.circular(100),
+                onPressed: () => _handleQuickLogReps(reps),
+                child: Text(
+                  '+$reps reps',
+                  style: AppTheme.headline.copyWith(
+                    color: onAccent,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _KeepAliveTabPage extends StatefulWidget {
+  final Widget child;
+
+  const _KeepAliveTabPage({required this.child});
+
+  @override
+  State<_KeepAliveTabPage> createState() => _KeepAliveTabPageState();
+}
+
+class _KeepAliveTabPageState extends State<_KeepAliveTabPage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
+class _ZenSlidingSectionSwitcher extends StatelessWidget {
+  final PageController pageController;
+  final int fallbackIndex;
+  final String trackerLabel;
+  final String bottlenecksLabel;
+  final VoidCallback onSelectTracker;
+  final VoidCallback onSelectBottlenecks;
+
+  const _ZenSlidingSectionSwitcher({
+    required this.pageController,
+    required this.fallbackIndex,
+    required this.trackerLabel,
+    required this.bottlenecksLabel,
+    required this.onSelectTracker,
+    required this.onSelectBottlenecks,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppTheme.secondarySystemBackground,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.cardBorder, width: 1),
+      ),
+      child: AnimatedBuilder(
+        animation: pageController,
+        builder: (context, _) {
+          final double progress;
+          if (pageController.hasClients &&
+              pageController.position.hasContentDimensions) {
+            progress =
+                (pageController.page ?? fallbackIndex.toDouble()).clamp(0.0, 1.0);
+          } else {
+            progress = fallbackIndex.toDouble();
+          }
+
+          final trackerColor = Color.lerp(
+            AppTheme.labelPrimary,
+            AppTheme.labelTertiary,
+            progress,
+          )!;
+          final bottlenecksColor = Color.lerp(
+            AppTheme.labelTertiary,
+            AppTheme.labelPrimary,
+            progress,
+          )!;
+
+          return Stack(
+            children: [
+              // Single fluid sliding pill indicator
+              Align(
+                alignment: Alignment(lerpDouble(-1.0, 1.0, progress)!, 0.0),
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  heightFactor: 1.0,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppTheme.tertiarySystemBackground,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      key: const Key('chat_tab_tracker'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onSelectTracker,
+                      child: Center(
+                        child: Text(
+                          trackerLabel,
+                          style: AppTheme.footnote.copyWith(
+                            fontFamily: progress < 0.5
+                                ? AppTheme.headingFont
+                                : AppTheme.bodyFont,
+                            color: trackerColor,
+                            fontWeight: progress < 0.5
+                                ? FontWeight.w500
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: GestureDetector(
+                      key: const Key('chat_tab_bottlenecks'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onSelectBottlenecks,
+                      child: Center(
+                        child: Text(
+                          bottlenecksLabel,
+                          style: AppTheme.footnote.copyWith(
+                            fontFamily: progress >= 0.5
+                                ? AppTheme.headingFont
+                                : AppTheme.bodyFont,
+                            color: bottlenecksColor,
+                            fontWeight: progress >= 0.5
+                                ? FontWeight.w500
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DateHeaderChip extends StatelessWidget {
+  final String localDateKey;
+
+  const _DateHeaderChip({required this.localDateKey});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Center(
+        child: Text(
+          HabitDateUtils.formatDayHeader(localDateKey).toUpperCase(),
+          style: AppTheme.eyebrow,
+        ),
+      ),
+    );
+  }
+}
+
+class _TimedSessionBubble extends StatelessWidget {
+  final Session session;
+  final Color accentColor;
+  final String? noteText;
+  final bool expanded;
+  final VoidCallback? onToggleExpand;
+
+  const _TimedSessionBubble({
+    super.key,
+    required this.session,
+    required this.accentColor,
+    this.noteText,
+    this.expanded = false,
+    this.onToggleExpand,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final startTime = HabitDateUtils.formatTimeShort(
+      DateTime.fromMillisecondsSinceEpoch(session.startedAt),
+    );
+    final isRunning = session.status == 'running';
+    final durationLabel = session.isStopwatch && isRunning
+        ? 'Stopwatch running'
+        : '${session.totalMinutes} min';
+    final cleanNote = noteText?.trim() ?? '';
+    final hasNote = cleanNote.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(44, 5, 0, 5),
+      child: Material(
+        color: AppTheme.secondarySystemBackground,
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomLeft: Radius.circular(16),
+            bottomRight: Radius.circular(5),
+          ),
+          side: BorderSide(
+            color: isRunning
+                ? accentColor.withValues(alpha: 0.48)
+                : AppTheme.cardBorder,
+            width: 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: hasNote ? onToggleExpand : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(15, 12, 14, 11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accentColor,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        session.title,
+                        style: AppTheme.body.copyWith(
+                          fontFamily: AppTheme.bodyFont,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w400,
+                          color: AppTheme.labelPrimary,
+                        ),
+                      ),
+                    ),
+                    if (hasNote) ...[
+                      const SizedBox(width: 8),
+                      AnimatedRotation(
+                        turns: expanded ? 0.25 : 0.0,
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          CupertinoIcons.chevron_right,
+                          key: Key('session_note_toggle_${session.id}'),
+                          size: 14,
+                          color: AppTheme.labelTertiary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      durationLabel,
+                      style: AppTheme.footnote.copyWith(
+                        fontFamily: AppTheme.bodyFont,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: AppTheme.labelSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      startTime,
+                      style: AppTheme.caption1.copyWith(
+                        fontFamily: AppTheme.bodyFont,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w400,
+                        color: AppTheme.labelTertiary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                if (hasNote)
+                  AnimatedCrossFade(
+                    firstChild: const SizedBox.shrink(),
+                    secondChild: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Divider(
+                            height: 0.75,
+                            thickness: 0.75,
+                            color: AppTheme.separator,
+                          ),
+                          const SizedBox(height: 9),
+                          Text(
+                            cleanNote,
+                            key: Key('session_note_body_${session.id}'),
+                            style: AppTheme.subheadline.copyWith(
+                              fontFamily: AppTheme.bodyFont,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w400,
+                              height: 1.45,
+                              color: AppTheme.labelSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    crossFadeState: expanded
+                        ? CrossFadeState.showSecond
+                        : CrossFadeState.showFirst,
+                    duration: const Duration(milliseconds: 180),
+                    sizeCurve: Curves.easeOutCubic,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RepLogBubble extends StatelessWidget {
+  final RepLog repLog;
+  final String? exerciseName;
+  final Color accentColor;
+
+  const _RepLogBubble({
+    required this.repLog,
+    required this.exerciseName,
+    required this.accentColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final loggedTime = HabitDateUtils.formatTimeShort(
+      DateTime.fromMillisecondsSinceEpoch(repLog.loggedAt),
+    );
+
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 3.5),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 9),
+        constraints: const BoxConstraints(maxWidth: 280),
+        decoration: BoxDecoration(
+          color: AppTheme.secondarySystemBackground,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomLeft: Radius.circular(16),
+            bottomRight: Radius.circular(4),
+          ),
+          border: Border.all(color: AppTheme.cardBorder, width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (exerciseName != null) ...[
+              Text(
+                exerciseName!,
+                style: AppTheme.caption1.copyWith(color: accentColor),
+              ),
+              const SizedBox(height: 2),
+            ],
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '+${repLog.reps} reps',
+                  style: AppTheme.headline,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  loggedTime,
+                  style: AppTheme.caption2.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
