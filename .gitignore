@@ -55,3 +55,8 @@ Zen_LinkedIn_Presentation.pdf
 
 # Kotlin Gradle daemon sessions
 android/.kotlin/
+
+# Android release signing keys (never commit to public repo)
+android/key.properties
+*.jks
+*.keystore

@@ -9,7 +9,7 @@ import 'acceptance_test.dart';
 
 void main() {
   testWidgets(
-    'Zen (Generalized) v1.1.0: HH:MM hr, custom chat bio, generalized Weekly Wrap-Up, Account/Updates/Feedback Settings',
+    'Zen (Generalized) v2.7.0: HH:MM hr, custom chat bio, per-week Zen Score Wrapped, Account/Updates/Feedback Settings',
     (WidgetTester tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       await db.seedDefaultHabitsIfNeeded();
@@ -92,11 +92,14 @@ void main() {
         '00:20 hr',
       );
 
-      // 4b. Now with tracked time, Weekly Wrap-Up renders full scrollable story view!
+      // 4b. Now with tracked time, per-week Zen Score Wrapped renders weekly score graph, #1 bottleneck & average day!
       await tester.tap(find.byKey(const Key('home_wrapped_button')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('wrapped_page_view')), findsOneWidget);
-      expect(find.byKey(const Key('wrapped_all_time_hours')), findsOneWidget);
+      expect(find.byKey(const Key('wrapped_scroll_view')), findsOneWidget);
+      expect(find.byKey(const Key('wrapped_weekly_score_card')), findsOneWidget);
+      expect(find.byKey(const Key('wrapped_top_bottleneck_card')), findsOneWidget);
+      expect(find.byKey(const Key('wrapped_average_day_card')), findsOneWidget);
+      expect(find.byKey(const Key('wrapped_week_total_score')), findsOneWidget);
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
@@ -146,7 +149,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 1.2.4'), findsOneWidget);
+      expect(find.text('Zen 2.7.0'), findsOneWidget);
       expect(
         find.byKey(const Key('settings_check_updates_button')),
         findsOneWidget,

@@ -412,7 +412,7 @@ void main() {
     );
 
     test(
-      '8. ZenAccountService auth, two-way merge sync, direct feedback, and dynamic N-chat Weekly Wrap-Up',
+      '8. ZenAccountService auth, two-way merge sync, direct feedback, and per-week Zen Score Wrapped',
       () async {
         final db = AppDatabase(NativeDatabase.memory());
         await db.seedDefaultHabitsIfNeeded();
@@ -422,19 +422,60 @@ void main() {
           goal: 30,
           presets: DefaultHabits.flexiblePresets,
         );
-        final s = await db.startTimedSession(
+        final bnPrev = await db.createBottleneck(
+          habitId: DefaultHabits.deepWorkId,
+          title: 'System Design',
+        );
+        final bnCurr = await db.createBottleneck(
           habitId: piano.id,
-          title: 'Chopin',
+          title: 'Chopin Nocturne',
+        );
+
+        final refNow = DateTime(2026, 12, 28, 18, 0); // Monday
+        final prevWeekDt = DateTime(2026, 12, 22, 9, 30); // Previous Tuesday morning
+        final currWeekDt = DateTime(2026, 12, 28, 15, 0); // Current Monday afternoon
+
+        final sPrev = await db.startTimedSession(
+          habitId: DefaultHabits.deepWorkId,
+          title: bnPrev.title,
+          durationMinutes: 90,
+          isStopwatch: false,
+          bottleneckId: bnPrev.id,
+          now: prevWeekDt,
+        );
+        await db.closeSession(sPrev.id);
+
+        final sCurr = await db.startTimedSession(
+          habitId: piano.id,
+          title: bnCurr.title,
           durationMinutes: 60,
           isStopwatch: false,
+          bottleneckId: bnCurr.id,
+          now: currWeekDt,
         );
-        await db.closeSession(s.id);
+        await db.closeSession(sCurr.id);
 
-        // Generalized Weekly Wrap-Up dynamically ranks all 5 chats (4 starter + Piano)
-        final snap = await WeeklyWrappedService.buildSnapshot(db);
-        expect(snap.rankedChats.length, 5);
-        expect(snap.rankedChats.first.name, 'Piano');
-        expect(snap.rankedChats.first.allTimeHours, 1);
+        // Per-week Zen Score Wrapped separates each week's graph, #1 bottleneck, and average day
+        final history = await WeeklyWrappedService.buildHistory(
+          db,
+          now: refNow,
+        );
+        expect(history.weeks.length, 2);
+
+        final week1 = history.weeks[0];
+        expect(week1.totalMinutes, 90);
+        expect(week1.topBottleneck?.title, 'System Design');
+        expect(week1.topBottleneck?.minutes, 90);
+        expect(week1.periodAverages.first.id, 'morning');
+        expect(week1.periodAverages.first.totalMinutes, 90);
+
+        final week2 = history.weeks[1];
+        expect(week2.totalMinutes, 60);
+        expect(week2.topBottleneck?.title, 'Chopin Nocturne');
+        expect(week2.topBottleneck?.minutes, 60);
+        expect(week2.hourlyAverage[15].totalMinutes, 60);
+        expect(week2.periodAverages[1].id, 'afternoon');
+        expect(week2.periodAverages[1].totalMinutes, 60);
 
         // Mock backend auth + sync + feedback
         final mockClient = MockClient((req) async {

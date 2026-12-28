@@ -7,202 +7,200 @@ import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:intl/intl.dart';
 
-class WrappedChatRank {
+class WrappedChatSlice {
   final String habitId;
   final String name;
-  final String shortName;
   final Color color;
-  final int allTimeMinutes;
-  final int allTimeHours; // Strict integer hours
-  final int weekMinutes;
-  final int rankDelta; // > 0 moved up (▲), < 0 moved down (▼), 0 unchanged
+  final int minutes;
 
-  const WrappedChatRank({
+  const WrappedChatSlice({
     required this.habitId,
     required this.name,
-    required this.shortName,
     required this.color,
-    required this.allTimeMinutes,
-    required this.allTimeHours,
-    required this.weekMinutes,
-    required this.rankDelta,
+    required this.minutes,
   });
 }
 
-class WrappedBottleneckItem {
+class WrappedDayBar {
+  final String dateKey;
+  final String shortDay; // M, T, W, T, F, S, S
+  final String dayName; // Mon, Tue, ...
+  final int totalMinutes;
+  final bool isToday;
+  final bool isFuture;
+  final List<WrappedChatSlice> slices;
+
+  const WrappedDayBar({
+    required this.dateKey,
+    required this.shortDay,
+    required this.dayName,
+    required this.totalMinutes,
+    required this.isToday,
+    required this.isFuture,
+    required this.slices,
+  });
+}
+
+class WrappedTopBottleneck {
   final String id;
   final String title;
   final String chatId;
   final String chatName;
   final Color color;
   final int minutes;
-  final int hours;
+  final int sessionCount;
+  final bool isGeneralSession;
 
-  const WrappedBottleneckItem({
+  const WrappedTopBottleneck({
     required this.id,
     required this.title,
     required this.chatId,
     required this.chatName,
     required this.color,
     required this.minutes,
-    required this.hours,
+    required this.sessionCount,
+    this.isGeneralSession = false,
   });
-
-  String get formattedDuration {
-    if (minutes <= 0) return '0m';
-    if (minutes < 60) return '${minutes}m';
-    return '${hours}h';
-  }
 }
 
-class WrappedRhythmPeriod {
+class WrappedHourSlot {
+  final int hour; // 0..23
+  final double avgMinutes;
+  final int totalMinutes;
+  final List<WrappedChatSlice> slices;
+
+  const WrappedHourSlot({
+    required this.hour,
+    required this.avgMinutes,
+    required this.totalMinutes,
+    required this.slices,
+  });
+}
+
+class WrappedDayPeriodAverage {
   final String id; // 'morning' | 'afternoon' | 'evening' | 'night'
   final String label;
   final String windowLabel;
-  final int minutes;
-  final int percentage;
+  final double avgMinutes;
+  final int totalMinutes;
+  final String? topChatName;
+  final Color? topChatColor;
+  final List<WrappedChatSlice> slices;
 
-  const WrappedRhythmPeriod({
+  const WrappedDayPeriodAverage({
     required this.id,
     required this.label,
     required this.windowLabel,
-    required this.minutes,
-    required this.percentage,
+    required this.avgMinutes,
+    required this.totalMinutes,
+    required this.topChatName,
+    required this.topChatColor,
+    required this.slices,
   });
 }
 
-class WrappedDailyPoint {
-  final String dateKey;
-  final String dayLabel;
-  final int incMinutes;
-  final double incHours;
-  final int cumHours;
-
-  const WrappedDailyPoint({
-    required this.dateKey,
-    required this.dayLabel,
-    required this.incMinutes,
-    required this.incHours,
-    required this.cumHours,
-  });
-
-  String get formattedInc {
-    if (incMinutes <= 0) return '0h';
-    if (incMinutes < 60) return '${incMinutes}m';
-    final rounded = (incHours * 10).round() / 10;
-    if (rounded == rounded.roundToDouble()) return '${rounded.round()}h';
-    return '${rounded.toStringAsFixed(1)}h';
-  }
-}
-
-class WrappedWeeklyPoint {
-  final String weekStartKey;
-  final String weekTag; // W1, W2, ...
-  final String dateLabel;
-  final int incMinutes;
-  final double incHours;
-  final int cumHours;
-  final bool isCurrent;
-
-  const WrappedWeeklyPoint({
-    required this.weekStartKey,
-    required this.weekTag,
-    required this.dateLabel,
-    required this.incMinutes,
-    required this.incHours,
-    required this.cumHours,
-    required this.isCurrent,
-  });
-
-  String get formattedInc {
-    if (incMinutes <= 0) return '0h';
-    if (incMinutes < 60) return '${incMinutes}m';
-    final rounded = (incHours * 10).round() / 10;
-    if (rounded == rounded.roundToDouble()) return '${rounded.round()}h';
-    return '${rounded.toStringAsFixed(1)}h';
-  }
-}
-
-class WeeklyWrappedSnapshot {
-  final String weekStartKey;
-  final String weekRangeLabel;
+class WrappedWeekReport {
+  final int weekNumber; // 1-based from earliest tracked week
+  final String weekStartKey; // Monday yyyy-MM-dd
+  final String weekEndKey; // Sunday yyyy-MM-dd
+  final String rangeLabel; // e.g. Dec 22 – Dec 28
+  final String chipLabel; // e.g. This week, Last week, Dec 8
+  final bool isCurrentWeek;
   final bool isCompletedWeek;
+  final int elapsedDays; // 1..7
+  final int activeDaysCount; // 0..7
+  final int totalMinutes; // Weekly Zen Score in minutes
+  final double dailyAvgMinutes;
+  final int? deltaMinutesFromPrevWeek;
+  final List<WrappedDayBar> dailyBars; // 7 items Mon..Sun
+  final List<WrappedChatSlice> chatBreakdown;
+  final WrappedTopBottleneck? topBottleneck; // #1 dedicated bottleneck of week
+  final List<WrappedHourSlot> hourlyAverage; // 24 items 0..23
+  final List<WrappedDayPeriodAverage> periodAverages; // 4 day periods
+  final int? peakHour;
+  final double peakHourAvgMinutes;
+  final int? avgStartMinuteOfDay;
+  final int? avgEndMinuteOfDay;
 
-  // Page 1: Consciousness (All-time)
-  final int totalAccumulatedMinutes;
-  final int totalAccumulatedHours;
-
-  // Page 2: The Beginning
-  final DateTime? earliestSessionAt;
-  final String? firstBottleneckTitle;
-  final String? firstBottleneckChatName;
-  final Color? firstBottleneckColor;
-
-  // Page 3: The Week
-  final int weekTotalMinutes;
-  final int weekTotalHours;
-
-  // Page 4: Bottlenecks
-  final int distinctBottlenecksCount;
-  final List<WrappedBottleneckItem> topBottlenecks;
-
-  // Page 5: Your Rhythm
-  final List<WrappedRhythmPeriod> rhythmPeriods;
-  final WrappedRhythmPeriod dominantRhythm;
-
-  // Page 6: Top Things (strictly 4 chats, integer hours, rank triangles)
-  final List<WrappedChatRank> rankedChats;
-
-  // Page 7: Weekly Trajectory (Mon..Sun)
-  final List<WrappedDailyPoint> weeklyDailyPoints;
-  final int cumulativeBeforeWeekHours;
-
-  // Page 8: All-Time Trajectory (Historical weekly)
-  final List<WrappedWeeklyPoint> allTimeWeeklyPoints;
-
-  const WeeklyWrappedSnapshot({
+  const WrappedWeekReport({
+    required this.weekNumber,
     required this.weekStartKey,
-    required this.weekRangeLabel,
+    required this.weekEndKey,
+    required this.rangeLabel,
+    required this.chipLabel,
+    required this.isCurrentWeek,
     required this.isCompletedWeek,
-    required this.totalAccumulatedMinutes,
-    required this.totalAccumulatedHours,
-    required this.earliestSessionAt,
-    required this.firstBottleneckTitle,
-    required this.firstBottleneckChatName,
-    required this.firstBottleneckColor,
-    required this.weekTotalMinutes,
-    required this.weekTotalHours,
-    required this.distinctBottlenecksCount,
-    required this.topBottlenecks,
-    required this.rhythmPeriods,
-    required this.dominantRhythm,
-    required this.rankedChats,
-    required this.weeklyDailyPoints,
-    required this.cumulativeBeforeWeekHours,
-    required this.allTimeWeeklyPoints,
+    required this.elapsedDays,
+    required this.activeDaysCount,
+    required this.totalMinutes,
+    required this.dailyAvgMinutes,
+    required this.deltaMinutesFromPrevWeek,
+    required this.dailyBars,
+    required this.chatBreakdown,
+    required this.topBottleneck,
+    required this.hourlyAverage,
+    required this.periodAverages,
+    required this.peakHour,
+    required this.peakHourAvgMinutes,
+    required this.avgStartMinuteOfDay,
+    required this.avgEndMinuteOfDay,
   });
 
-  bool get hasAnyData => totalAccumulatedMinutes > 0;
+  bool get hasData => totalMinutes > 0;
+}
+
+class WeeklyWrappedHistory {
+  final List<WrappedWeekReport> weeks; // Chronological: oldest -> current
+  final int defaultSelectedIndex;
+  final int allTimeTotalMinutes;
+  final String latestCompletedWeekKey;
+
+  const WeeklyWrappedHistory({
+    required this.weeks,
+    required this.defaultSelectedIndex,
+    required this.allTimeTotalMinutes,
+    required this.latestCompletedWeekKey,
+  });
+
+  bool get hasAnyData => allTimeTotalMinutes > 0;
+
+  WrappedWeekReport get defaultWeek => weeks[defaultSelectedIndex];
 }
 
 class WeeklyWrappedService {
   static const String lastViewedWeekSettingKey = 'last_viewed_wrapped_week';
 
-  static int _toIntegerHours(int minutes) {
-    if (minutes <= 0) return 0;
-    return math.max(1, (minutes / 60.0).round());
+  static String formatHHMM(int minutes) {
+    final safe = minutes < 0 ? 0 : minutes;
+    final h = (safe ~/ 60).toString().padLeft(2, '0');
+    final m = (safe % 60).toString().padLeft(2, '0');
+    return '$h:$m hr';
   }
 
-  static String _shortChatName(String fullName) {
-    final trimmed = fullName.trim();
-    if (trimmed.toLowerCase().startsWith('make beautiful')) return 'Make';
-    if (trimmed.length <= 10) return trimmed;
-    return trimmed.split(' ').first;
+  static String formatCompact(int minutes) {
+    final safe = minutes < 0 ? 0 : minutes;
+    if (safe == 0) return '0m';
+    if (safe >= 60) {
+      final h = safe ~/ 60;
+      final m = safe % 60;
+      return m == 0 ? '${h}h' : '${h}h ${m}m';
+    }
+    return '${safe}m';
   }
 
-  /// Determines the latest completed week that should appear at the end of each
-  /// week (Sunday >= 20:00 promotes the just-ending week; Mon..Sun < 20:00 uses
-  /// the just-finished prior week).
+  static String formatHourShort(int hour) {
+    final h = hour % 24;
+    if (h == 0) return '12 AM';
+    if (h == 12) return '12 PM';
+    return h < 12 ? '$h AM' : '${h - 12} PM';
+  }
+
+  static String formatMinuteOfDay(int minuteOfDay) {
+    final clamped = minuteOfDay.clamp(0, 1439);
+    final dt = DateTime(2026, 1, 1, clamped ~/ 60, clamped % 60);
+    return DateFormat('h:mm a').format(dt);
+  }
+
   static List<String> latestCompletedWeekKeys({DateTime? now}) {
     final local = (now ?? DateTime.now()).toLocal();
     final thisWeek = HabitDateUtils.currentWeekDateKeys(referenceDate: local);
@@ -214,9 +212,6 @@ class WeeklyWrappedService {
     return HabitDateUtils.currentWeekDateKeys(referenceDate: prevRef);
   }
 
-  /// Returns true when a newly completed week has tracked data and has not yet
-  /// been opened by the user — lighting up the subtle dot on the Home icon at
-  /// the end of each week.
   static Future<bool> hasUnreadWeeklyUpdate(
     AppDatabase db, {
     DateTime? now,
@@ -245,395 +240,446 @@ class WeeklyWrappedService {
     return db.setSetting(lastViewedWeekSettingKey, weekStartKey);
   }
 
-  static Future<WeeklyWrappedSnapshot> buildSnapshot(
+  static DateTime _mondayOf(DateTime date) {
+    final clean = DateTime(date.year, date.month, date.day);
+    return clean.subtract(Duration(days: clean.weekday - DateTime.monday));
+  }
+
+  static String _formatWeekRange(DateTime mon, DateTime sun) {
+    if (mon.month == sun.month) {
+      return '${DateFormat('MMM d').format(mon)} – ${DateFormat('d').format(sun)}';
+    }
+    return '${DateFormat('MMM d').format(mon)} – ${DateFormat('MMM d').format(sun)}';
+  }
+
+  static int _periodIndexForHour(int hour) {
+    if (hour >= 5 && hour < 12) return 0; // Morning
+    if (hour >= 12 && hour < 17) return 1; // Afternoon
+    if (hour >= 17 && hour < 21) return 2; // Evening
+    return 3; // Night
+  }
+
+  /// Builds complete week-by-week Zen Score reports from the earliest tracked
+  /// week through the current week so the user can inspect each week's:
+  /// 1) Total weekly Zen Score graph (Mon–Sun + chat composition),
+  /// 2) #1 dedicated bottleneck of that week, and
+  /// 3) Average day visualization (24h timeline + 4 day periods + active window).
+  static Future<WeeklyWrappedHistory> buildHistory(
     AppDatabase db, {
     DateTime? now,
   }) async {
     final localNow = (now ?? DateTime.now()).toLocal();
+    final todayKey = HabitDateUtils.toLocalDateKey(localNow);
+    final currentMonday = _mondayOf(localNow);
+    final lastMonday = currentMonday.subtract(const Duration(days: 7));
+    final latestCompletedKey = latestCompletedWeekKeys(now: localNow).first;
+
     final topHabits = (await db.getTopLevelHabits())
         .where((h) => h.type == 'timed')
         .toList();
     final habitById = {for (final h in topHabits) h.id: h};
 
-    // Load all sessions & bottlenecks across all timed chats
     final allSessions = <Session>[];
-    final sessionsByHabit = <String, List<Session>>{};
-    final allBottlenecks = <BottleneckItem>[];
     final bottleneckById = <String, BottleneckItem>{};
 
     for (final habit in topHabits) {
       final sessions = await db.getSessionsForHabit(habit.id);
-      final validSessions = sessions.where((s) => s.totalMinutes > 0).toList();
-      sessionsByHabit[habit.id] = validSessions;
-      allSessions.addAll(validSessions);
-
+      for (final s in sessions) {
+        if (s.totalMinutes > 0) allSessions.add(s);
+      }
       final bns = await db.getBottlenecksForHabit(habit.id);
-      allBottlenecks.addAll(bns);
       for (final b in bns) {
         bottleneckById[b.id] = b;
       }
     }
 
-    // Decide target week: prefer latest completed week (end-of-week update);
-    // if user has zero sessions in that week (e.g. brand-new week 1), fall back
-    // to current week so tapping the icon always shows their live progress.
-    final completedKeys = latestCompletedWeekKeys(now: localNow);
-    final thisWeekKeys = HabitDateUtils.currentWeekDateKeys(
-      referenceDate: localNow,
-    );
-    final completedSet = completedKeys.toSet();
-    final hasCompletedWeekData = allSessions.any(
-      (s) => completedSet.contains(s.localDate),
-    );
-    final targetWeekKeys = hasCompletedWeekData ? completedKeys : thisWeekKeys;
-    final targetWeekSet = targetWeekKeys.toSet();
-    final targetStartKey = targetWeekKeys.first;
-    final targetEndKey = targetWeekKeys.last;
+    // Resolve session -> bottleneck links once
+    final sessionBnId = <String, String>{};
+    for (final s in allSessions) {
+      final bnId = await db.getSessionBottleneckId(s.id);
+      if (bnId != null && bnId.isNotEmpty) {
+        sessionBnId[s.id] = bnId;
+      }
+    }
 
-    // Prior week keys (the week immediately before targetWeek)
-    final targetStartUtc = HabitDateUtils.parseLocalDateKey(targetStartKey);
-    final priorWeekRef = targetStartUtc.subtract(const Duration(days: 7));
-    final priorWeekKeys = HabitDateUtils.currentWeekDateKeys(
-      referenceDate: DateTime(
-        priorWeekRef.year,
-        priorWeekRef.month,
-        priorWeekRef.day,
-      ),
-    );
-    final priorWeekSet = priorWeekKeys.toSet();
-
-    // Sessions up to the end of targetWeek (plus any sessions after if viewing completed week)
-    final totalAllTimeMinutes = allSessions.fold<int>(
+    final allTimeTotalMinutes = allSessions.fold<int>(
       0,
       (sum, s) => sum + s.totalMinutes,
     );
-    final totalAccumulatedHours = _toIntegerHours(totalAllTimeMinutes);
 
-    final targetWeekSessions = allSessions
-        .where((s) => targetWeekSet.contains(s.localDate))
-        .toList();
-    final weekTotalMinutes = targetWeekSessions.fold<int>(
-      0,
-      (sum, s) => sum + s.totalMinutes,
-    );
-    final weekTotalHours = _toIntegerHours(weekTotalMinutes);
-
-    // Page 2: The Beginning (earliest session + first bottleneck started)
-    allSessions.sort((a, b) => a.startedAt.compareTo(b.startedAt));
-    final earliestSession = allSessions.isNotEmpty ? allSessions.first : null;
-    final earliestSessionAt = earliestSession != null
-        ? DateTime.fromMillisecondsSinceEpoch(earliestSession.startedAt)
-            .toLocal()
-        : null;
-
-    BottleneckItem? firstStartedBn;
+    // Determine earliest week Monday
+    DateTime earliestMonday = currentMonday;
     for (final s in allSessions) {
-      final bnId = await db.getSessionBottleneckId(s.id);
-      if (bnId != null && bottleneckById.containsKey(bnId)) {
-        firstStartedBn = bottleneckById[bnId];
-        break;
-      }
-    }
-    allBottlenecks.sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
-    final firstBn =
-        firstStartedBn ?? (allBottlenecks.isNotEmpty ? allBottlenecks.first : null);
-    String? firstBottleneckTitle = firstBn?.title;
-    String? firstBottleneckChatName;
-    Color? firstBottleneckColor;
-    if (firstBn != null) {
-      final h = habitById[firstBn.habitId];
-      firstBottleneckChatName = h?.name ?? firstBn.habitId;
-      firstBottleneckColor =
-          GoogleCalendarColors.byId(h?.calendarColorId ?? '7').color;
-    } else if (earliestSession != null) {
-      firstBottleneckTitle = earliestSession.title;
-      final h = habitById[earliestSession.habitId];
-      firstBottleneckChatName = h?.name ?? earliestSession.habitId;
-      firstBottleneckColor =
-          GoogleCalendarColors.byId(h?.calendarColorId ?? '7').color;
+      if (s.localDate.isEmpty) continue;
+      try {
+        final d = HabitDateUtils.parseLocalDateKey(s.localDate);
+        final mon = _mondayOf(DateTime(d.year, d.month, d.day));
+        if (mon.isBefore(earliestMonday)) earliestMonday = mon;
+      } catch (_) {}
     }
 
-    // Page 4: Bottlenecks (count + Top 5 by dedicated minutes)
-    final allTimeMinutesByBn = <String, int>{};
-    final weekMinutesByBn = <String, int>{};
-    final touchedWeekBnIds = <String>{};
-    final touchedAllTimeBnIds = <String>{};
-
+    // Group sessions by their Monday date key
+    final sessionsByWeekStart = <String, List<Session>>{};
     for (final s in allSessions) {
-      final bnId = await db.getSessionBottleneckId(s.id);
-      if (bnId == null || bnId.isEmpty) continue;
-      if (!bottleneckById.containsKey(bnId)) continue;
-      touchedAllTimeBnIds.add(bnId);
-      allTimeMinutesByBn[bnId] =
-          (allTimeMinutesByBn[bnId] ?? 0) + s.totalMinutes;
-      if (targetWeekSet.contains(s.localDate)) {
-        touchedWeekBnIds.add(bnId);
-        weekMinutesByBn[bnId] = (weekMinutesByBn[bnId] ?? 0) + s.totalMinutes;
-      }
+      if (s.localDate.isEmpty) continue;
+      try {
+        final d = HabitDateUtils.parseLocalDateKey(s.localDate);
+        final mon = _mondayOf(DateTime(d.year, d.month, d.day));
+        final monKey = HabitDateUtils.toLocalDateKey(mon);
+        sessionsByWeekStart.putIfAbsent(monKey, () => <Session>[]).add(s);
+      } catch (_) {}
     }
 
-    final useWeekBnPool = touchedWeekBnIds.length >= 2;
-    final bnScoreMap = useWeekBnPool ? weekMinutesByBn : allTimeMinutesByBn;
-    final distinctBottlenecksCount = math.max(
-      useWeekBnPool ? touchedWeekBnIds.length : touchedAllTimeBnIds.length,
-      allBottlenecks.length,
-    );
-
-    final topBnEntries = allBottlenecks.map((b) {
-      final mins = bnScoreMap[b.id] ?? allTimeMinutesByBn[b.id] ?? 0;
-      final h = habitById[b.habitId];
-      return WrappedBottleneckItem(
-        id: b.id,
-        title: b.title,
-        chatId: b.habitId,
-        chatName: h?.name ?? b.habitId,
-        color: GoogleCalendarColors.byId(h?.calendarColorId ?? '7').color,
-        minutes: mins,
-        hours: _toIntegerHours(mins),
-      );
-    }).toList()
-      ..sort((a, b) {
-        final cmp = b.minutes.compareTo(a.minutes);
-        if (cmp != 0) return cmp;
-        return a.title.compareTo(b.title);
-      });
-    final topBottlenecks = topBnEntries.take(5).toList();
-
-    // Page 5: Your Rhythm (Morning 5-12, Afternoon 12-17, Evening 17-21, Night 21-5)
-    final rhythmPool =
-        targetWeekSessions.isNotEmpty ? targetWeekSessions : allSessions;
-    final periodMins = <String, int>{
-      'morning': 0,
-      'afternoon': 0,
-      'evening': 0,
-      'night': 0,
-    };
-    for (final s in rhythmPool) {
-      final hour = DateTime.fromMillisecondsSinceEpoch(s.startedAt).toLocal().hour;
-      if (hour >= 5 && hour < 12) {
-        periodMins['morning'] = periodMins['morning']! + s.totalMinutes;
-      } else if (hour >= 12 && hour < 17) {
-        periodMins['afternoon'] = periodMins['afternoon']! + s.totalMinutes;
-      } else if (hour >= 17 && hour < 21) {
-        periodMins['evening'] = periodMins['evening']! + s.totalMinutes;
-      } else {
-        periodMins['night'] = periodMins['night']! + s.totalMinutes;
-      }
-    }
-    final rhythmTotal =
-        periodMins.values.fold<int>(0, (sum, m) => sum + m);
-    int pctFor(String id) =>
-        rhythmTotal <= 0 ? 0 : ((periodMins[id]! / rhythmTotal) * 100).round();
-
-    final rhythmPeriods = [
-      WrappedRhythmPeriod(
-        id: 'morning',
-        label: 'Morning',
-        windowLabel: '5 AM – 12 PM',
-        minutes: periodMins['morning']!,
-        percentage: pctFor('morning'),
-      ),
-      WrappedRhythmPeriod(
-        id: 'afternoon',
-        label: 'Afternoon',
-        windowLabel: '12 PM – 5 PM',
-        minutes: periodMins['afternoon']!,
-        percentage: pctFor('afternoon'),
-      ),
-      WrappedRhythmPeriod(
-        id: 'evening',
-        label: 'Evening',
-        windowLabel: '5 PM – 9 PM',
-        minutes: periodMins['evening']!,
-        percentage: pctFor('evening'),
-      ),
-      WrappedRhythmPeriod(
-        id: 'night',
-        label: 'Night',
-        windowLabel: '9 PM – 5 AM',
-        minutes: periodMins['night']!,
-        percentage: pctFor('night'),
-      ),
+    const shortDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const periodDefs = [
+      (id: 'morning', label: 'Morning', window: '5 AM – 12 PM'),
+      (id: 'afternoon', label: 'Afternoon', window: '12 PM – 5 PM'),
+      (id: 'evening', label: 'Evening', window: '5 PM – 9 PM'),
+      (id: 'night', label: 'Night', window: '9 PM – 5 AM'),
     ];
-    final dominantRhythm = rhythmPeriods.reduce(
-      (a, b) => b.minutes > a.minutes ? b : a,
-    );
 
-    // Page 6: Ranked Chats (strictly 4 chats, integer hours, ▲/▼ rank movement)
-    final allTimeByHabit = <String, int>{};
-    final beforeWeekByHabit = <String, int>{};
-    final targetWeekByHabit = <String, int>{};
-    final priorWeekByHabit = <String, int>{};
+    final reports = <WrappedWeekReport>[];
+    var cursor = earliestMonday;
+    int weekNum = 1;
+    int? prevWeekMinutes;
 
-    for (final h in topHabits) {
-      final list = sessionsByHabit[h.id] ?? const [];
-      allTimeByHabit[h.id] = list.fold<int>(0, (sum, s) => sum + s.totalMinutes);
-      beforeWeekByHabit[h.id] = list
-          .where((s) => s.localDate.compareTo(targetStartKey) < 0)
-          .fold<int>(0, (sum, s) => sum + s.totalMinutes);
-      targetWeekByHabit[h.id] = list
-          .where((s) => targetWeekSet.contains(s.localDate))
-          .fold<int>(0, (sum, s) => sum + s.totalMinutes);
-      priorWeekByHabit[h.id] = list
-          .where((s) => priorWeekSet.contains(s.localDate))
-          .fold<int>(0, (sum, s) => sum + s.totalMinutes);
+    while (!cursor.isAfter(currentMonday)) {
+      final mon = cursor;
+      final sun = mon.add(const Duration(days: 6));
+      final weekStartKey = HabitDateUtils.toLocalDateKey(mon);
+      final weekEndKey = HabitDateUtils.toLocalDateKey(sun);
+      final isCurrentWeek =
+          mon.year == currentMonday.year &&
+          mon.month == currentMonday.month &&
+          mon.day == currentMonday.day;
+      final isLastWeek =
+          mon.year == lastMonday.year &&
+          mon.month == lastMonday.month &&
+          mon.day == lastMonday.day;
+      final isCompletedWeek =
+          !isCurrentWeek ||
+          (localNow.weekday == DateTime.sunday && localNow.hour >= 20);
+      final elapsedDays = isCurrentWeek ? localNow.weekday : 7;
+
+      final weekSessions = sessionsByWeekStart[weekStartKey] ?? const [];
+
+      // 1. Daily Zen Score bars (Mon..Sun) with per-chat segments
+      final dayMinutesByDate = <String, Map<String, int>>{};
+      final chatMinutesInWeek = <String, int>{};
+      final activeDayKeys = <String>{};
+
+      for (final s in weekSessions) {
+        activeDayKeys.add(s.localDate);
+        final dayMap =
+            dayMinutesByDate.putIfAbsent(s.localDate, () => <String, int>{});
+        dayMap[s.habitId] = (dayMap[s.habitId] ?? 0) + s.totalMinutes;
+        chatMinutesInWeek[s.habitId] =
+            (chatMinutesInWeek[s.habitId] ?? 0) + s.totalMinutes;
+      }
+
+      final dailyBars = <WrappedDayBar>[];
+      int weekTotalMinutes = 0;
+      for (int i = 0; i < 7; i++) {
+        final d = mon.add(Duration(days: i));
+        final dk = HabitDateUtils.toLocalDateKey(d);
+        final byChat = dayMinutesByDate[dk] ?? const <String, int>{};
+        final slices = byChat.entries
+            .where((e) => e.value > 0)
+            .map((e) {
+              final h = habitById[e.key];
+              return WrappedChatSlice(
+                habitId: e.key,
+                name: h?.name ?? e.key,
+                color: GoogleCalendarColors.byId(h?.calendarColorId ?? '9')
+                    .color,
+                minutes: e.value,
+              );
+            })
+            .toList()
+          ..sort((a, b) => b.minutes.compareTo(a.minutes));
+        final dayTotal = slices.fold<int>(0, (sum, sl) => sum + sl.minutes);
+        weekTotalMinutes += dayTotal;
+        dailyBars.add(
+          WrappedDayBar(
+            dateKey: dk,
+            shortDay: shortDays[i],
+            dayName: dayNames[i],
+            totalMinutes: dayTotal,
+            isToday: dk == todayKey,
+            isFuture: isCurrentWeek && (i + 1) > localNow.weekday,
+            slices: slices,
+          ),
+        );
+      }
+
+      final chatBreakdown = chatMinutesInWeek.entries
+          .where((e) => e.value > 0)
+          .map((e) {
+            final h = habitById[e.key];
+            return WrappedChatSlice(
+              habitId: e.key,
+              name: h?.name ?? e.key,
+              color: GoogleCalendarColors.byId(h?.calendarColorId ?? '9').color,
+              minutes: e.value,
+            );
+          })
+          .toList()
+        ..sort((a, b) => b.minutes.compareTo(a.minutes));
+
+      // 2. #1 Dedicated Bottleneck of THAT week
+      final bnMinutes = <String, int>{};
+      final bnCounts = <String, int>{};
+      final fallbackTitleMinutes = <String, int>{};
+      final fallbackTitleCounts = <String, int>{};
+      final fallbackTitleHabit = <String, String>{};
+
+      for (final s in weekSessions) {
+        final bnId = sessionBnId[s.id];
+        if (bnId != null && bottleneckById.containsKey(bnId)) {
+          bnMinutes[bnId] = (bnMinutes[bnId] ?? 0) + s.totalMinutes;
+          bnCounts[bnId] = (bnCounts[bnId] ?? 0) + 1;
+        } else {
+          // Also match by exact title if bottleneck existed without link
+          BottleneckItem? matchedBn;
+          final normalized = s.title.trim().toLowerCase();
+          for (final b in bottleneckById.values) {
+            if (b.habitId == s.habitId &&
+                b.title.trim().toLowerCase() == normalized) {
+              matchedBn = b;
+              break;
+            }
+          }
+          if (matchedBn != null) {
+            bnMinutes[matchedBn.id] =
+                (bnMinutes[matchedBn.id] ?? 0) + s.totalMinutes;
+            bnCounts[matchedBn.id] = (bnCounts[matchedBn.id] ?? 0) + 1;
+          } else {
+            final key = '${s.habitId}::${s.title.trim()}';
+            fallbackTitleMinutes[key] =
+                (fallbackTitleMinutes[key] ?? 0) + s.totalMinutes;
+            fallbackTitleCounts[key] = (fallbackTitleCounts[key] ?? 0) + 1;
+            fallbackTitleHabit[key] = s.habitId;
+          }
+        }
+      }
+
+      WrappedTopBottleneck? topBottleneck;
+      if (bnMinutes.isNotEmpty) {
+        final best = bnMinutes.entries.reduce(
+          (a, b) => b.value > a.value ? b : a,
+        );
+        final bn = bottleneckById[best.key]!;
+        final h = habitById[bn.habitId];
+        topBottleneck = WrappedTopBottleneck(
+          id: bn.id,
+          title: bn.title,
+          chatId: bn.habitId,
+          chatName: h?.name ?? bn.habitId,
+          color: GoogleCalendarColors.byId(h?.calendarColorId ?? '9').color,
+          minutes: best.value,
+          sessionCount: bnCounts[best.key] ?? 1,
+          isGeneralSession: false,
+        );
+      } else if (fallbackTitleMinutes.isNotEmpty) {
+        final best = fallbackTitleMinutes.entries.reduce(
+          (a, b) => b.value > a.value ? b : a,
+        );
+        final hId = fallbackTitleHabit[best.key]!;
+        final h = habitById[hId];
+        final title = best.key.split('::').length > 1
+            ? best.key.split('::').sublist(1).join('::')
+            : (h?.name ?? 'Focus');
+        topBottleneck = WrappedTopBottleneck(
+          id: best.key,
+          title: title,
+          chatId: hId,
+          chatName: h?.name ?? hId,
+          color: GoogleCalendarColors.byId(h?.calendarColorId ?? '9').color,
+          minutes: best.value,
+          sessionCount: fallbackTitleCounts[best.key] ?? 1,
+          isGeneralSession: true,
+        );
+      }
+
+      // 3. Average Day of That Week (24 hourly bins + 4 day periods + start/end times)
+      final hourChatMinutes = List.generate(24, (_) => <String, int>{});
+      final periodChatMinutes = List.generate(4, (_) => <String, int>{});
+      final dayEarliestStartMin = <String, int>{};
+      final dayLatestEndMin = <String, int>{};
+
+      for (final s in weekSessions) {
+        final startLocal =
+            DateTime.fromMillisecondsSinceEpoch(s.startedAt).toLocal();
+        final durMins = math.min(s.totalMinutes, 720);
+        if (durMins <= 0) continue;
+
+        final startMinOfDay = startLocal.hour * 60 + startLocal.minute;
+        final endMinOfDay = math.min(1439, startMinOfDay + durMins);
+        final prevStart = dayEarliestStartMin[s.localDate];
+        if (prevStart == null || startMinOfDay < prevStart) {
+          dayEarliestStartMin[s.localDate] = startMinOfDay;
+        }
+        final prevEnd = dayLatestEndMin[s.localDate];
+        if (prevEnd == null || endMinOfDay > prevEnd) {
+          dayLatestEndMin[s.localDate] = endMinOfDay;
+        }
+
+        // Distribute session minutes accurately across hour boundaries
+        var remaining = durMins;
+        var cursorDt = startLocal;
+        while (remaining > 0) {
+          final h = cursorDt.hour;
+          final minsLeftInHour = 60 - cursorDt.minute;
+          final chunk = math.min(remaining, minsLeftInHour);
+          hourChatMinutes[h][s.habitId] =
+              (hourChatMinutes[h][s.habitId] ?? 0) + chunk;
+          final pIdx = _periodIndexForHour(h);
+          periodChatMinutes[pIdx][s.habitId] =
+              (periodChatMinutes[pIdx][s.habitId] ?? 0) + chunk;
+          remaining -= chunk;
+          cursorDt = cursorDt.add(Duration(minutes: chunk));
+        }
+      }
+
+      final divisor = math.max(1, elapsedDays);
+      final hourlyAverage = <WrappedHourSlot>[];
+      int? peakHour;
+      double peakHourAvg = 0;
+
+      for (int h = 0; h < 24; h++) {
+        final map = hourChatMinutes[h];
+        final slices = map.entries
+            .where((e) => e.value > 0)
+            .map((e) {
+              final habit = habitById[e.key];
+              return WrappedChatSlice(
+                habitId: e.key,
+                name: habit?.name ?? e.key,
+                color: GoogleCalendarColors.byId(habit?.calendarColorId ?? '9')
+                    .color,
+                minutes: e.value,
+              );
+            })
+            .toList()
+          ..sort((a, b) => b.minutes.compareTo(a.minutes));
+        final tot = slices.fold<int>(0, (sum, sl) => sum + sl.minutes);
+        final avg = tot / divisor;
+        if (avg > peakHourAvg) {
+          peakHourAvg = avg;
+          peakHour = h;
+        }
+        hourlyAverage.add(
+          WrappedHourSlot(
+            hour: h,
+            avgMinutes: avg,
+            totalMinutes: tot,
+            slices: slices,
+          ),
+        );
+      }
+
+      final periodAverages = <WrappedDayPeriodAverage>[];
+      for (int i = 0; i < 4; i++) {
+        final def = periodDefs[i];
+        final map = periodChatMinutes[i];
+        final slices = map.entries
+            .where((e) => e.value > 0)
+            .map((e) {
+              final habit = habitById[e.key];
+              return WrappedChatSlice(
+                habitId: e.key,
+                name: habit?.name ?? e.key,
+                color: GoogleCalendarColors.byId(habit?.calendarColorId ?? '9')
+                    .color,
+                minutes: e.value,
+              );
+            })
+            .toList()
+          ..sort((a, b) => b.minutes.compareTo(a.minutes));
+        final tot = slices.fold<int>(0, (sum, sl) => sum + sl.minutes);
+        periodAverages.add(
+          WrappedDayPeriodAverage(
+            id: def.id,
+            label: def.label,
+            windowLabel: def.window,
+            avgMinutes: tot / divisor,
+            totalMinutes: tot,
+            topChatName: slices.isNotEmpty ? slices.first.name : null,
+            topChatColor: slices.isNotEmpty ? slices.first.color : null,
+            slices: slices,
+          ),
+        );
+      }
+
+      int? avgStartMin;
+      int? avgEndMin;
+      if (dayEarliestStartMin.isNotEmpty) {
+        avgStartMin = (dayEarliestStartMin.values.reduce((a, b) => a + b) /
+                dayEarliestStartMin.length)
+            .round();
+      }
+      if (dayLatestEndMin.isNotEmpty) {
+        avgEndMin = (dayLatestEndMin.values.reduce((a, b) => a + b) /
+                dayLatestEndMin.length)
+            .round();
+      }
+
+      final chipLabel = isCurrentWeek
+          ? 'This week'
+          : (isLastWeek ? 'Last week' : DateFormat('MMM d').format(mon));
+      final deltaFromPrev =
+          prevWeekMinutes != null && prevWeekMinutes > 0
+              ? weekTotalMinutes - prevWeekMinutes
+              : null;
+
+      reports.add(
+        WrappedWeekReport(
+          weekNumber: weekNum,
+          weekStartKey: weekStartKey,
+          weekEndKey: weekEndKey,
+          rangeLabel: _formatWeekRange(mon, sun),
+          chipLabel: chipLabel,
+          isCurrentWeek: isCurrentWeek,
+          isCompletedWeek: isCompletedWeek,
+          elapsedDays: elapsedDays,
+          activeDaysCount: activeDayKeys.length,
+          totalMinutes: weekTotalMinutes,
+          dailyAvgMinutes: weekTotalMinutes / divisor,
+          deltaMinutesFromPrevWeek: deltaFromPrev,
+          dailyBars: dailyBars,
+          chatBreakdown: chatBreakdown,
+          topBottleneck: topBottleneck,
+          hourlyAverage: hourlyAverage,
+          periodAverages: periodAverages,
+          peakHour: peakHour,
+          peakHourAvgMinutes: peakHourAvg,
+          avgStartMinuteOfDay: avgStartMin,
+          avgEndMinuteOfDay: avgEndMin,
+        ),
+      );
+
+      prevWeekMinutes = weekTotalMinutes;
+      cursor = cursor.add(const Duration(days: 7));
+      weekNum++;
     }
 
-    List<String> rankIds(Map<String, int> scoreMap) {
-      final ids = topHabits.map((h) => h.id).toList();
-      ids.sort((a, b) {
-        final cmp = (scoreMap[b] ?? 0).compareTo(scoreMap[a] ?? 0);
-        if (cmp != 0) return cmp;
-        return a.compareTo(b);
-      });
-      return ids;
-    }
-
-    final currAllTimeOrder = rankIds(allTimeByHabit);
-    final prevAllTimeOrder = rankIds(beforeWeekByHabit);
-    final currWeekOrder = rankIds(targetWeekByHabit);
-    final prevWeekOrder = rankIds(priorWeekByHabit);
-
-    final hasHistoryBeforeWeek =
-        beforeWeekByHabit.values.any((m) => m > 0);
-    final hasPriorWeekHistory =
-        priorWeekByHabit.values.any((m) => m > 0);
-
-    bool anyAllTimeRankChanged = false;
-    if (hasHistoryBeforeWeek) {
-      for (int i = 0; i < currAllTimeOrder.length; i++) {
-        if (currAllTimeOrder[i] != prevAllTimeOrder[i]) {
-          anyAllTimeRankChanged = true;
+    // Default to current week if it has data; otherwise the latest week with data
+    int defaultIdx = reports.length - 1;
+    if (!reports[defaultIdx].hasData) {
+      for (int i = reports.length - 1; i >= 0; i--) {
+        if (reports[i].hasData) {
+          defaultIdx = i;
           break;
         }
       }
     }
 
-    final rankedChats = <WrappedChatRank>[];
-    for (int i = 0; i < currAllTimeOrder.length; i++) {
-      final id = currAllTimeOrder[i];
-      final h = habitById[id]!;
-      int delta = 0;
-      if (anyAllTimeRankChanged) {
-        final prevIdx = prevAllTimeOrder.indexOf(id);
-        delta = prevIdx - i; // > 0 moved up
-      } else if (hasPriorWeekHistory) {
-        final prevWIdx = prevWeekOrder.indexOf(id);
-        final currWIdx = currWeekOrder.indexOf(id);
-        delta = prevWIdx - currWIdx;
-      }
-
-      rankedChats.add(
-        WrappedChatRank(
-          habitId: h.id,
-          name: h.name,
-          shortName: _shortChatName(h.name),
-          color: GoogleCalendarColors.byId(h.calendarColorId).color,
-          allTimeMinutes: allTimeByHabit[id] ?? 0,
-          allTimeHours: _toIntegerHours(allTimeByHabit[id] ?? 0),
-          weekMinutes: targetWeekByHabit[id] ?? 0,
-          rankDelta: delta,
-        ),
-      );
-    }
-
-    // Page 7: Weekly Daily Trajectory (Mon..Sun, preserving daily ups & downs)
-    final minutesBeforeTargetWeek = allSessions
-        .where((s) => s.localDate.compareTo(targetStartKey) < 0)
-        .fold<int>(0, (sum, s) => sum + s.totalMinutes);
-    final cumulativeBeforeWeekHours = _toIntegerHours(minutesBeforeTargetWeek);
-
-    final dailyMinutesMap = <String, int>{
-      for (final k in targetWeekKeys) k: 0,
-    };
-    for (final s in targetWeekSessions) {
-      dailyMinutesMap[s.localDate] =
-          (dailyMinutesMap[s.localDate] ?? 0) + s.totalMinutes;
-    }
-
-    int runningWeekCumMinutes = minutesBeforeTargetWeek;
-    final weeklyDailyPoints = <WrappedDailyPoint>[];
-    for (final k in targetWeekKeys) {
-      final inc = dailyMinutesMap[k] ?? 0;
-      runningWeekCumMinutes += inc;
-      weeklyDailyPoints.add(
-        WrappedDailyPoint(
-          dateKey: k,
-          dayLabel: HabitDateUtils.weekdayShortLabel(k),
-          incMinutes: inc,
-          incHours: inc / 60.0,
-          cumHours: _toIntegerHours(runningWeekCumMinutes),
-        ),
-      );
-    }
-
-    // Page 8: All-Time Weekly Trajectory (Week 1 through targetWeek)
-    String mondayKeyForDateKey(String dateKey) {
-      final dt = HabitDateUtils.parseLocalDateKey(dateKey);
-      final monday = dt.subtract(Duration(days: dt.weekday - 1));
-      final y = monday.year.toString().padLeft(4, '0');
-      final m = monday.month.toString().padLeft(2, '0');
-      final d = monday.day.toString().padLeft(2, '0');
-      return '$y-$m-$d';
-    }
-
-    final minutesByWeekStart = <String, int>{};
-    String earliestWeekStart = targetStartKey;
-    for (final s in allSessions) {
-      if (s.localDate.compareTo(targetEndKey) > 0) continue;
-      final wk = mondayKeyForDateKey(s.localDate);
-      minutesByWeekStart[wk] = (minutesByWeekStart[wk] ?? 0) + s.totalMinutes;
-      if (wk.compareTo(earliestWeekStart) < 0) {
-        earliestWeekStart = wk;
-      }
-    }
-
-    final allTimeWeeklyPoints = <WrappedWeeklyPoint>[];
-    DateTime cursorWeek = HabitDateUtils.parseLocalDateKey(earliestWeekStart);
-    final endWeekUtc = HabitDateUtils.parseLocalDateKey(targetStartKey);
-    int weekIndex = 1;
-    int runningAllTimeMinutes = 0;
-
-    while (!cursorWeek.isAfter(endWeekUtc)) {
-      final wkKey =
-          '${cursorWeek.year.toString().padLeft(4, '0')}-${cursorWeek.month.toString().padLeft(2, '0')}-${cursorWeek.day.toString().padLeft(2, '0')}';
-      final inc = minutesByWeekStart[wkKey] ?? 0;
-      runningAllTimeMinutes += inc;
-      allTimeWeeklyPoints.add(
-        WrappedWeeklyPoint(
-          weekStartKey: wkKey,
-          weekTag: 'W$weekIndex',
-          dateLabel: DateFormat('MMM d').format(cursorWeek),
-          incMinutes: inc,
-          incHours: inc / 60.0,
-          cumHours: _toIntegerHours(runningAllTimeMinutes),
-          isCurrent: wkKey == targetStartKey,
-        ),
-      );
-      cursorWeek = cursorWeek.add(const Duration(days: 7));
-      weekIndex++;
-    }
-
-    return WeeklyWrappedSnapshot(
-      weekStartKey: targetStartKey,
-      weekRangeLabel: HabitDateUtils.formatWeekRange(targetWeekKeys),
-      isCompletedWeek: hasCompletedWeekData,
-      totalAccumulatedMinutes: totalAllTimeMinutes,
-      totalAccumulatedHours: totalAccumulatedHours,
-      earliestSessionAt: earliestSessionAt,
-      firstBottleneckTitle: firstBottleneckTitle,
-      firstBottleneckChatName: firstBottleneckChatName,
-      firstBottleneckColor: firstBottleneckColor,
-      weekTotalMinutes: weekTotalMinutes,
-      weekTotalHours: weekTotalHours,
-      distinctBottlenecksCount: distinctBottlenecksCount,
-      topBottlenecks: topBottlenecks,
-      rhythmPeriods: rhythmPeriods,
-      dominantRhythm: dominantRhythm,
-      rankedChats: rankedChats,
-      weeklyDailyPoints: weeklyDailyPoints,
-      cumulativeBeforeWeekHours: cumulativeBeforeWeekHours,
-      allTimeWeeklyPoints: allTimeWeeklyPoints,
+    return WeeklyWrappedHistory(
+      weeks: reports,
+      defaultSelectedIndex: defaultIdx,
+      allTimeTotalMinutes: allTimeTotalMinutes,
+      latestCompletedWeekKey: latestCompletedKey,
     );
   }
 }

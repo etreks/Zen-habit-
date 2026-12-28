@@ -34,7 +34,6 @@ android {
     compileSdk = 36
 
     packagingOptions {
-        doNotStrip "**/*.so"
         jniLibs {
             useLegacyPackaging = true
             excludes += ['lib/x86_64/**', 'lib/armeabi-v7a/**']
