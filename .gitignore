@@ -58,5 +58,6 @@ android/.kotlin/
 
 # Android release signing keys (never commit to public repo)
 android/key.properties
+android/personal_key.properties
 *.jks
 *.keystore

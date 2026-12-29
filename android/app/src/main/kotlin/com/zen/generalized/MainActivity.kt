@@ -263,7 +263,8 @@ class MainActivity : FlutterActivity() {
                         result.success(
                             mapOf(
                                 "versionName" to (pkgInfo.versionName ?: "1.1.0"),
-                                "versionCode" to versionCode
+                                "versionCode" to versionCode,
+                                "packageName" to packageName
                             )
                         )
                     }

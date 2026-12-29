@@ -28,6 +28,12 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
+def personalKeystoreProperties = new Properties()
+def personalKeystorePropertiesFile = rootProject.file("personal_key.properties")
+if (personalKeystorePropertiesFile.exists()) {
+    personalKeystoreProperties.load(new FileInputStream(personalKeystorePropertiesFile))
+}
+
 android {
     // Fixed namespace and applicationId across all releases so updates always install over the existing app.
     namespace = "com.zen.generalized"
@@ -63,22 +69,6 @@ android {
         versionName = flutterVersionName
     }
 
-    flavorDimensions += "brand"
-    productFlavors {
-        zen {
-            dimension = "brand"
-            applicationId = "com.zen.generalized"
-            manifestPlaceholders = [appName: "Zen"]
-            resValue "string", "zen_widget_label", "Zen"
-        }
-        now {
-            dimension = "brand"
-            applicationId = "com.zen.now"
-            manifestPlaceholders = [appName: "Now"]
-            resValue "string", "zen_widget_label", "Now"
-        }
-    }
-
     signingConfigs {
         release {
             if (keystorePropertiesFile.exists()) {
@@ -88,14 +78,53 @@ android {
                 storePassword keystoreProperties.getProperty("storePassword")
             }
         }
+        personalRelease {
+            if (personalKeystorePropertiesFile.exists()) {
+                keyAlias personalKeystoreProperties.getProperty("keyAlias")
+                keyPassword personalKeystoreProperties.getProperty("keyPassword")
+                storeFile file(personalKeystoreProperties.getProperty("storeFile"))
+                storePassword personalKeystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
+    flavorDimensions += "brand"
+    productFlavors {
+        zen {
+            dimension = "brand"
+            applicationId = "com.zen.generalized"
+            manifestPlaceholders = [appName: "Zen"]
+            resValue "string", "zen_widget_label", "Zen"
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.release
+            }
+        }
+        personal {
+            dimension = "brand"
+            applicationId = "com.satyampanwar.habitchats"
+            manifestPlaceholders = [appName: "Zen"]
+            resValue "string", "zen_widget_label", "Zen"
+            if (personalKeystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.personalRelease
+            }
+        }
+        now {
+            dimension = "brand"
+            applicationId = "com.zen.now"
+            manifestPlaceholders = [appName: "Now"]
+            resValue "string", "zen_widget_label", "Now"
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.release
+            }
+        }
     }
 
     buildTypes {
         debug {
-            signingConfig = keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
+            signingConfig = signingConfigs.debug
         }
         release {
-            signingConfig = keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
+            // Signing config is assigned per productFlavor so personal updates com.satyampanwar.habitchats cleanly.
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

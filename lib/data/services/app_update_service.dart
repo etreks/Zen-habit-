@@ -29,7 +29,7 @@ enum ApkInstallStatus {
 }
 
 class AppUpdateService {
-  static const String currentVersionFallback = '3.0.1';
+  static const String currentVersionFallback = '3.0.2';
   static const String githubLatestReleaseUrl =
       'https://api.github.com/repos/etreks/Zen-habit-/releases/latest';
   static const String netlifyReleaseFallbackUrl =
@@ -53,6 +53,17 @@ class AppUpdateService {
       if (name != null && name.isNotEmpty) return name;
     } catch (_) {}
     return currentVersionFallback;
+  }
+
+  static Future<String?> getInstalledPackageName() async {
+    try {
+      final info = await _channel.invokeMapMethod<String, dynamic>(
+        'getAppVersion',
+      );
+      final pkg = info?['packageName']?.toString().trim();
+      if (pkg != null && pkg.isNotEmpty) return pkg;
+    } catch (_) {}
+    return null;
   }
 
   /// Compares two semantic version strings (e.g. "1.2.0" vs "1.1.0").
@@ -115,6 +126,7 @@ class AppUpdateService {
       final tag = (map['tag_name'] as String? ?? '').trim();
       final notes = (map['body'] as String? ?? '').trim();
       final assets = map['assets'] as List<dynamic>? ?? const [];
+      final pkgName = await getInstalledPackageName();
       String? apkUrl;
       for (final asset in assets) {
         if (asset is Map<String, dynamic>) {
@@ -126,11 +138,16 @@ class AppUpdateService {
               apkUrl = url;
               break;
             }
+          } else if (pkgName == 'com.satyampanwar.habitchats') {
+            if (name == 'zen-personal.apk' || name.contains('personal')) {
+              apkUrl = url;
+              break;
+            }
           } else {
             if (name == 'zen.apk' ||
                 name == 'zen.generalized.apk' ||
                 name == 'zen(generalized).apk' ||
-                name.contains('zen')) {
+                (name.contains('zen') && !name.contains('personal'))) {
               apkUrl = url;
               break;
             }
