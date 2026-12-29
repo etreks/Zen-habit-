@@ -69,30 +69,30 @@ class AppTheme {
           );
   }
 
-  // ── Zen palette ────────────────────────────────────────────────────────────
-  static const Color _zenDarkBg = Color(0xFF09090B);
-  static const Color _zenDarkSurface = Color(0xFF111114);
-  static const Color _zenDarkSurfaceElevated = Color(0xFF18181D);
-  static const Color _zenDarkQuaternary = Color(0xFF23232A);
+  // ── Zen palette (Row 8: Pure Black & White · Lineless Swiss Minimal) ────────
+  static const Color _zenDarkBg = Color(0xFF000000);
+  static const Color _zenDarkSurface = Color(0xFF0E0E0E);
+  static const Color _zenDarkSurfaceElevated = Color(0xFF161616);
+  static const Color _zenDarkQuaternary = Color(0xFF242424);
   static const Color _zenDarkBorder = Color(0x16FFFFFF);
-  static const Color _zenDarkBorderStrong = Color(0x26FFFFFF);
-  static const Color _zenDarkGlass = Color(0xE609090B);
+  static const Color _zenDarkBorderStrong = Color(0x28FFFFFF);
+  static const Color _zenDarkGlass = Color(0xEB000000);
   static const Color _zenDarkSeparator = Color(0x14FFFFFF);
-  static const Color _zenDarkLabelPrimary = Color(0xFFF4F4F6);
-  static const Color _zenDarkLabelSecondary = Color(0xFF94949E);
-  static const Color _zenDarkLabelTertiary = Color(0xFF5A5A64);
+  static const Color _zenDarkLabelPrimary = Color(0xFFFFFFFF);
+  static const Color _zenDarkLabelSecondary = Color(0xFF8A8A8A);
+  static const Color _zenDarkLabelTertiary = Color(0xFF8A8A8A);
 
-  static const Color _zenLightBg = Color(0xFFF7F7F5);
+  static const Color _zenLightBg = Color(0xFFFFFFFF);
   static const Color _zenLightSurface = Color(0xFFFFFFFF);
-  static const Color _zenLightSurfaceElevated = Color(0xFFEEEEEC);
-  static const Color _zenLightQuaternary = Color(0xFFE3E3DF);
-  static const Color _zenLightBorder = Color(0x14000000);
+  static const Color _zenLightSurfaceElevated = Color(0xFFF5F5F5);
+  static const Color _zenLightQuaternary = Color(0xFFE8E8E8);
+  static const Color _zenLightBorder = Color(0x12000000);
   static const Color _zenLightBorderStrong = Color(0x24000000);
-  static const Color _zenLightGlass = Color(0xE6F7F7F5);
+  static const Color _zenLightGlass = Color(0xEBFFFFFF);
   static const Color _zenLightSeparator = Color(0x12000000);
-  static const Color _zenLightLabelPrimary = Color(0xFF111114);
-  static const Color _zenLightLabelSecondary = Color(0xFF63636B);
-  static const Color _zenLightLabelTertiary = Color(0xFF94949E);
+  static const Color _zenLightLabelPrimary = Color(0xFF000000);
+  static const Color _zenLightLabelSecondary = Color(0xFF767676);
+  static const Color _zenLightLabelTertiary = Color(0xFF767676);
 
   // ── Now palette (warm off-white paper & index_story.html dark sanctuary) ───
   static const Color _nowDarkBg = Color(0xFF070707);
@@ -202,51 +202,51 @@ class AppTheme {
 
   static TextStyle get largeTitle => TextStyle(
         fontFamily: headingFont,
-        fontSize: 32,
+        fontSize: isNow ? 32 : 27,
         fontWeight: FontWeight.w500,
         fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.8,
+        letterSpacing: isNow ? -0.8 : -0.75,
         height: 1.12,
         color: labelPrimary,
       );
 
   static TextStyle get title2 => TextStyle(
         fontFamily: headingFont,
-        fontSize: 22,
+        fontSize: 24,
         fontWeight: FontWeight.w500,
         fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.5,
+        letterSpacing: -0.55,
         height: 1.2,
         color: labelPrimary,
       );
 
   static TextStyle get title3 => TextStyle(
         fontFamily: headingFont,
-        fontSize: 18,
+        fontSize: 16.5,
         fontWeight: FontWeight.w500,
         fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.35,
+        letterSpacing: -0.3,
         height: 1.24,
         color: labelPrimary,
       );
 
   static TextStyle get headline => TextStyle(
         fontFamily: headingFont,
-        fontSize: 15.5,
+        fontSize: 15,
         fontWeight: FontWeight.w500,
         fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.25,
+        letterSpacing: -0.22,
         height: 1.28,
         color: labelPrimary,
       );
 
   static TextStyle get body => TextStyle(
         fontFamily: bodyFont,
-        fontSize: 15.5,
+        fontSize: 15,
         fontWeight: FontWeight.w400,
         fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: -0.1,
-        height: 1.38,
+        height: 1.4,
         color: labelPrimary,
       );
 
@@ -256,7 +256,7 @@ class AppTheme {
         fontWeight: FontWeight.w400,
         fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: -0.1,
-        height: 1.35,
+        height: 1.4,
         color: labelPrimary,
       );
 
@@ -281,12 +281,12 @@ class AppTheme {
       );
 
   static TextStyle get eyebrow => TextStyle(
-        fontFamily: monoFont,
-        fontSize: 10.5,
+        fontFamily: isNow ? monoFont : bodyFont,
+        fontSize: isNow ? 10.5 : 12.5,
         fontWeight: isNow ? FontWeight.w600 : FontWeight.w400,
-        letterSpacing: isNow ? 1.6 : 1.1,
-        height: 1.2,
-        color: labelTertiary,
+        letterSpacing: isNow ? 1.6 : 0.0,
+        height: 1.25,
+        color: labelSecondary,
       );
 
   static TextStyle get caption1 => TextStyle(

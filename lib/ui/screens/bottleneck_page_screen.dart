@@ -8,6 +8,7 @@ import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/data/services/bottleneck_media_service.dart';
+import 'package:habit_chats/ui/widgets/zen_glass.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -17,6 +18,9 @@ class BottleneckPageResult {
   final List<String> photoPaths;
   final List<BottleneckMilestone> milestones;
   final bool deleted;
+  final bool navigateToHome;
+  final bool switchToTracker;
+  final bool discardChanges;
 
   const BottleneckPageResult({
     this.title = '',
@@ -24,6 +28,9 @@ class BottleneckPageResult {
     this.photoPaths = const [],
     this.milestones = const [],
     this.deleted = false,
+    this.navigateToHome = false,
+    this.switchToTracker = false,
+    this.discardChanges = false,
   });
 }
 
@@ -117,72 +124,75 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     final note = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppTheme.secondarySystemBackground,
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.36),
       builder: (ctx) {
         final bottom = MediaQuery.of(ctx).viewInsets.bottom;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(22, 16, 22, 22 + bottom),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Deadline · $formatted',
-                  style: AppBrand.isNow
-                      ? AppTheme.editorialItalic.copyWith(fontSize: 22)
-                      : AppTheme.title3,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('milestone_note_input'),
-                  controller: noteCtrl,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.sentences,
-                  style: AppTheme.body,
-                  decoration: const InputDecoration(
-                    hintText: 'What counts as proof by this date?',
+        return ZenGlassContainer(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          blurSigma: 26,
+          topBorderOnly: true,
+          showShadow: true,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(22, 16, 22, 22 + bottom),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Deadline · $formatted',
+                    style: AppBrand.isNow
+                        ? AppTheme.editorialItalic.copyWith(fontSize: 22)
+                        : AppTheme.title3,
                   ),
-                  onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(null),
-                      child: Text(
-                        'Cancel',
-                        style: AppTheme.footnote
-                            .copyWith(color: AppTheme.labelSecondary),
-                      ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('milestone_note_input'),
+                    controller: noteCtrl,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: AppTheme.body,
+                    decoration: const InputDecoration(
+                      hintText: 'What should be done by this date?',
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      key: const Key('milestone_confirm_button'),
-                      onPressed: () =>
-                          Navigator.of(ctx).pop(noteCtrl.text.trim()),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppTheme.labelPrimary,
-                        foregroundColor: AppTheme.systemBackground,
-                        shape: const StadiumBorder(),
-                      ),
-                      child: Text(
-                        'Add',
-                        style: AppTheme.headline.copyWith(
-                          fontSize: 13.5,
-                          color: AppTheme.systemBackground,
+                    onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(null),
+                        child: Text(
+                          'Cancel',
+                          style: AppTheme.footnote
+                              .copyWith(color: AppTheme.labelSecondary),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        key: const Key('milestone_confirm_button'),
+                        onPressed: () =>
+                            Navigator.of(ctx).pop(noteCtrl.text.trim()),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppTheme.labelPrimary,
+                          foregroundColor: AppTheme.systemBackground,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(
+                          'Add',
+                          style: AppTheme.headline.copyWith(
+                            fontSize: 13.5,
+                            color: AppTheme.systemBackground,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -207,6 +217,123 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     if (paths.isNotEmpty && mounted) {
       setState(() => _photoPaths.addAll(paths));
     }
+  }
+
+  void _openPhotoViewer(int index) {
+    final path = _photoPaths[index];
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss photo',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 190),
+      pageBuilder: (ctx, _, __) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(ctx).pop(),
+          child: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GestureDetector(
+                      onTap: () {},
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.of(ctx).size.height * 0.62,
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: InteractiveViewer(
+                            minScale: 0.8,
+                            maxScale: 4.0,
+                            child: Image.file(
+                              File(path),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 240,
+                                height: 180,
+                                color: const Color(0xFF1A1A1A),
+                                alignment: Alignment.center,
+                                child: const Text(
+                                  'Photo unavailable',
+                                  style: TextStyle(color: Colors.white70),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    GestureDetector(
+                      key: const Key('bottleneck_photo_overlay_delete'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        Navigator.of(ctx).pop();
+                        if (mounted &&
+                            index >= 0 &&
+                            index < _photoPaths.length) {
+                          setState(() => _photoPaths.removeAt(index));
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          'Delete',
+                          style: AppTheme.body.copyWith(
+                            fontSize: 13.5,
+                            color: Colors.white.withValues(alpha: 0.88),
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  void _popWith({
+    bool navigateToHome = false,
+    bool switchToTracker = false,
+  }) {
+    final title = _titleCtrl.text.trim();
+    Navigator.of(context).pop(
+      BottleneckPageResult(
+        title: title,
+        solutionNotes: _notesCtrl.text.trim(),
+        photoPaths: _photoPaths,
+        milestones: _milestones,
+        navigateToHome: navigateToHome,
+        switchToTracker: switchToTracker,
+        discardChanges: title.isEmpty,
+      ),
+    );
   }
 
   void _save() {
@@ -245,302 +372,394 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
       value: AppTheme.systemOverlayStyle,
       child: Scaffold(
         backgroundColor: AppTheme.systemBackground,
-        appBar: AppBar(
-          backgroundColor: AppTheme.systemBackground,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          leading: IconButton(
-            icon: Icon(
-              CupertinoIcons.chevron_back,
-              size: 22,
-              color: AppTheme.labelPrimary,
-            ),
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          centerTitle: false,
-          title: Text(
-            widget.habitName.toUpperCase(),
-            style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
-          ),
-          actions: [
-            if (_isEditing)
-              IconButton(
-                key: const Key('bottleneck_delete_button'),
-                icon: Icon(
-                  CupertinoIcons.trash,
-                  size: 18,
-                  color: AppTheme.systemRed,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Row 8 Lineless top bar: chevron-only back (returns straight to Home) | chat title | Save
+            ZenGlassContainer(
+              borderRadius: BorderRadius.zero,
+              blurSigma: 24,
+              borderColor: Colors.transparent,
+              tintColor: AppTheme.glassFill,
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: 52,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              key: const Key('bottleneck_back_home_button'),
+                              tooltip: 'Back to Home',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 40,
+                                minHeight: 40,
+                              ),
+                              icon: Icon(
+                                CupertinoIcons.chevron_back,
+                                size: 21,
+                                color: AppTheme.labelPrimary,
+                              ),
+                              onPressed: () => _popWith(navigateToHome: true),
+                            ),
+                            Expanded(
+                              child: Text(
+                                widget.habitName,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppBrand.isNow
+                                    ? AppTheme.editorialItalic.copyWith(
+                                        fontSize: 22,
+                                      )
+                                    : AppTheme.title3.copyWith(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w500,
+                                        letterSpacing: -0.32,
+                                      ),
+                              ),
+                            ),
+                            TextButton(
+                              key: const Key('bottleneck_save_button'),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 40),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                              ),
+                              onPressed: _save,
+                              child: Text(
+                                'Save',
+                                style: AppTheme.headline.copyWith(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppBrand.isNow
+                                      ? AppTheme.nowOrange
+                                      : AppTheme.labelPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // Unified Tracker | Bottlenecks ▲ strip (matches Screen 03!)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GestureDetector(
+                            key: const Key('bottleneck_editor_tab_tracker'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _popWith(switchToTracker: true),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Tracker',
+                                  style: AppTheme.body.copyWith(
+                                    fontSize: 14.5,
+                                    color: AppTheme.labelSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                const SizedBox(width: 7, height: 4.5),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 24),
+                          GestureDetector(
+                            key: const Key('bottleneck_editor_tab_bottlenecks'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _popWith(),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Bottlenecks',
+                                  style: AppTheme.headline.copyWith(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTheme.labelPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                ZenTriangleIndicator(
+                                  color: AppTheme.labelPrimary,
+                                  width: 7,
+                                  height: 4.5,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                onPressed: _confirmDelete,
-                tooltip: 'Delete bottleneck',
               ),
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: TextButton(
-                key: const Key('bottleneck_save_button'),
-                onPressed: _save,
-                child: Text(
-                  'Save',
-                  style: AppTheme.headline.copyWith(
-                    fontSize: 15,
-                    color: AppBrand.isNow
-                        ? AppTheme.nowOrange
-                        : AppTheme.labelPrimary,
+            ),
+            Expanded(
+              child: SafeArea(
+                top: false,
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Big 24px underlined bottleneck title (Row 8)
+                      TextField(
+                        key: const Key('bottleneck_title_input'),
+                        controller: _titleCtrl,
+                        autofocus: !_isEditing,
+                        textCapitalization: TextCapitalization.sentences,
+                        textInputAction: TextInputAction.next,
+                        maxLines: null,
+                        style: AppBrand.isNow
+                            ? AppTheme.editorialItalic.copyWith(
+                                fontSize: 30,
+                                decoration: TextDecoration.underline,
+                                decorationColor: AppTheme.labelPrimary,
+                                decorationThickness: 1.5,
+                              )
+                            : AppTheme.title2.copyWith(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: -0.55,
+                                height: 1.28,
+                                decoration: TextDecoration.underline,
+                                decorationColor: AppTheme.labelPrimary,
+                                decorationThickness: 1.6,
+                              ),
+                        decoration: InputDecoration(
+                          hintText: 'Untitled bottleneck',
+                          hintStyle: (AppBrand.isNow
+                                  ? AppTheme.editorialItalic
+                                      .copyWith(fontSize: 30)
+                                  : AppTheme.title2.copyWith(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: -0.55,
+                                      height: 1.28,
+                                    ))
+                              .copyWith(color: AppTheme.labelSecondary),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          _error!,
+                          style: AppTheme.caption1
+                              .copyWith(color: AppTheme.systemRed),
+                        ),
+                      ],
+                      const SizedBox(height: 26),
+
+                      // Notes section (lineless, tight intra-paragraph leading 1.4)
+                      Text(
+                        'Notes',
+                        style: AppTheme.caption1.copyWith(
+                          fontSize: 12.5,
+                          color: AppTheme.labelSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const Key('bottleneck_solution_input'),
+                        controller: _notesCtrl,
+                        minLines: 5,
+                        maxLines: null,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: AppTheme.body.copyWith(
+                          fontSize: 15,
+                          height: 1.4,
+                        ),
+                        decoration: InputDecoration(
+                          hintText:
+                              'Write freely. Start a line with [ ] for a task.',
+                          hintStyle: AppTheme.body.copyWith(
+                            fontSize: 15,
+                            height: 1.4,
+                            color: AppTheme.labelSecondary,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+
+                      // Attached photos strip inside Notes (only shown when photos exist; + Photo below adds new ones)
+                      if (_photoPaths.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          height: 76,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _photoPaths.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 10),
+                            itemBuilder: (_, idx) {
+                              final path = _photoPaths[idx];
+                              return ZenPressable(
+                                onTap: () => _openPhotoViewer(idx),
+                                pressedScale: 0.96,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.file(
+                                    File(path),
+                                    width: 96,
+                                    height: 76,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: 96,
+                                      height: 76,
+                                      color: AppTheme.tertiarySystemBackground,
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        CupertinoIcons.photo,
+                                        color: AppTheme.labelSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+
+                      // Inline insert cues
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          ZenPressable(
+                            key: const Key('bottleneck_insert_checkbox_button'),
+                            onTap: _insertChecklistLine,
+                            pressedScale: 0.94,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                '+ Checklist',
+                                style: AppTheme.subheadline.copyWith(
+                                  fontSize: 14,
+                                  color: AppTheme.labelSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 22),
+                          ZenPressable(
+                            key: const Key('bottleneck_add_photo_button'),
+                            onTap: _pickPhoto,
+                            pressedScale: 0.94,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                '+ Photo',
+                                style: AppTheme.subheadline.copyWith(
+                                  fontSize: 14,
+                                  color: AppTheme.labelSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      // Pure whitespace separation before Deadlines (ZERO divider lines!)
+                      const SizedBox(height: 32),
+
+                      Text(
+                        'Deadlines',
+                        style: AppTheme.caption1.copyWith(
+                          fontSize: 12.5,
+                          color: AppTheme.labelSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      for (int i = 0; i < _milestones.length; i++) ...[
+                        _MilestoneEditorRow(
+                          milestone: _milestones[i],
+                          dateLabel:
+                              _formatDateShort(_milestones[i].dueDateKey),
+                          onToggle: () {
+                            HapticFeedback.selectionClick();
+                            final cur = _milestones[i];
+                            setState(() {
+                              _milestones[i] = cur.copyWith(
+                                isCompleted: !cur.isCompleted,
+                                completedAtMs: !cur.isCompleted
+                                    ? DateTime.now().millisecondsSinceEpoch
+                                    : null,
+                                clearCompletedAt: cur.isCompleted,
+                              );
+                            });
+                          },
+                          onRemove: () =>
+                              setState(() => _milestones.removeAt(i)),
+                        ),
+                        if (i < _milestones.length - 1)
+                          const SizedBox(height: 10),
+                      ],
+                      if (_milestones.isNotEmpty) const SizedBox(height: 14),
+                      ZenPressable(
+                        key: const Key('bottleneck_add_milestone_button'),
+                        onTap: _addMilestone,
+                        pressedScale: 0.96,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            '+ Add deadline',
+                            style: AppTheme.headline.copyWith(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppBrand.isNow
+                                  ? AppTheme.nowOrange
+                                  : AppTheme.labelPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      if (_isEditing) ...[
+                        const SizedBox(height: 44),
+                        Center(
+                          child: TextButton(
+                            key: const Key('bottleneck_delete_button'),
+                            onPressed: _confirmDelete,
+                            child: Text(
+                              'Delete bottleneck',
+                              style: AppTheme.caption1.copyWith(
+                                fontSize: 13,
+                                color: AppTheme.labelSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
             ),
           ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 48),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Borderless title heading (Notion-like brutalist entry)
-                TextField(
-                  key: const Key('bottleneck_title_input'),
-                  controller: _titleCtrl,
-                  autofocus: !_isEditing,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.next,
-                  maxLines: null,
-                  style: AppBrand.isNow
-                      ? AppTheme.editorialItalic.copyWith(fontSize: 30)
-                      : AppTheme.title2.copyWith(fontSize: 26, height: 1.18),
-                  decoration: InputDecoration(
-                    hintText: 'Untitled bottleneck',
-                    hintStyle: (AppBrand.isNow
-                            ? AppTheme.editorialItalic.copyWith(fontSize: 30)
-                            : AppTheme.title2
-                                .copyWith(fontSize: 26, height: 1.18))
-                        .copyWith(color: AppTheme.labelTertiary),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    filled: false,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _error!,
-                    style:
-                        AppTheme.caption1.copyWith(color: AppTheme.systemRed),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Divider(
-                  height: 0.75,
-                  thickness: 0.75,
-                  color: AppTheme.separator,
-                ),
-                const SizedBox(height: 14),
-
-                // Inline brutalistic notes editor (no boxes)
-                TextField(
-                  key: const Key('bottleneck_solution_input'),
-                  controller: _notesCtrl,
-                  minLines: 7,
-                  maxLines: null,
-                  textCapitalization: TextCapitalization.sentences,
-                  style: AppTheme.body.copyWith(
-                    fontSize: 15.5,
-                    height: 1.55,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'Write freely. Start a line with [ ] for a task.',
-                    hintStyle: AppTheme.body.copyWith(
-                      fontSize: 15.5,
-                      height: 1.55,
-                      color: AppTheme.labelTertiary,
-                    ),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    filled: false,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-
-                // Quick inline utility bar (text-only, zero chrome clutter)
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    GestureDetector(
-                      key: const Key('bottleneck_insert_checkbox_button'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _insertChecklistLine,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Text(
-                          '+ [ ] Checklist',
-                          style: AppTheme.caption1.copyWith(
-                            fontFamily: AppTheme.headingFont,
-                            color: AppTheme.labelSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 20),
-                    GestureDetector(
-                      key: const Key('bottleneck_add_photo_button'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _pickPhoto,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Text(
-                          '+ Photo',
-                          style: AppTheme.caption1.copyWith(
-                            fontFamily: AppTheme.headingFont,
-                            color: AppTheme.labelSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                if (_photoPaths.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 76,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _photoPaths.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
-                      itemBuilder: (_, idx) {
-                        return Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.file(
-                                File(_photoPaths[idx]),
-                                width: 76,
-                                height: 76,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
-                                  width: 76,
-                                  height: 76,
-                                  color: AppTheme.tertiarySystemBackground,
-                                  alignment: Alignment.center,
-                                  child: Icon(
-                                    CupertinoIcons.photo,
-                                    color: AppTheme.labelTertiary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              top: 4,
-                              right: 4,
-                              child: GestureDetector(
-                                onTap: () =>
-                                    setState(() => _photoPaths.removeAt(idx)),
-                                child: Container(
-                                  width: 20,
-                                  height: 20,
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.7),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: const Icon(
-                                    CupertinoIcons.xmark,
-                                    size: 11,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ],
-
-                const SizedBox(height: 26),
-                Divider(
-                  height: 0.75,
-                  thickness: 0.75,
-                  color: AppTheme.separator,
-                ),
-                const SizedBox(height: 16),
-
-                // Deadlines / Milestones section (multiple deadlines + notes, zero boxes)
-                Row(
-                  children: [
-                    Text(
-                      'DEADLINES',
-                      style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
-                    ),
-                    const Spacer(),
-                    GestureDetector(
-                      key: const Key('bottleneck_add_milestone_button'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _addMilestone,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          '+ Add deadline',
-                          style: AppTheme.caption1.copyWith(
-                            fontFamily: AppTheme.headingFont,
-                            color: AppBrand.isNow
-                                ? AppTheme.nowOrange
-                                : AppTheme.labelPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (_milestones.isEmpty)
-                  Text(
-                    'No deadlines yet. Add dates to measure real proof.',
-                    style: AppTheme.subheadline.copyWith(
-                      color: AppTheme.labelTertiary,
-                    ),
-                  )
-                else
-                  for (int i = 0; i < _milestones.length; i++) ...[
-                    _MilestoneEditorRow(
-                      milestone: _milestones[i],
-                      dateLabel: _formatDateShort(_milestones[i].dueDateKey),
-                      onToggle: () {
-                        HapticFeedback.selectionClick();
-                        final cur = _milestones[i];
-                        setState(() {
-                          _milestones[i] = cur.copyWith(
-                            isCompleted: !cur.isCompleted,
-                            completedAtMs: !cur.isCompleted
-                                ? DateTime.now().millisecondsSinceEpoch
-                                : null,
-                            clearCompletedAt: cur.isCompleted,
-                          );
-                        });
-                      },
-                      onRemove: () =>
-                          setState(() => _milestones.removeAt(i)),
-                    ),
-                    if (i < _milestones.length - 1)
-                      Divider(
-                        height: 0.75,
-                        thickness: 0.75,
-                        color: AppTheme.separator,
-                      ),
-                  ],
-              ],
-            ),
-          ),
         ),
       ),
     );

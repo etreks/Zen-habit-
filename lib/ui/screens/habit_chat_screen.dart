@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +18,7 @@ import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/habit_info_screen.dart';
 import 'package:habit_chats/ui/widgets/bottlenecks_tab_view.dart';
 import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
+import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
 enum _ChatSection { tracker, bottlenecks }
 
@@ -306,38 +306,37 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     final active = _bottlenecks.where((b) => !b.isOvercome).toList();
     final chosen = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: AppTheme.secondarySystemBackground,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: AppTheme.cardBorder, width: 1),
-      ),
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.36),
       builder: (ctx) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 34,
-                    height: 3.5,
-                    decoration: BoxDecoration(
-                      color: AppTheme.quaternarySystemFill,
-                      borderRadius: BorderRadius.circular(100),
+        return ZenGlassContainer(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          blurSigma: 26,
+          topBorderOnly: true,
+          showShadow: true,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 34,
+                      height: 3.5,
+                      decoration: BoxDecoration(
+                        color: AppTheme.quaternarySystemFill,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text('Choose Bottleneck', style: AppTheme.title3),
-                const SizedBox(height: 14),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Container(
-                      decoration: AppTheme.obsidianCardDecoration(radius: 14),
-                      clipBehavior: Clip.antiAlias,
+                  const SizedBox(height: 16),
+                  Text('Choose bottleneck', style: AppTheme.title3),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
                       child: Column(
                         children: [
                           InkWell(
@@ -345,7 +344,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                             onTap: () => Navigator.of(ctx).pop(''),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
+                                horizontal: 4,
                                 vertical: 13,
                               ),
                               child: Row(
@@ -372,8 +371,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                             Divider(
                               height: 0.75,
                               thickness: 0.75,
-                              indent: 14,
-                              endIndent: 14,
                               color: AppTheme.separator,
                             ),
                             InkWell(
@@ -381,7 +378,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                               onTap: () => Navigator.of(ctx).pop(active[i].id),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
+                                  horizontal: 4,
                                   vertical: 13,
                                 ),
                                 child: Row(
@@ -432,8 +429,8 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -670,100 +667,116 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     final colorSpec = GoogleCalendarColors.byId(habit.calendarColorId);
     final habitColor = colorSpec.color;
     final unit = habit.type == 'timed' ? 'min' : 'reps';
-    final activeBottleneckCount =
-        _bottlenecks.where((b) => !b.isOvercome).length;
 
     return Scaffold(
       backgroundColor: AppTheme.systemBackground,
-      appBar: AppBar(
-        toolbarHeight: 46,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        backgroundColor: AppTheme.systemBackground,
-        surfaceTintColor: Colors.transparent,
-        leadingWidth: 52,
-        automaticallyImplyLeading: true,
-        iconTheme: IconThemeData(color: AppTheme.labelPrimary),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: GestureDetector(
-              key: const Key('chat_info_button'),
-              onTap: () async {
-                final deleted = await Navigator.of(context).push<bool>(
-                  CupertinoPageRoute(
-                    builder: (_) => HabitInfoScreen(
-                      db: widget.db,
-                      habitId: habit.id,
-                    ),
-                  ),
-                );
-                if (deleted == true && context.mounted) {
-                  Navigator.of(context).pop();
-                  return;
-                }
-                await _loadInitial();
-              },
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: AppTheme.secondarySystemBackground,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppTheme.cardBorder,
-                    width: 1,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  CupertinoIcons.chart_bar,
-                  color: AppTheme.labelSecondary,
-                  size: 16,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 2, 22, 14),
-            child: Text(
-              habit.name,
-              key: const Key('chat_header_title'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppBrand.isNow
-                  ? AppTheme.editorialItalic.copyWith(
-                      fontSize: 34,
-                      height: 1.08,
-                    )
-                  : AppTheme.largeTitle.copyWith(
-                      fontSize: 28,
-                      letterSpacing: -0.75,
-                      height: 1.12,
+          // Row 8 Lineless top bar: chevron-only back | centered chat title | minimalist Stats icon
+          ZenGlassContainer(
+            borderRadius: BorderRadius.zero,
+            blurSigma: 24,
+            borderColor: Colors.transparent,
+            tintColor: AppTheme.glassFill,
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 52,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            key: const Key('chat_back_button'),
+                            tooltip: 'Back',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 40,
+                            ),
+                            icon: Icon(
+                              CupertinoIcons.chevron_back,
+                              color: AppTheme.labelPrimary,
+                              size: 21,
+                            ),
+                            onPressed: () => Navigator.of(context).maybePop(),
+                          ),
+                          Expanded(
+                            child: Text(
+                              habit.name,
+                              key: const Key('chat_header_title'),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppBrand.isNow
+                                  ? AppTheme.editorialItalic.copyWith(
+                                      fontSize: 24,
+                                      height: 1.1,
+                                    )
+                                  : AppTheme.title3.copyWith(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: -0.32,
+                                    ),
+                            ),
+                          ),
+                          ZenPressable(
+                            key: const Key('chat_info_button'),
+                            pressedScale: 0.88,
+                            onTap: () async {
+                              final deleted =
+                                  await Navigator.of(context).push<bool>(
+                                CupertinoPageRoute(
+                                  builder: (_) => HabitInfoScreen(
+                                    db: widget.db,
+                                    habitId: habit.id,
+                                  ),
+                                ),
+                              );
+                              if (deleted == true && context.mounted) {
+                                Navigator.of(context).pop();
+                                return;
+                              }
+                              await _loadInitial();
+                            },
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Center(
+                                child: ZenStatsBarsIcon(
+                                  color: AppTheme.labelPrimary,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
+                  // Clean boxless 2-section switcher: Tracker ▲ | Bottlenecks (no divider line!)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+                    child: _ZenSlidingSectionSwitcher(
+                      pageController: _sectionPageController,
+                      fallbackIndex: _section.index,
+                      trackerLabel: 'Tracker',
+                      bottlenecksLabel: 'Bottlenecks',
+                      onSelectTracker: () =>
+                          _switchSection(_ChatSection.tracker),
+                      onSelectBottlenecks: () =>
+                          _switchSection(_ChatSection.bottlenecks),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          // Smooth sliding 2-section switcher: Tracker | Bottlenecks
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
-            child: _ZenSlidingSectionSwitcher(
-              pageController: _sectionPageController,
-              fallbackIndex: _section.index,
-              trackerLabel: 'Tracker',
-              bottlenecksLabel: activeBottleneckCount > 0
-                  ? 'Bottlenecks · $activeBottleneckCount'
-                  : 'Bottlenecks',
-              onSelectTracker: () => _switchSection(_ChatSection.tracker),
-              onSelectBottlenecks: () =>
-                  _switchSection(_ChatSection.bottlenecks),
-            ),
-          ),
-          Divider(height: 0.75, thickness: 0.75, color: AppTheme.separator),
 
           Expanded(
             child: PageView(
@@ -815,6 +828,12 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                   bottlenecks: _bottlenecks,
                   dedicatedMinutesById: _bottleneckMinutes,
                   selectedBottleneckId: _selectedBottleneckId,
+                  onReturnHome: () {
+                    if (mounted) Navigator.of(context).maybePop();
+                  },
+                  onSwitchToTracker: () {
+                    if (mounted) _switchSection(_ChatSection.tracker);
+                  },
                   onCreate: (title, solutionNotes, photoPaths, milestones) async {
                     await widget.db.createBottleneck(
                       habitId: habit.id,
@@ -974,10 +993,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
 
     final doneLabel = habit.type == 'timed'
         ? _formatCompactMinutes(todayDone)
-        : '$todayDone';
-    final goalLabel = habit.type == 'timed'
-        ? _formatCompactMinutes(goal)
-        : '$goal $unit';
+        : '$todayDone $unit';
     final remainingLabel = habit.type == 'timed'
         ? _formatCompactMinutes(remaining)
         : '$remaining $unit';
@@ -987,7 +1003,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 11, 20, 12),
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -996,33 +1012,17 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: doneLabel,
-                            style: AppTheme.headline.copyWith(
-                              fontSize: 14.5,
-                              color: AppTheme.labelPrimary,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          TextSpan(
-                            text: ' / $goalLabel goal',
-                            style: AppTheme.subheadline.copyWith(
-                              fontSize: 13.5,
-                              color: AppTheme.labelSecondary,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                    child: Text(
+                      doneLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: AppTheme.headline.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.2,
+                        color: AppTheme.labelPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1039,9 +1039,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                         Text(
                           'Goal met',
                           style: AppTheme.caption1.copyWith(
-                            fontFamily: AppTheme.headingFont,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 13,
                             color: AppTheme.systemGreen,
                           ),
                         ),
@@ -1051,26 +1049,24 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     Text(
                       '$remainingLabel left',
                       style: AppTheme.caption1.copyWith(
-                        fontSize: 12.5,
-                        color: todayDone > 0
-                            ? AppTheme.labelSecondary
-                            : AppTheme.labelTertiary,
+                        fontSize: 13,
+                        color: AppTheme.labelSecondary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(100),
                 child: Container(
-                  height: 5,
+                  height: 2,
                   width: double.infinity,
-                  color: AppTheme.tertiarySystemBackground,
+                  color: AppTheme.quaternarySystemFill,
                   alignment: Alignment.centerLeft,
                   child: TweenAnimationBuilder<double>(
                     tween: Tween<double>(end: visualRatio),
-                    duration: const Duration(milliseconds: 340),
+                    duration: const Duration(milliseconds: 380),
                     curve: Curves.easeOutCubic,
                     builder: (context, value, _) {
                       return FractionallySizedBox(
@@ -1090,7 +1086,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
             ],
           ),
         ),
-        Divider(height: 0.75, thickness: 0.75, color: AppTheme.separator),
       ],
     );
   }
@@ -1271,41 +1266,34 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     double? topProgress,
     Color? progressColor,
   }) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: AppTheme.secondarySystemBackground,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: borderColor ?? AppTheme.cardBorder,
-              width: 1,
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (topProgress != null)
-                SizedBox(
-                  height: 2.5,
-                  width: double.infinity,
-                  child: LinearProgressIndicator(
-                    value: topProgress.clamp(0.0, 1.0),
-                    backgroundColor: AppTheme.tertiarySystemBackground,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      progressColor ?? AppTheme.labelPrimary,
-                    ),
+    return ZenGlassContainer(
+      borderRadius: BorderRadius.zero,
+      blurSigma: 26,
+      tintColor: AppTheme.glassFill,
+      borderColor: Colors.transparent,
+      showShadow: false,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (topProgress != null)
+              SizedBox(
+                height: 2,
+                width: double.infinity,
+                child: LinearProgressIndicator(
+                  value: topProgress.clamp(0.0, 1.0),
+                  backgroundColor: AppTheme.quaternarySystemFill,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    progressColor ?? AppTheme.labelPrimary,
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-                child: child,
               ),
-            ],
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+              child: child,
+            ),
+          ],
         ),
       ),
     );
@@ -1589,30 +1577,18 @@ class _HabitChatScreenState extends State<HabitChatScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Bottleneck selector bar (only if active bottlenecks exist or one is selected)
+          // Bottleneck selector row (lineless Row 8 — NO total bottleneck time shown in dock!)
           if (selectedBottleneck != null || activeBottlenecks.isNotEmpty) ...[
-            GestureDetector(
+            ZenPressable(
               key: const Key('bottleneck_picker_chip'),
               onTap: () => _openBottleneckPickerSheet(habitColor),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  color: AppTheme.tertiarySystemBackground,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: selectedBottleneck != null
-                        ? habitColor.withValues(alpha: 0.4)
-                        : AppTheme.cardBorder,
-                  ),
-                ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
                     Container(
-                      width: 6.5,
-                      height: 6.5,
+                      width: 8,
+                      height: 8,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: selectedBottleneck != null
@@ -1620,62 +1596,53 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                             : AppTheme.labelTertiary,
                       ),
                     ),
-                    const SizedBox(width: 9),
+                    const SizedBox(width: 11),
                     Expanded(
                       child: Text(
                         selectedBottleneck != null
                             ? selectedBottleneck.title
-                            : 'Select a bottleneck…',
+                            : 'Select a bottleneck',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTheme.footnote.copyWith(
-                          fontFamily: selectedBottleneck != null
-                              ? AppTheme.headingFont
-                              : AppTheme.bodyFont,
-                          color: selectedBottleneck != null
-                              ? AppTheme.labelPrimary
-                              : AppTheme.labelSecondary,
+                        style: AppTheme.headline.copyWith(
+                          fontSize: 14.5,
                           fontWeight: selectedBottleneck != null
                               ? FontWeight.w500
                               : FontWeight.w400,
+                          color: selectedBottleneck != null
+                              ? AppTheme.labelPrimary
+                              : AppTheme.labelSecondary,
                         ),
                       ),
                     ),
                     if (selectedBottleneck != null) ...[
                       const SizedBox(width: 8),
-                      Text(
-                        BottleneckItem.formatDedicatedTime(
-                          _bottleneckMinutes[selectedBottleneck.id] ?? 0,
-                        ),
-                        style: AppTheme.caption2.copyWith(
-                          color: AppTheme.labelSecondary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
                       GestureDetector(
                         key: const Key('clear_bottleneck_button'),
                         onTap: () => _selectBottleneck(null),
-                        child: Icon(
-                          CupertinoIcons.xmark,
-                          size: 13,
-                          color: AppTheme.labelSecondary,
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(
+                            CupertinoIcons.xmark,
+                            size: 13,
+                            color: AppTheme.labelSecondary,
+                          ),
                         ),
                       ),
                     ] else
                       Icon(
                         CupertinoIcons.chevron_down,
                         size: 13,
-                        color: AppTheme.labelTertiary,
+                        color: AppTheme.labelSecondary,
                       ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 18),
           ],
 
-          // Duration presets row
+          // Boxless duration presets with crisp ▲ triangle indicator
           Align(
             alignment: Alignment.centerLeft,
             child: SingleChildScrollView(
@@ -1693,51 +1660,52 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     final mins = preset % 60;
                     label = mins == 0 ? '${hours}h' : '${hours}h ${mins}m';
                   } else {
-                    label = '$preset min';
+                    label = '${preset}m';
                   }
 
                   return Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.only(right: 18),
                     child: GestureDetector(
                       key: Key(
                         isStopwatch ? 'preset_stopwatch' : 'preset_$preset',
                       ),
+                      behavior: HitTestBehavior.opaque,
                       onTap: () {
+                        HapticFeedback.selectionClick();
                         setState(() {
                           _selectedPreset = preset;
                         });
                       },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 140),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 7.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? AppTheme.labelPrimary
-                              : AppTheme.tertiarySystemBackground,
-                          borderRadius: BorderRadius.circular(100),
-                          border: Border.all(
-                            color: isSelected
-                                ? AppTheme.labelPrimary
-                                : AppTheme.cardBorder,
-                            width: 1,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          label,
-                          style: AppTheme.footnote.copyWith(
-                            fontFamily: isSelected
-                                ? AppTheme.headingFont
-                                : AppTheme.bodyFont,
-                            color: isSelected
-                                ? AppTheme.systemBackground
-                                : AppTheme.labelSecondary,
-                            fontWeight:
-                                isSelected ? FontWeight.w500 : FontWeight.w400,
-                          ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedDefaultTextStyle(
+                              duration: const Duration(milliseconds: 160),
+                              style: AppTheme.body.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w400,
+                                color: isSelected
+                                    ? AppTheme.labelPrimary
+                                    : AppTheme.labelSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                              child: Text(label),
+                            ),
+                            const SizedBox(height: 4),
+                            AnimatedOpacity(
+                              opacity: isSelected ? 1.0 : 0.0,
+                              duration: const Duration(milliseconds: 160),
+                              child: ZenTriangleIndicator(
+                                color: AppTheme.labelPrimary,
+                                width: 6,
+                                height: 4,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1746,7 +1714,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
               ),
             ),
           ),
-          const SizedBox(height: 11),
+          const SizedBox(height: 10),
 
           // Start row (shows title input when no bottleneck is pinned; 1-tap full Start when bottleneck is selected!)
           Row(
@@ -1758,9 +1726,28 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     controller: _sessionTitleController,
                     style: AppTheme.callout,
                     decoration: InputDecoration(
+                      filled: true,
+                      fillColor: AppTheme.isDark
+                          ? const Color(0x16FFFFFF)
+                          : const Color(0x0A111113),
                       hintText: habit.defaultSessionTitle.isEmpty
                           ? 'Session title'
                           : habit.defaultSessionTitle,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(
+                          color: AppTheme.cardBorderStrong,
+                          width: 1,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1768,33 +1755,38 @@ class _HabitChatScreenState extends State<HabitChatScreen>
               ],
               Expanded(
                 flex: selectedBottleneck != null ? 1 : 0,
-                child: CupertinoButton(
-                  key: const Key('start_timed_session_button'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  color: AppTheme.labelPrimary,
-                  borderRadius: BorderRadius.circular(100),
-                  onPressed: _handleStartTimedSession,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        CupertinoIcons.play_fill,
-                        size: 13,
-                        color: AppTheme.systemBackground,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        selectedBottleneck != null ? 'Start Focus' : 'Start',
-                        style: AppTheme.headline.copyWith(
+                child: ZenPressable(
+                  onTap: _handleStartTimedSession,
+                  pressedScale: 0.96,
+                  child: Container(
+                    key: const Key('start_timed_session_button'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 12.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.labelPrimary,
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          CupertinoIcons.play_fill,
+                          size: 12,
                           color: AppTheme.systemBackground,
-                          fontSize: 15,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 7),
+                        Text(
+                          selectedBottleneck != null ? 'Start focus' : 'Start',
+                          style: AppTheme.headline.copyWith(
+                            color: AppTheme.systemBackground,
+                            fontSize: 14.5,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1878,98 +1870,95 @@ class _ZenSlidingSectionSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 40,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppTheme.secondarySystemBackground,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.cardBorder, width: 1),
-      ),
+    return SizedBox(
+      height: 32,
       child: AnimatedBuilder(
         animation: pageController,
         builder: (context, _) {
           final double progress;
           if (pageController.hasClients &&
               pageController.position.hasContentDimensions) {
-            progress =
-                (pageController.page ?? fallbackIndex.toDouble()).clamp(0.0, 1.0);
+            progress = (pageController.page ?? fallbackIndex.toDouble())
+                .clamp(0.0, 1.0);
           } else {
             progress = fallbackIndex.toDouble();
           }
 
           final trackerColor = Color.lerp(
             AppTheme.labelPrimary,
-            AppTheme.labelTertiary,
+            AppTheme.labelSecondary,
             progress,
           )!;
           final bottlenecksColor = Color.lerp(
-            AppTheme.labelTertiary,
+            AppTheme.labelSecondary,
             AppTheme.labelPrimary,
             progress,
           )!;
 
-          return Stack(
+          return Row(
             children: [
-              // Single fluid sliding pill indicator
-              Align(
-                alignment: Alignment(lerpDouble(-1.0, 1.0, progress)!, 0.0),
-                child: FractionallySizedBox(
-                  widthFactor: 0.5,
-                  heightFactor: 1.0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AppTheme.tertiarySystemBackground,
-                      borderRadius: BorderRadius.circular(9),
+              GestureDetector(
+                key: const Key('chat_tab_tracker'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onSelectTracker,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      trackerLabel,
+                      style: AppTheme.body.copyWith(
+                        fontFamily: progress < 0.5
+                            ? AppTheme.headingFont
+                            : AppTheme.bodyFont,
+                        fontSize: 14.5,
+                        fontWeight:
+                            progress < 0.5 ? FontWeight.w500 : FontWeight.w400,
+                        color: trackerColor,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 5),
+                    Opacity(
+                      opacity: (1.0 - progress).clamp(0.0, 1.0),
+                      child: ZenTriangleIndicator(
+                        color: AppTheme.labelPrimary,
+                        width: 7,
+                        height: 4.5,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      key: const Key('chat_tab_tracker'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onSelectTracker,
-                      child: Center(
-                        child: Text(
-                          trackerLabel,
-                          style: AppTheme.footnote.copyWith(
-                            fontFamily: progress < 0.5
-                                ? AppTheme.headingFont
-                                : AppTheme.bodyFont,
-                            color: trackerColor,
-                            fontWeight: progress < 0.5
-                                ? FontWeight.w500
-                                : FontWeight.w400,
-                          ),
-                        ),
+              const SizedBox(width: 24),
+              GestureDetector(
+                key: const Key('chat_tab_bottlenecks'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onSelectBottlenecks,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      bottlenecksLabel,
+                      style: AppTheme.body.copyWith(
+                        fontFamily: progress >= 0.5
+                            ? AppTheme.headingFont
+                            : AppTheme.bodyFont,
+                        fontSize: 14.5,
+                        fontWeight:
+                            progress >= 0.5 ? FontWeight.w500 : FontWeight.w400,
+                        color: bottlenecksColor,
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      key: const Key('chat_tab_bottlenecks'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onSelectBottlenecks,
-                      child: Center(
-                        child: Text(
-                          bottlenecksLabel,
-                          style: AppTheme.footnote.copyWith(
-                            fontFamily: progress >= 0.5
-                                ? AppTheme.headingFont
-                                : AppTheme.bodyFont,
-                            color: bottlenecksColor,
-                            fontWeight: progress >= 0.5
-                                ? FontWeight.w500
-                                : FontWeight.w400,
-                          ),
-                        ),
+                    const SizedBox(height: 5),
+                    Opacity(
+                      opacity: progress.clamp(0.0, 1.0),
+                      child: ZenTriangleIndicator(
+                        color: AppTheme.labelPrimary,
+                        width: 7,
+                        height: 4.5,
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           );
@@ -1987,11 +1976,14 @@ class _DateHeaderChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Center(
         child: Text(
-          HabitDateUtils.formatDayHeader(localDateKey).toUpperCase(),
-          style: AppTheme.eyebrow,
+          HabitDateUtils.formatDayHeader(localDateKey),
+          style: AppTheme.caption1.copyWith(
+            fontSize: 12.5,
+            color: AppTheme.labelSecondary,
+          ),
         ),
       ),
     );
@@ -2021,133 +2013,97 @@ class _TimedSessionBubble extends StatelessWidget {
     );
     final isRunning = session.status == 'running';
     final durationLabel = session.isStopwatch && isRunning
-        ? 'Stopwatch running'
-        : '${session.totalMinutes} min';
+        ? 'Stopwatch'
+        : '${session.totalMinutes}m';
     final cleanNote = noteText?.trim() ?? '';
     final hasNote = cleanNote.isNotEmpty;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(44, 5, 0, 5),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Material(
-        color: AppTheme.secondarySystemBackground,
-        shape: RoundedRectangleBorder(
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(16),
-            topRight: Radius.circular(16),
-            bottomLeft: Radius.circular(16),
-            bottomRight: Radius.circular(5),
-          ),
-          side: BorderSide(
-            color: isRunning
-                ? accentColor.withValues(alpha: 0.48)
-                : AppTheme.cardBorder,
-            width: 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
+        color: Colors.transparent,
         child: InkWell(
           onTap: hasNote ? onToggleExpand : null,
+          splashColor: Colors.transparent,
+          highlightColor: AppTheme.separator.withValues(alpha: 0.35),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(15, 12, 14, 11),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Row 8: ZERO circle dots beside completed/sent focus blocks!
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
                   children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: accentColor,
-                      ),
-                    ),
-                    const SizedBox(width: 9),
                     Expanded(
                       child: Text(
                         session.title,
-                        style: AppTheme.body.copyWith(
-                          fontFamily: AppTheme.bodyFont,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.headline.copyWith(
                           fontSize: 15,
-                          fontWeight: FontWeight.w400,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: -0.2,
                           color: AppTheme.labelPrimary,
                         ),
                       ),
                     ),
-                    if (hasNote) ...[
-                      const SizedBox(width: 8),
-                      AnimatedRotation(
-                        turns: expanded ? 0.25 : 0.0,
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
-                        child: Icon(
-                          CupertinoIcons.chevron_right,
-                          key: Key('session_note_toggle_${session.id}'),
-                          size: 14,
-                          color: AppTheme.labelTertiary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
+                    const SizedBox(width: 12),
                     Text(
                       durationLabel,
-                      style: AppTheme.footnote.copyWith(
-                        fontFamily: AppTheme.bodyFont,
+                      style: AppTheme.caption1.copyWith(
                         fontSize: 13,
-                        fontWeight: FontWeight.w400,
+                        color: isRunning
+                            ? AppTheme.systemGreen
+                            : AppTheme.labelPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '· $startTime',
+                      style: AppTheme.caption1.copyWith(
+                        fontSize: 13,
                         color: AppTheme.labelSecondary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    Text(
-                      startTime,
-                      style: AppTheme.caption1.copyWith(
-                        fontFamily: AppTheme.bodyFont,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w400,
-                        color: AppTheme.labelTertiary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    if (hasNote) ...[
+                      const SizedBox(width: 6),
+                      AnimatedRotation(
+                        turns: expanded ? 0.25 : 0.0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          CupertinoIcons.chevron_right,
+                          key: Key('session_note_toggle_${session.id}'),
+                          size: 12,
+                          color: AppTheme.labelSecondary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
                 if (hasNote)
                   AnimatedCrossFade(
                     firstChild: const SizedBox.shrink(),
                     secondChild: Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Divider(
-                            height: 0.75,
-                            thickness: 0.75,
-                            color: AppTheme.separator,
-                          ),
-                          const SizedBox(height: 9),
-                          Text(
-                            cleanNote,
-                            key: Key('session_note_body_${session.id}'),
-                            style: AppTheme.subheadline.copyWith(
-                              fontFamily: AppTheme.bodyFont,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w400,
-                              height: 1.45,
-                              color: AppTheme.labelSecondary,
-                            ),
-                          ),
-                        ],
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        cleanNote,
+                        key: Key('session_note_body_${session.id}'),
+                        style: AppTheme.subheadline.copyWith(
+                          fontSize: 13.5,
+                          height: 1.4,
+                          color: AppTheme.labelSecondary,
+                        ),
                       ),
                     ),
                     crossFadeState: expanded
                         ? CrossFadeState.showSecond
                         : CrossFadeState.showFirst,
-                    duration: const Duration(milliseconds: 180),
+                    duration: const Duration(milliseconds: 200),
                     sizeCurve: Curves.easeOutCubic,
                   ),
               ],

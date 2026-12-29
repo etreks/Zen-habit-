@@ -26,6 +26,7 @@ import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
 import 'package:habit_chats/ui/widgets/particle_wave_glyph.dart';
 import 'package:habit_chats/ui/widgets/upcoming_milestones_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
+import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
 class HabitChatRowPreview {
   final Habit habit;
@@ -358,62 +359,66 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final action = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: AppTheme.secondarySystemBackground,
-      barrierColor: Colors.black.withValues(alpha: 0.42),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.36),
       builder: (ctx) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  habit.name,
-                  style: AppBrand.isNow
-                      ? AppTheme.editorialItalic.copyWith(fontSize: 22)
-                      : AppTheme.title3,
-                ),
-                const SizedBox(height: 12),
-                if (!isTop) ...[
-                  _SheetActionTile(
-                    key: const Key('chat_action_move_top'),
-                    icon: CupertinoIcons.arrow_up_to_line,
-                    label: 'Move to top',
-                    onTap: () => Navigator.of(ctx).pop('top'),
+        return Container(
+          decoration: BoxDecoration(
+            color: AppTheme.systemBackground,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 34,
+                      height: 3.5,
+                      decoration: BoxDecoration(
+                        color: AppTheme.quaternarySystemFill,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                    ),
                   ),
-                  Divider(
-                    height: 0.75,
-                    thickness: 0.75,
-                    color: AppTheme.separator,
+                  const SizedBox(height: 18),
+                  Text(
+                    habit.name,
+                    style: AppBrand.isNow
+                        ? AppTheme.editorialItalic.copyWith(fontSize: 22)
+                        : AppTheme.title2.copyWith(fontSize: 20),
+                  ),
+                  const SizedBox(height: 14),
+                  if (!isTop) ...[
+                    _SheetActionTile(
+                      key: const Key('chat_action_move_top'),
+                      icon: CupertinoIcons.arrow_up_to_line,
+                      label: 'Move to top',
+                      onTap: () => Navigator.of(ctx).pop('top'),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  _SheetActionTile(
+                    key: const Key('chat_action_toggle_obsession'),
+                    icon: isObsession
+                        ? CupertinoIcons.pin_slash
+                        : CupertinoIcons.pin_fill,
+                    label: isObsession ? 'Unpin chat' : 'Pin chat',
+                    onTap: () => Navigator.of(ctx).pop('obsession'),
+                  ),
+                  const SizedBox(height: 4),
+                  _SheetActionTile(
+                    key: const Key('chat_action_edit'),
+                    icon: CupertinoIcons.pencil,
+                    label: 'Edit chat',
+                    onTap: () => Navigator.of(ctx).pop('edit'),
                   ),
                 ],
-                _SheetActionTile(
-                  key: const Key('chat_action_toggle_obsession'),
-                  icon: isObsession
-                      ? CupertinoIcons.star_fill
-                      : CupertinoIcons.star,
-                  label: isObsession
-                      ? 'Switch to Maintenance'
-                      : 'Set as Obsession ★',
-                  onTap: () => Navigator.of(ctx).pop('obsession'),
-                ),
-                Divider(
-                  height: 0.75,
-                  thickness: 0.75,
-                  color: AppTheme.separator,
-                ),
-                _SheetActionTile(
-                  key: const Key('chat_action_edit'),
-                  icon: CupertinoIcons.pencil,
-                  label: 'Edit chat',
-                  onTap: () => Navigator.of(ctx).pop('edit'),
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -441,92 +446,99 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (snap == null) return;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppTheme.systemBackground,
-      barrierColor: Colors.black.withValues(alpha: 0.42),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.36),
       builder: (ctx) {
         final stateLabel = snap.focusState == FocusState.particle
             ? 'Particle — concentrated'
             : (snap.focusState == FocusState.wave
                 ? 'Wave — scattered'
                 : 'No focus yet today');
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    ParticleWaveGlyph(
-                      state: snap.focusState,
-                      color: AppBrand.isNow
-                          ? AppTheme.nowOrange
-                          : AppTheme.labelPrimary,
-                      width: 24,
-                      height: 16,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      stateLabel,
-                      style: AppBrand.isNow
-                          ? AppTheme.editorialItalic.copyWith(fontSize: 22)
-                          : AppTheme.title3,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _formatTotalHours(snap.todayTotalMinutes),
-                            style: AppTheme.title2.copyWith(
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'of ${_formatDurationCompact(snap.dailyTargetMinutes)} target',
-                            style: AppTheme.caption1,
-                          ),
-                        ],
+        return ZenGlassContainer(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          blurSigma: 26,
+          topBorderOnly: true,
+          showShadow: true,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      ParticleWaveGlyph(
+                        state: snap.focusState,
+                        color: AppBrand.isNow
+                            ? AppTheme.nowOrange
+                            : AppTheme.labelPrimary,
+                        width: 24,
+                        height: 16,
                       ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _formatDurationCompact(
-                              snap.longestObsessionStretchMinutes,
-                            ),
-                            style: AppTheme.title2.copyWith(
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            snap.obsessionHabitName != null
-                                ? 'Deepest · ${snap.obsessionHabitName}'
-                                : 'Deepest stretch',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTheme.caption1,
-                          ),
-                        ],
+                      const SizedBox(width: 10),
+                      Text(
+                        stateLabel,
+                        style: AppBrand.isNow
+                            ? AppTheme.editorialItalic.copyWith(fontSize: 22)
+                            : AppTheme.title3,
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _formatTotalHours(snap.todayTotalMinutes),
+                              style: AppTheme.title2.copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'of ${_formatDurationCompact(snap.dailyTargetMinutes)} target',
+                              style: AppTheme.caption1,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _formatDurationCompact(
+                                snap.longestObsessionStretchMinutes,
+                              ),
+                              style: AppTheme.title2.copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              snap.obsessionHabitName != null
+                                  ? 'Deepest · ${snap.obsessionHabitName}'
+                                  : 'Deepest stretch',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.caption1,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -714,20 +726,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       floatingActionButton: _loading
           ? null
           : Padding(
-              padding: EdgeInsets.only(bottom: showMiniPlayer ? 74 : 0),
-              child: FloatingActionButton(
+              padding: EdgeInsets.only(bottom: showMiniPlayer ? 74 : 4),
+              child: ZenPressable(
                 key: const Key('home_add_chat_fab'),
-                onPressed: _openCreateChatSheet,
-                backgroundColor: AppBrand.isNow
-                    ? AppTheme.nowOrange
-                    : AppTheme.labelPrimary,
-                foregroundColor: AppBrand.isNow
-                    ? AppTheme.nowCream
-                    : AppTheme.systemBackground,
-                elevation: 2,
-                shape: const CircleBorder(),
-                tooltip: 'New chat',
-                child: const Icon(CupertinoIcons.add, size: 22),
+                onTap: _openCreateChatSheet,
+                pressedScale: 0.92,
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppBrand.isNow
+                        ? AppTheme.nowOrange
+                        : AppTheme.labelPrimary,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.42 : 0.16,
+                        ),
+                        blurRadius: 22,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    CupertinoIcons.add,
+                    size: 22,
+                    color: AppBrand.isNow
+                        ? AppTheme.nowCream
+                        : AppTheme.systemBackground,
+                  ),
+                ),
               ),
             ),
       body: _loading
@@ -743,426 +772,408 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       parent: BouncingScrollPhysics(),
                     ),
                     slivers: [
-                // Brand-aware single-row header: Zen wordmark vs Now italic lockup
+                // Subtle Apple Glass top header
                 SliverToBoxAdapter(
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        20,
-                        20,
-                        20,
-                        AppBrand.isNow ? 18 : 26,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(
-                                child: AppBrand.isNow
-                                    ? Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            'Now',
-                                            key: const Key('now_title_wordmark'),
-                                            style: AppTheme.editorialItalic
-                                                .copyWith(fontSize: 34),
-                                          ),
-                                          const SizedBox(width: 9),
-                                          Container(
-                                            width: 1.5,
-                                            height: 20,
-                                            color: AppTheme.labelPrimary,
-                                          ),
-                                          const SizedBox(width: 9),
-                                          Flexible(
-                                            child: Text(
-                                              AppBrand.tagline,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AppTheme.caption2.copyWith(
-                                                fontSize: 11.5,
-                                                color: AppTheme.labelSecondary,
-                                                letterSpacing: -0.1,
-                                              ),
+                  child: ZenGlassContainer(
+                    borderRadius: BorderRadius.zero,
+                    blurSigma: 22,
+                    borderColor: Colors.transparent,
+                    child: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          16,
+                          20,
+                          AppBrand.isNow ? 16 : 16,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: AppBrand.isNow
+                                      ? Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              'Now',
+                                              key: const Key('now_title_wordmark'),
+                                              style: AppTheme.editorialItalic
+                                                  .copyWith(fontSize: 34),
                                             ),
-                                          ),
-                                        ],
-                                      )
-                                    : Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          Semantics(
-                                            label: 'Zen',
-                                            header: true,
-                                            child: Image.asset(
-                                              'assets/images/zen_wordmark.png',
-                                              key: const Key(
-                                                'zen_title_wordmark',
-                                              ),
-                                              height: 30,
-                                              fit: BoxFit.contain,
-                                              alignment: Alignment.centerLeft,
-                                              filterQuality: FilterQuality.high,
+                                            const SizedBox(width: 9),
+                                            Container(
+                                              width: 1.5,
+                                              height: 20,
                                               color: AppTheme.labelPrimary,
-                                              colorBlendMode: BlendMode.srcIn,
                                             ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              bottom: 3,
-                                            ),
-                                            child: Text(
-                                              _formatTotalHours(
-                                                _todayTotalMinutes,
-                                              ),
-                                              key: const Key(
-                                                'zen_total_hours_label',
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AppTheme.caption1.copyWith(
-                                                fontSize: 13,
-                                                color: AppTheme.labelTertiary,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          if (_concentration != null) ...[
-                                            const SizedBox(width: 8),
-                                            GestureDetector(
-                                              key: const Key(
-                                                'home_particle_wave_glyph',
-                                              ),
-                                              behavior: HitTestBehavior.opaque,
-                                              onTap: _openConcentrationSheet,
-                                              child: Padding(
-                                                padding: const EdgeInsets.only(
-                                                  bottom: 4,
-                                                ),
-                                                child: ParticleWaveGlyph(
-                                                  state: _concentration!
-                                                      .focusState,
-                                                  color: _concentration!
-                                                              .focusState ==
-                                                          FocusState.particle
-                                                      ? AppTheme.labelPrimary
-                                                      : AppTheme.labelTertiary,
-                                                  width: 18,
-                                                  height: 12,
+                                            const SizedBox(width: 9),
+                                            Flexible(
+                                              child: Text(
+                                                AppBrand.tagline,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTheme.caption2.copyWith(
+                                                  fontSize: 11.5,
+                                                  color: AppTheme.labelSecondary,
+                                                  letterSpacing: -0.1,
                                                 ),
                                               ),
                                             ),
                                           ],
-                                        ],
-                                      ),
-                              ),
-                              const SizedBox(width: 10),
-                          // Weekly Wrap-Up nested-circles entry (permanent, 1-tap anytime; subtle dot on weekly update)
-                          Semantics(
-                            button: true,
-                            label: _hasUnreadWrapped
-                                ? 'Open Weekly Wrap-Up (new week ready)'
-                                : 'Open Weekly Wrap-Up',
-                            child: GestureDetector(
-                              key: const Key('home_wrapped_button'),
-                              onTap: () async {
-                                await Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        WeeklyWrappedScreen(db: widget.db),
-                                  ),
-                                );
-                                await _loadChatRows();
-                              },
-                              child: SizedBox(
-                                width: 36,
-                                height: 36,
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color:
-                                            AppTheme.secondarySystemBackground,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: AppTheme.cardBorder,
-                                          width: 1,
+                                        )
+                                      : Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Semantics(
+                                              label: 'Zen',
+                                              header: true,
+                                              child: Image.asset(
+                                                'assets/images/zen_wordmark.png',
+                                                key: const Key(
+                                                  'zen_title_wordmark',
+                                                ),
+                                                height: 28,
+                                                fit: BoxFit.contain,
+                                                alignment: Alignment.centerLeft,
+                                                filterQuality:
+                                                    FilterQuality.high,
+                                                color: AppTheme.labelPrimary,
+                                                colorBlendMode: BlendMode.srcIn,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 2,
+                                              ),
+                                              child: Text(
+                                                _formatTotalHours(
+                                                  _todayTotalMinutes,
+                                                ),
+                                                key: const Key(
+                                                  'zen_total_hours_label',
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style:
+                                                    AppTheme.caption1.copyWith(
+                                                  fontSize: 13,
+                                                  color:
+                                                      AppTheme.labelSecondary,
+                                                  fontFeatures: const [
+                                                    FontFeature
+                                                        .tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            if (_concentration != null) ...[
+                                              const SizedBox(width: 8),
+                                              GestureDetector(
+                                                key: const Key(
+                                                  'home_particle_wave_glyph',
+                                                ),
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTap: _openConcentrationSheet,
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                    bottom: 3,
+                                                  ),
+                                                  child: ParticleWaveGlyph(
+                                                    state: _concentration!
+                                                        .focusState,
+                                                    color: _concentration!
+                                                                .focusState ==
+                                                            FocusState.particle
+                                                        ? AppTheme.labelPrimary
+                                                        : AppTheme
+                                                            .labelSecondary,
+                                                    width: 18,
+                                                    height: 12,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: CustomPaint(
-                                        size: const Size(17, 17),
-                                        painter: _NestedCirclesIconPainter(
-                                          color: AppTheme.labelSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                    if (_hasUnreadWrapped)
-                                      Positioned(
-                                        right: 0,
-                                        top: 0,
-                                        child: Container(
-                                          key: const Key(
-                                            'home_wrapped_unread_dot',
+                                ),
+                                const SizedBox(width: 10),
+                                // Weekly Wrap-Up nested-circles (uncircled, Row 8 pure B&W)
+                                Semantics(
+                                  button: true,
+                                  label: _hasUnreadWrapped
+                                      ? 'Open Weekly Wrap-Up (new week ready)'
+                                      : 'Open Weekly Wrap-Up',
+                                  child: ZenPressable(
+                                    key: const Key('home_wrapped_button'),
+                                    pressedScale: 0.88,
+                                    onTap: () async {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => WeeklyWrappedScreen(
+                                            db: widget.db,
                                           ),
-                                          width: 8,
-                                          height: 8,
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.systemGreen,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: AppTheme.systemBackground,
-                                              width: 1.5,
+                                        ),
+                                      );
+                                      await _loadChatRows();
+                                    },
+                                    child: SizedBox(
+                                      width: 34,
+                                      height: 34,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Center(
+                                            child: CustomPaint(
+                                              size: const Size(18, 18),
+                                              painter:
+                                                  _NestedCirclesIconPainter(
+                                                color: AppTheme.labelPrimary,
+                                              ),
                                             ),
                                           ),
-                                        ),
+                                          if (_hasUnreadWrapped)
+                                            Positioned(
+                                              right: 3,
+                                              top: 3,
+                                              child: Container(
+                                                key: const Key(
+                                                  'home_wrapped_unread_dot',
+                                                ),
+                                                width: 7,
+                                                height: 7,
+                                                decoration: BoxDecoration(
+                                                  color: AppTheme.systemGreen,
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: AppTheme
+                                                        .systemBackground,
+                                                    width: 1.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // Light / Dark mode toggle button
-                          Semantics(
-                            button: true,
-                            label: isDark
-                                ? 'Switch to light mode'
-                                : 'Switch to dark mode',
-                            child: GestureDetector(
-                              key: const Key('theme_toggle_button'),
-                              onTap: _toggleThemeMode,
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: AppTheme.secondarySystemBackground,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppTheme.cardBorder,
-                                    width: 1,
+                                    ),
                                   ),
                                 ),
-                                alignment: Alignment.center,
-                                child: Icon(
-                                  isDark
-                                      ? CupertinoIcons.sun_max
-                                      : CupertinoIcons.moon,
-                                  size: 16,
+                                const SizedBox(width: 10),
+                                // Light / Dark mode toggle (uncircled)
+                                Semantics(
+                                  button: true,
+                                  label: isDark
+                                      ? 'Switch to light mode'
+                                      : 'Switch to dark mode',
+                                  child: ZenPressable(
+                                    key: const Key('theme_toggle_button'),
+                                    pressedScale: 0.88,
+                                    onTap: _toggleThemeMode,
+                                    child: SizedBox(
+                                      width: 34,
+                                      height: 34,
+                                      child: Icon(
+                                        isDark
+                                            ? CupertinoIcons.sun_max
+                                            : CupertinoIcons.moon,
+                                        size: 18,
+                                        color: AppTheme.labelPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                // Settings sliders (uncircled)
+                                ZenPressable(
+                                  key: const Key('home_settings_button'),
+                                  pressedScale: 0.88,
+                                  onTap: () async {
+                                    await Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => SettingsScreen(
+                                          db: widget.db,
+                                          calendarService:
+                                              widget.calendarService,
+                                        ),
+                                      ),
+                                    );
+                                    await _refreshAndSync();
+                                  },
+                                  child: SizedBox(
+                                    width: 34,
+                                    height: 34,
+                                    child: Icon(
+                                      CupertinoIcons.slider_horizontal_3,
+                                      size: 18,
+                                      color: AppTheme.labelPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (AppBrand.isNow) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Text(
+                                    _formatTotalHours(_todayTotalMinutes),
+                                    key: const Key('zen_total_hours_label'),
+                                    style: AppTheme.caption1.copyWith(
+                                      fontSize: 13,
+                                      color: AppTheme.labelSecondary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  if (_concentration != null) ...[
+                                    const SizedBox(width: 10),
+                                    GestureDetector(
+                                      key: const Key(
+                                        'home_particle_wave_glyph',
+                                      ),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _openConcentrationSheet,
+                                      child: ParticleWaveGlyph(
+                                        state: _concentration!.focusState,
+                                        color: _concentration!.focusState ==
+                                                FocusState.particle
+                                            ? AppTheme.nowOrange
+                                            : AppTheme.labelTertiary,
+                                        width: 20,
+                                        height: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Quiet approaching deadlines strip (only when deadlines exist)
+                if (_upcomingMilestones.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
+                      child: ZenPressable(
+                        key: const Key('home_upcoming_deadlines_strip'),
+                        onTap: () async {
+                          final chosen = await showUpcomingMilestonesSheet(
+                            context: context,
+                            entries: _upcomingMilestones,
+                            onToggleComplete: (entry) async {
+                              await widget.db.toggleBottleneckMilestone(
+                                habitId: entry.habit.id,
+                                bottleneckId: entry.bottleneck.id,
+                                milestoneId: entry.milestone.id,
+                                completed: true,
+                              );
+                              await _loadChatRows();
+                              unawaited(_syncAccountSilently());
+                            },
+                          );
+                          if (chosen != null && mounted) {
+                            await Navigator.of(context).push(
+                              CupertinoPageRoute(
+                                builder: (_) => HabitChatScreen(
+                                  db: widget.db,
+                                  calendarService: widget.calendarService,
+                                  habitId: chosen.habit.id,
+                                ),
+                              ),
+                            );
+                            await _loadChatRows();
+                          }
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(13),
+                            color: AppTheme.tertiarySystemBackground,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Up next',
+                                style: AppTheme.caption1.copyWith(
+                                  fontSize: 12,
                                   color: AppTheme.labelSecondary,
                                 ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            key: const Key('home_settings_button'),
-                            onTap: () async {
-                              await Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => SettingsScreen(
-                                    db: widget.db,
-                                    calendarService: widget.calendarService,
-                                  ),
-                                ),
-                              );
-                              await _refreshAndSync();
-                            },
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: AppTheme.secondarySystemBackground,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: AppTheme.cardBorder,
-                                  width: 1,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                CupertinoIcons.slider_horizontal_3,
-                                size: 16,
-                                color: AppTheme.labelSecondary,
-                              ),
-                            ),
-                          ),
-                            ],
-                          ),
-                          if (AppBrand.isNow) ...[
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Text(
-                                  _formatTotalHours(_todayTotalMinutes),
-                                  key: const Key('zen_total_hours_label'),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _upcomingMilestones.first.milestone.note,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: AppTheme.caption1.copyWith(
                                     fontSize: 13,
+                                    color: AppTheme.labelPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                BottleneckMilestone.formatDaysLabel(
+                                  _upcomingMilestones.first.daysUntilDue,
+                                ),
+                                style: AppTheme.caption1.copyWith(
+                                  fontSize: 12.5,
+                                  color:
+                                      _upcomingMilestones.first.daysUntilDue < 0
+                                          ? AppTheme.systemRed
+                                          : AppTheme.labelSecondary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              if (_upcomingMilestones.length > 1) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  '+${_upcomingMilestones.length - 1}',
+                                  style: AppTheme.caption2.copyWith(
                                     color: AppTheme.labelSecondary,
                                     fontFeatures: const [
                                       FontFeature.tabularFigures(),
                                     ],
                                   ),
                                 ),
-                                if (_concentration != null) ...[
-                                  const SizedBox(width: 10),
-                                  GestureDetector(
-                                    key: const Key('home_particle_wave_glyph'),
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: _openConcentrationSheet,
-                                    child: ParticleWaveGlyph(
-                                      state: _concentration!.focusState,
-                                      color: _concentration!.focusState ==
-                                              FocusState.particle
-                                          ? AppTheme.nowOrange
-                                          : AppTheme.labelTertiary,
-                                      width: 20,
-                                      height: 13,
-                                    ),
-                                  ),
-                                ],
                               ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Clean hairline separating header from full-bleed chat list
-                SliverToBoxAdapter(
-                  child: Divider(
-                    height: 0.75,
-                    thickness: 0.75,
-                    color: AppTheme.separator,
-                  ),
-                ),
-
-                // Quiet single-line approaching deadlines strip (only when deadlines exist)
-                if (_upcomingMilestones.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: InkWell(
-                      key: const Key('home_upcoming_deadlines_strip'),
-                      onTap: () async {
-                        final chosen = await showUpcomingMilestonesSheet(
-                          context: context,
-                          entries: _upcomingMilestones,
-                          onToggleComplete: (entry) async {
-                            await widget.db.toggleBottleneckMilestone(
-                              habitId: entry.habit.id,
-                              bottleneckId: entry.bottleneck.id,
-                              milestoneId: entry.milestone.id,
-                              completed: true,
-                            );
-                            await _loadChatRows();
-                            unawaited(_syncAccountSilently());
-                          },
-                        );
-                        if (chosen != null && mounted) {
-                          await Navigator.of(context).push(
-                            CupertinoPageRoute(
-                              builder: (_) => HabitChatScreen(
-                                db: widget.db,
-                                calendarService: widget.calendarService,
-                                habitId: chosen.habit.id,
-                              ),
-                            ),
-                          );
-                          await _loadChatRows();
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              'NEXT',
-                              style: AppTheme.eyebrow.copyWith(fontSize: 10),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _upcomingMilestones.first.milestone.note,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.caption1.copyWith(
-                                  color: AppTheme.labelPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              BottleneckMilestone.formatDaysLabel(
-                                _upcomingMilestones.first.daysUntilDue,
-                              ),
-                              style: AppTheme.caption1.copyWith(
-                                fontFamily: AppTheme.headingFont,
-                                color: _upcomingMilestones.first.daysUntilDue < 0
-                                    ? AppTheme.systemRed
-                                    : AppTheme.labelSecondary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                            if (_upcomingMilestones.length > 1) ...[
-                              const SizedBox(width: 6),
-                              Text(
-                                '+${_upcomingMilestones.length - 1}',
-                                style: AppTheme.caption2.copyWith(
-                                  color: AppTheme.labelTertiary,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                if (_upcomingMilestones.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Divider(
-                      height: 0.75,
-                      thickness: 0.75,
-                      color: AppTheme.separator,
-                    ),
-                  ),
 
-                // Quiet Swiss in-app update banner when a newer release is available
+                // Subtle Apple Glass update banner when a newer release is available
                 if (_availableUpdate != null && !_dismissedUpdateBanner)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 2),
-                      child: Container(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                      child: ZenGlassContainer(
                         key: const Key('home_update_banner'),
+                        borderRadius: BorderRadius.circular(18),
+                        blurSigma: 20,
+                        showShadow: true,
                         padding: const EdgeInsets.fromLTRB(16, 11, 10, 11),
-                        decoration: BoxDecoration(
-                          color: AppTheme.secondarySystemBackground,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: AppTheme.cardBorderStrong,
-                            width: 1,
-                          ),
-                        ),
                         child: Row(
                           children: [
                             Expanded(
@@ -1204,8 +1215,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               child: Text(
                                 'Update',
                                 style: AppTheme.caption1.copyWith(
-                                  fontFamily: AppTheme.headingFont,
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: FontWeight.w400,
                                   color: AppTheme.systemBackground,
                                 ),
                               ),
@@ -1220,7 +1230,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 child: Icon(
                                   CupertinoIcons.xmark,
                                   size: 14,
-                                  color: AppTheme.labelTertiary,
+                                  color: AppTheme.labelSecondary,
                                 ),
                               ),
                             ),
@@ -1230,7 +1240,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
 
-                // Full-bleed chat-style list (no outer box; strict 20px / 74px / right-20px alignment)
+                // Empty state or Responsive Solid Color Blocks (Zen) / Editorial Rows (Now)
                 if (_rows.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -1255,7 +1265,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   )
-                else
+                else if (AppBrand.isNow)
                   SliverList(
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
@@ -1300,6 +1310,67 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       },
                       childCount: _rows.length,
                     ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth;
+                          final cols = width >= 960
+                              ? 3
+                              : (width >= 600 ? 2 : 1);
+                          const gap = 12.0;
+                          final itemWidth =
+                              (width - (gap * (cols - 1))) / cols;
+
+                          return Wrap(
+                            spacing: gap,
+                            runSpacing: gap,
+                            children: [
+                              for (int i = 0; i < _rows.length; i++)
+                                SizedBox(
+                                  width: itemWidth,
+                                  child: ZenFadeSlideIn(
+                                    index: i,
+                                    child: _ZenColorBlockCard(
+                                      key: Key('habit_row_${_rows[i].habit.id}'),
+                                      row: _rows[i],
+                                      blockColor: _blockFillColor(
+                                        _rows[i].habit.calendarColorId,
+                                        GoogleCalendarColors.byId(
+                                          _rows[i].habit.calendarColorId,
+                                        ).color,
+                                      ),
+                                      goalLabel: _rows[i].habit.type == 'timed'
+                                          ? _formatDurationCompact(
+                                              _rows[i].habit.goal,
+                                            )
+                                          : '${_rows[i].habit.goal} reps',
+                                      onTap: () async {
+                                        await Navigator.of(context).push(
+                                          CupertinoPageRoute(
+                                            builder: (_) => HabitChatScreen(
+                                              db: widget.db,
+                                              calendarService:
+                                                  widget.calendarService,
+                                              habitId: _rows[i].habit.id,
+                                            ),
+                                          ),
+                                        );
+                                        await _loadChatRows();
+                                      },
+                                      onLongPress: () =>
+                                          _openChatActionsSheet(_rows[i].habit),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
                   ),
 
                 const SliverToBoxAdapter(
@@ -1340,6 +1411,228 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
           ],
         ),
+    );
+  }
+  static Color _blockFillColor(String colorId, Color fallback) {
+    switch (colorId) {
+      case '1':
+        return const Color(0xFF6A77BE);
+      case '4':
+        return const Color(0xFFD86860);
+      case '5':
+        return const Color(0xFFD49612);
+      case '8':
+        return const Color(0xFF4A4A4F);
+      default:
+        return fallback;
+    }
+  }
+}
+
+/// Solid Color-Field Editorial Chat Block for Zen v4.0.0 (Row 8 — Lineless Pure B&W).
+/// Pure #FFFFFF single ink across all blocks, Helvetica Neue Medium title,
+/// zero internal horizontal rules, white pushpin icon on pinned chat,
+/// and 2-column footer: Goal (left) -> Today (right-most aligned).
+class _ZenColorBlockCard extends StatelessWidget {
+  final HabitChatRowPreview row;
+  final Color blockColor;
+  final String goalLabel;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  const _ZenColorBlockCard({
+    super.key,
+    required this.row,
+    required this.blockColor,
+    required this.goalLabel,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final habit = row.habit;
+    final goal = habit.goal > 0 ? habit.goal : 1;
+    final progress = (row.todayTotal / goal).clamp(0.0, 1.0);
+    const whiteInk = Colors.white;
+    final mutedWhite = Colors.white.withValues(alpha: 0.74);
+
+    return ZenPressable(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      pressedScale: 0.982,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: blockColor,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          habit.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.title2.copyWith(
+                            fontSize: 21.5,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: -0.5,
+                            height: 1.15,
+                            color: whiteInk,
+                          ),
+                        ),
+                      ),
+                      if (row.hasRunningTimer || row.isObsession) ...[
+                        const SizedBox(width: 10),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (row.hasRunningTimer)
+                              Container(
+                                width: 9,
+                                height: 9,
+                                margin: EdgeInsets.only(
+                                  right: row.isObsession ? 8 : 0,
+                                  top: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF4ADE80),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: whiteInk,
+                                    width: 1.6,
+                                  ),
+                                ),
+                              ),
+                            if (row.isObsession)
+                              Padding(
+                                key: Key('obsession_star_${habit.id}'),
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Transform.rotate(
+                                  angle: 0.72,
+                                  child: Icon(
+                                    CupertinoIcons.pin_fill,
+                                    size: 16,
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 28),
+                  // Strict 2-column footer: Goal (left) -> Today (right-most aligned)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Goal',
+                              style: AppTheme.caption2.copyWith(
+                                fontSize: 11,
+                                color: mutedWhite,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              goalLabel,
+                              style: AppTheme.body.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w400,
+                                color: whiteInk,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'Today',
+                            style: AppTheme.caption2.copyWith(
+                              fontSize: 11,
+                              color: mutedWhite,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                row.todayTotalBadge,
+                                style: AppTheme.body.copyWith(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
+                                  color: whiteInk,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              if (row.isMaintenanceMet) ...[
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  CupertinoIcons.checkmark,
+                                  size: 12,
+                                  color: whiteInk,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            // Subtle bottom progress thread
+            SizedBox(
+              height: 2.5,
+              width: double.infinity,
+              child: ColoredBox(
+                color: Colors.white.withValues(alpha: 0.14),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: progress),
+                    duration: const Duration(milliseconds: 380),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, val, _) {
+                      return FractionallySizedBox(
+                        widthFactor: val,
+                        heightFactor: 1.0,
+                        child: const ColoredBox(color: Colors.white),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

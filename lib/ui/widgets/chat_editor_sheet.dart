@@ -7,6 +7,7 @@ import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/default_habits.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
+import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
 class ChatEditorResult {
   final bool saved;
@@ -279,9 +280,9 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.systemBackground,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       ),
-      padding: EdgeInsets.fromLTRB(22, 12, 22, 22 + bottomInset),
+      padding: EdgeInsets.fromLTRB(22, 14, 22, 24 + bottomInset),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -302,33 +303,38 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
               ),
               const SizedBox(height: 18),
 
-              // Secondary eyebrow row + Save/Create pill
+              // Quiet secondary label + Save/Create pill
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      _isEditing ? 'EDIT CHAT' : 'NEW CHAT',
+                      _isEditing ? 'Edit chat' : 'New chat',
                       key: const Key('chat_editor_eyebrow'),
-                      style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
-                    ),
-                  ),
-                  FilledButton(
-                    key: const Key('chat_editor_save_button'),
-                    onPressed: _saving ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.labelPrimary,
-                      foregroundColor: AppTheme.systemBackground,
-                      shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 10,
+                      style: AppTheme.subheadline.copyWith(
+                        fontSize: 13,
+                        color: AppTheme.labelSecondary,
                       ),
                     ),
-                    child: Text(
-                      _isEditing ? 'Save' : 'Create',
-                      style: AppTheme.headline.copyWith(
-                        fontSize: 14,
-                        color: AppTheme.systemBackground,
+                  ),
+                  ZenPressable(
+                    onTap: _saving ? null : _save,
+                    pressedScale: 0.95,
+                    child: Container(
+                      key: const Key('chat_editor_save_button'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 9.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.labelPrimary,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text(
+                        _isEditing ? 'Save' : 'Create',
+                        style: AppTheme.body.copyWith(
+                          fontSize: 14,
+                          color: AppTheme.systemBackground,
+                        ),
                       ),
                     ),
                   ),
@@ -341,8 +347,8 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Container(
-                    width: 14,
-                    height: 14,
+                    width: 12,
+                    height: 12,
                     decoration: BoxDecoration(
                       color: selectedColor,
                       shape: BoxShape.circle,
@@ -355,15 +361,16 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                       controller: _nameController,
                       autofocus: !_isEditing,
                       textCapitalization: TextCapitalization.sentences,
-                      style: AppBrand.isNow
+                        style: AppBrand.isNow
                           ? AppTheme.editorialItalic.copyWith(
                               fontSize: 34,
                               height: 1.08,
                             )
                           : AppTheme.largeTitle.copyWith(
-                              fontSize: 28,
-                              letterSpacing: -0.75,
-                              height: 1.12,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: -0.65,
+                              height: 1.1,
                             ),
                       decoration: InputDecoration(
                         hintText: 'Study, Running, Piano…',
@@ -373,11 +380,12 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                                     height: 1.08,
                                   )
                                 : AppTheme.largeTitle.copyWith(
-                                    fontSize: 28,
-                                    letterSpacing: -0.75,
-                                    height: 1.12,
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: -0.65,
+                                    height: 1.1,
                                   ))
-                            .copyWith(color: AppTheme.labelTertiary),
+                            .copyWith(color: AppTheme.labelSecondary),
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
@@ -415,7 +423,7 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                   hintText: 'Add a short description or bio…',
                   hintStyle: AppTheme.body.copyWith(
                     fontSize: 15,
-                    color: AppTheme.labelTertiary,
+                    color: AppTheme.labelSecondary,
                     height: 1.45,
                   ),
                   border: InputBorder.none,
@@ -426,59 +434,80 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                 ),
               ),
 
-              const SizedBox(height: 18),
-              Divider(height: 0.75, thickness: 0.75, color: AppTheme.separator),
-              const SizedBox(height: 20),
+              const SizedBox(height: 28),
 
-              // Color picker (occupied colors are locked & visually crossed out)
+              // Color picker (occupied colors dimmed via opacity only — NO crosses!)
               Text(
-                'COLOR',
-                style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
+                'Color',
+                style: AppTheme.subheadline.copyWith(
+                  fontSize: 13,
+                  color: AppTheme.labelSecondary,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Wrap(
-                spacing: 12,
-                runSpacing: 12,
+                spacing: 14,
+                runSpacing: 14,
                 children: GoogleCalendarColors.presets.map((opt) {
                   final occupied = _occupiedColorIds.contains(opt.id);
                   final selected = opt.id == _selectedColorId;
                   return Tooltip(
-                    message: occupied ? '${opt.name} (in use)' : opt.name,
+                    message: opt.name,
                     child: GestureDetector(
                       key: Key('chat_color_${opt.id}'),
                       onTap: occupied
                           ? null
-                          : () => setState(() => _selectedColorId = opt.id),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 140),
+                          : () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _selectedColorId = opt.id);
+                            },
+                      child: SizedBox(
                         width: 34,
                         height: 34,
-                        padding: const EdgeInsets.all(2.5),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: selected && !occupied
-                                ? AppTheme.labelPrimary
-                                : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: occupied
-                                ? opt.color.withValues(alpha: 0.22)
-                                : opt.color,
-                            shape: BoxShape.circle,
-                          ),
+                        child: Stack(
+                          clipBehavior: Clip.none,
                           alignment: Alignment.center,
-                          child: occupied
-                              ? Icon(
-                                  CupertinoIcons.xmark,
-                                  size: 12,
-                                  color: AppTheme.labelTertiary
-                                      .withValues(alpha: 0.85),
-                                )
-                              : null,
+                          children: [
+                            AnimatedOpacity(
+                              duration: const Duration(milliseconds: 160),
+                              opacity: occupied ? 0.22 : 1.0,
+                              child: AnimatedScale(
+                                duration: const Duration(milliseconds: 160),
+                                scale: selected && !occupied ? 1.06 : 1.0,
+                                child: Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: opt.color,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (selected && !occupied)
+                              Positioned(
+                                right: -2,
+                                top: -2,
+                                child: Container(
+                                  width: 15,
+                                  height: 15,
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.systemBackground,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: AppTheme.cardBorderStrong,
+                                      width: 0.75,
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    CupertinoIcons.checkmark,
+                                    size: 9,
+                                    color: AppTheme.labelPrimary,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
@@ -486,112 +515,68 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                 }).toList(),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 28),
 
-              // Daily goal selector (presets + manual Custom minutes)
+              // Daily goal selector (balanced presets + manual Custom minutes)
               Text(
-                'DAILY GOAL',
-                style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
+                'Daily goal',
+                style: AppTheme.subheadline.copyWith(
+                  fontSize: 13,
+                  color: AppTheme.labelSecondary,
+                ),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ..._goalOptions.map((mins) {
-                    final selected = !_usingCustomGoal && _selectedGoal == mins;
-                    return GestureDetector(
-                      key: Key('chat_goal_$mins'),
-                      onTap: () => setState(() {
-                        _selectedGoal = mins;
-                        _usingCustomGoal = false;
-                        _customGoalController.text = mins.toString();
-                        _error = null;
-                      }),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 140),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? AppTheme.labelPrimary
-                              : AppTheme.secondarySystemBackground,
-                          borderRadius: BorderRadius.circular(100),
-                          border: Border.all(
-                            color: selected
-                                ? AppTheme.labelPrimary
-                                : AppTheme.cardBorder,
-                            width: 1,
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const gap = 8.0;
+                  final cellWidth = (constraints.maxWidth - gap * 2) / 3;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final mins in _goalOptions)
+                        SizedBox(
+                          width: cellWidth,
+                          child: _GoalPill(
+                            key: Key('chat_goal_$mins'),
+                            label: _formatGoalLabel(mins),
+                            selected:
+                                !_usingCustomGoal && _selectedGoal == mins,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _selectedGoal = mins;
+                                _usingCustomGoal = false;
+                                _customGoalController.text = mins.toString();
+                                _error = null;
+                              });
+                            },
                           ),
                         ),
-                        child: Text(
-                          _formatGoalLabel(mins),
-                          style: AppTheme.caption1.copyWith(
-                            fontSize: 13,
-                            fontFamily: selected
-                                ? AppTheme.headingFont
-                                : AppTheme.bodyFont,
-                            fontWeight:
-                                selected ? FontWeight.w500 : FontWeight.w400,
-                            color: selected
-                                ? AppTheme.systemBackground
-                                : AppTheme.labelPrimary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                      SizedBox(
+                        width: constraints.maxWidth,
+                        child: _GoalPill(
+                          key: const Key('chat_goal_custom'),
+                          label: _usingCustomGoal
+                              ? 'Custom · ${_formatGoalLabel(_selectedGoal)}'
+                              : 'Custom',
+                          selected: _usingCustomGoal,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _usingCustomGoal = true;
+                              if (_customGoalController.text.trim().isEmpty) {
+                                _customGoalController.text =
+                                    _selectedGoal.toString();
+                              }
+                              _error = null;
+                            });
+                          },
                         ),
                       ),
-                    );
-                  }),
-                  GestureDetector(
-                    key: const Key('chat_goal_custom'),
-                    onTap: () => setState(() {
-                      _usingCustomGoal = true;
-                      if (_customGoalController.text.trim().isEmpty) {
-                        _customGoalController.text = _selectedGoal.toString();
-                      }
-                      _error = null;
-                    }),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _usingCustomGoal
-                            ? AppTheme.labelPrimary
-                            : AppTheme.secondarySystemBackground,
-                        borderRadius: BorderRadius.circular(100),
-                        border: Border.all(
-                          color: _usingCustomGoal
-                              ? AppTheme.labelPrimary
-                              : AppTheme.cardBorder,
-                          width: 1,
-                        ),
-                      ),
-                      child: Text(
-                        _usingCustomGoal
-                            ? 'Custom · ${_formatGoalLabel(_selectedGoal)}'
-                            : 'Custom',
-                        style: AppTheme.caption1.copyWith(
-                          fontSize: 13,
-                          fontFamily: _usingCustomGoal
-                              ? AppTheme.headingFont
-                              : AppTheme.bodyFont,
-                          fontWeight: _usingCustomGoal
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                          color: _usingCustomGoal
-                              ? AppTheme.systemBackground
-                              : AppTheme.labelPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                    ],
+                  );
+                },
               ),
               if (_usingCustomGoal) ...[
                 const SizedBox(height: 12),
@@ -614,7 +599,7 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                           hintText: 'Minutes (5–480)',
                           hintStyle: AppTheme.body.copyWith(
                             fontSize: 15,
-                            color: AppTheme.labelTertiary,
+                            color: AppTheme.labelSecondary,
                           ),
                           isDense: true,
                           contentPadding:
@@ -659,14 +644,12 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                       final valid =
                           parsed != null && parsed >= 5 && parsed <= 480;
                       return Text(
-                        valid
-                            ? '= ${_formatGoalLabel(parsed).toUpperCase()}'
-                            : '5–480 MIN',
-                        style: AppTheme.eyebrow.copyWith(
-                          fontSize: 10.5,
+                        valid ? '= ${_formatGoalLabel(parsed)}' : '5–480 min',
+                        style: AppTheme.caption1.copyWith(
+                          fontSize: 12.5,
                           color: valid
                               ? AppTheme.labelPrimary
-                              : AppTheme.labelTertiary,
+                              : AppTheme.labelSecondary,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       );
@@ -675,83 +658,64 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                 ),
               ],
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 28),
 
-              // Timer style selector (Short blocks or Deep blocks + Stopwatch)
+              // Timer style selector (lineless Row 8)
               Text(
-                'TIMER BLOCKS',
-                style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
+                'Timer blocks',
+                style: AppTheme.subheadline.copyWith(
+                  fontSize: 13,
+                  color: AppTheme.labelSecondary,
+                ),
               ),
               const SizedBox(height: 10),
               _TimerStyleOption(
                 title: 'Short blocks + Stopwatch',
                 subtitle: '10m · 20m · 30m · 40m · Stopwatch',
                 selected: _selectedStyle == ChatTimerStyle.flexible,
-                onTap: () =>
-                    setState(() => _selectedStyle = ChatTimerStyle.flexible),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _selectedStyle = ChatTimerStyle.flexible);
+                },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               _TimerStyleOption(
                 title: 'Deep blocks + Stopwatch',
                 subtitle: '25m · 45m · 60m · 90m · Stopwatch',
                 selected: _selectedStyle == ChatTimerStyle.deep,
-                onTap: () =>
-                    setState(() => _selectedStyle = ChatTimerStyle.deep),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _selectedStyle = ChatTimerStyle.deep);
+                },
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
 
-              // Dedicated Obsession focus section
-              Text(
-                'OBSESSION',
-                style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
-              ),
-              const SizedBox(height: 10),
+              // Clean unboxed Pin chat toggle row (Row 8)
               GestureDetector(
                 key: const Key('chat_obsession_toggle'),
-                onTap: () => setState(() => _isObsession = !_isObsession),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.secondarySystemBackground,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: _isObsession
-                          ? AppTheme.labelPrimary
-                          : AppTheme.cardBorder,
-                      width: _isObsession ? 1.5 : 1,
-                    ),
-                  ),
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _isObsession = !_isObsession);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
                     children: [
-                      Icon(
-                        _isObsession
-                            ? CupertinoIcons.star_fill
-                            : CupertinoIcons.star,
-                        size: 18,
-                        color: _isObsession
-                            ? (AppBrand.isNow
-                                ? AppTheme.nowOrange
-                                : AppTheme.labelPrimary)
-                            : AppTheme.labelTertiary,
-                      ),
-                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Primary obsession',
-                              style: AppTheme.headline.copyWith(fontSize: 14.5),
+                              'Pin chat',
+                              style: AppTheme.headline.copyWith(fontSize: 15),
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 3),
                             Text(
                               _isObsession
-                                  ? 'Tracked for depth & Obsession Wrapped'
-                                  : 'Mark as your #1 asymmetric focus',
+                                  ? 'Pinned on Home & Weekly Wrap-Up'
+                                  : 'Pin on Home & Weekly Wrap-Up',
                               style: AppTheme.caption1.copyWith(
                                 color: AppTheme.labelSecondary,
                               ),
@@ -759,12 +723,31 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                           ],
                         ),
                       ),
-                      if (_isObsession)
-                        Icon(
-                          CupertinoIcons.checkmark_circle_fill,
-                          size: 18,
-                          color: AppTheme.labelPrimary,
+                      const SizedBox(width: 12),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        width: 46,
+                        height: 26,
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          color: _isObsession
+                              ? AppTheme.labelPrimary
+                              : AppTheme.quaternarySystemFill,
+                          borderRadius: BorderRadius.circular(100),
                         ),
+                        alignment: _isObsession
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Container(
+                          width: 21,
+                          height: 21,
+                          decoration: BoxDecoration(
+                            color: AppTheme.systemBackground,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -799,6 +782,48 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
   }
 }
 
+class _GoalPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _GoalPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ZenPressable(
+      onTap: onTap,
+      pressedScale: 0.96,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.labelPrimary
+              : AppTheme.tertiarySystemBackground,
+          borderRadius: BorderRadius.circular(100),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.caption1.copyWith(
+            fontFamily: selected ? AppTheme.headingFont : AppTheme.bodyFont,
+            fontSize: 13.5,
+            fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+            color: selected ? AppTheme.systemBackground : AppTheme.labelSecondary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TimerStyleOption extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -815,19 +840,10 @@ class _TimerStyleOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppTheme.secondarySystemBackground,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? AppTheme.labelPrimary : AppTheme.cardBorder,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 13),
         child: Row(
           children: [
             Expanded(
@@ -836,9 +852,9 @@ class _TimerStyleOption extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: AppTheme.headline.copyWith(fontSize: 14.5),
+                    style: AppTheme.body.copyWith(fontSize: 15),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     subtitle,
                     style: AppTheme.caption1.copyWith(
@@ -848,12 +864,15 @@ class _TimerStyleOption extends StatelessWidget {
                 ],
               ),
             ),
-            if (selected)
-              Icon(
-                CupertinoIcons.checkmark_circle_fill,
-                size: 18,
+            AnimatedOpacity(
+              opacity: selected ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 160),
+              child: Icon(
+                CupertinoIcons.checkmark,
+                size: 16,
                 color: AppTheme.labelPrimary,
               ),
+            ),
           ],
         ),
       ),

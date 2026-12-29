@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habit_chats/core/app_brand.dart';
@@ -18,17 +19,17 @@ void main() {
   });
 
   testWidgets(
-    'Zen v3.0.0: HH:MM hr, brutalistic toggle + deadlines, Obsession Wrapped, Settings',
+    'Zen v4.0.0: Goal->Today home blocks, top chat title, 2-tap bottleneck open, Apple Glass Wrapped & Settings',
     (WidgetTester tester) async {
       AppBrand.current = AppVariant.zen;
-      AppTheme.setThemeMode(ThemeMode.dark);
+      AppTheme.setThemeMode(ThemeMode.light);
 
       final db = AppDatabase(NativeDatabase.memory());
       await db.seedDefaultHabitsIfNeeded();
-      await db.createBottleneck(
+      final bn = await db.createBottleneck(
         habitId: 'deep_work',
-        title: 'Ship v3.0',
-        solutionNotes: '[ ] Test builds\nClean brutalist layout',
+        title: 'Ship v4.0',
+        solutionNotes: '[ ] Test builds\nClean minimalist layout',
         milestones: [
           BottleneckMilestone(
             id: 'ms1',
@@ -54,7 +55,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Home header, approaching deadline strip & particle/wave glyph
+      // Screen 1 (Home): header, Goal -> Today order on blocks, NO Bottlenecks label on blocks
       expect(find.byKey(const Key('zen_title_wordmark')), findsOneWidget);
       expect(
         (tester.widget<Text>(find.byKey(const Key('zen_total_hours_label'))))
@@ -64,41 +65,98 @@ void main() {
       expect(find.byKey(const Key('home_upcoming_deadlines_strip')),
           findsOneWidget);
       expect(find.byKey(const Key('home_particle_wave_glyph')), findsOneWidget);
+      expect(find.text('Goal'), findsWidgets);
+      expect(find.text('Today'), findsWidgets);
+      expect(find.text('Bottlenecks'), findsNothing);
+      final goalPos = tester.getTopLeft(find.text('Goal').first);
+      final todayPos = tester.getTopLeft(find.text('Today').first);
+      expect(goalPos.dx, lessThan(todayPos.dx));
 
-      // Start a 20m block in Deep Work -> verify Wrapped Overview | Obsession tabs
+      // Open Deep Work -> verify Screen 2 (title at top, no count beside Bottlenecks, solo time format)
       await tester.tap(find.text('Deep Work'));
       await tester.pumpAndSettle();
+      final titlePos =
+          tester.getTopLeft(find.byKey(const Key('chat_header_title')));
+      final tabPos =
+          tester.getTopLeft(find.byKey(const Key('chat_tab_tracker')));
+      expect(titlePos.dy, lessThan(tabPos.dy));
+      expect(find.text('Bottlenecks'), findsOneWidget);
+      expect(find.textContaining('Bottlenecks ·'), findsNothing);
+
+      // Start a 20m block -> verify progress shows '20m' without '/ 1h goal'
       await tester.tap(find.byKey(const Key('preset_20')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('start_timed_session_button')));
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('chat_daily_goal_progress')),
+          matching: find.text('20m'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('/ 1h goal'), findsNothing);
+      expect(find.text('Today'), findsOneWidget);
 
-      await tester.pageBack();
+      // Screen 3 (Bottlenecks): 1st tap expands note inline, 2nd tap opens full Note Editor
+      await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
       await tester.pumpAndSettle();
+      final bnToggle = find.byKey(Key('bottleneck_toggle_${bn.id}'));
+      await tester.tap(bnToggle);
+      await tester.pumpAndSettle();
+      expect(find.text('Clean minimalist layout'), findsOneWidget);
+
+      // 2nd tap on already-expanded bottleneck opens BottleneckPageScreen (Screen 4)
+      await tester.tap(bnToggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bottleneck_title_input')), findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_editor_tab_tracker')),
+          findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_editor_tab_bottlenecks')),
+          findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_add_photo_button')),
+          findsOneWidget);
+      expect(find.text('Deep Work'), findsOneWidget);
+      expect(find.text('Deadlines'), findsOneWidget);
+      expect(find.text('Edited today'), findsNothing);
+      await tester.tap(find.byKey(const Key('bottleneck_save_button')));
+      await tester.pumpAndSettle();
+
+      // Re-open Note Editor and verify tapping chevron back returns straight to Home!
+      await tester.tap(bnToggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bottleneck_back_home_button')),
+          findsOneWidget);
+      await tester.tap(find.byKey(const Key('bottleneck_back_home_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('zen_title_wordmark')), findsOneWidget);
       expect(
         (tester.widget<Text>(find.byKey(const Key('zen_total_hours_label'))))
             .data,
         '00:20 hr',
       );
 
+      // Screen 6 (Weekly Wrap-Up): Overview | Obsession tabs
       await tester.tap(find.byKey(const Key('home_wrapped_button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('wrapped_weekly_score_card')), findsOneWidget);
+      expect(find.text('Weekly Wrap-Up'), findsOneWidget);
       await tester.tap(find.byKey(const Key('wrapped_tab_obsession')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('wrapped_obsession_card')), findsOneWidget);
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
-      // Settings shows Zen 3.0.0 & Daily focus target
+      // Screen 7 (Settings): Zen 4.0.0, no "active" count beside Chats
       await tester.tap(find.byKey(const Key('home_settings_button')));
       await tester.pumpAndSettle();
+      expect(find.textContaining('active'), findsNothing);
       await tester.scrollUntilVisible(
         find.byKey(const Key('settings_app_version_tile')),
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 3.0.5'), findsOneWidget);
+      expect(find.text('Zen 4.0.0'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -107,7 +165,7 @@ void main() {
   );
 
   testWidgets(
-    'Now v3.0.0: warm off-white editorial header, mini-player & breathing orb hero (narrow 360px)',
+    'Now v4.0.0: warm off-white editorial header, mini-player & breathing orb hero (narrow 360px)',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1.0;
@@ -159,7 +217,7 @@ void main() {
   );
 
   testWidgets(
-    'ChatEditorSheet v3.0.5: secondary eyebrow, locked occupied colors, custom goal, obsession card',
+    'ChatEditorSheet v4.0.0: sentence-case header, opacity-only locked colors (no crosses), custom goal, obsession toggle',
     (WidgetTester tester) async {
       AppBrand.current = AppVariant.zen;
       AppTheme.setThemeMode(ThemeMode.light);
@@ -186,16 +244,22 @@ void main() {
       await tester.tap(find.byKey(const Key('open_editor')));
       await tester.pumpAndSettle();
 
-      // Secondary eyebrow + primary display title
-      expect(find.text('NEW CHAT'), findsOneWidget);
+      // Clean sentence-case header
+      expect(find.text('New chat'), findsOneWidget);
 
-      // Occupied color is unchooseable (onTap == null)
-      final occupiedGesture = tester.widget<GestureDetector>(
-        find.byKey(Key('chat_color_$occupiedColorId')),
-      );
+      // Occupied color is unchooseable (onTap == null) and has NO xmark cross icon
+      final occupiedFinder = find.byKey(Key('chat_color_$occupiedColorId'));
+      final occupiedGesture = tester.widget<GestureDetector>(occupiedFinder);
       expect(occupiedGesture.onTap, isNull);
+      expect(
+        find.descendant(
+          of: occupiedFinder,
+          matching: find.byIcon(CupertinoIcons.xmark),
+        ),
+        findsNothing,
+      );
 
-      // Custom goal accepts manual input (75 min -> = 1H 15M)
+      // Custom goal accepts manual input (75 min -> = 1h 15m)
       await tester.tap(find.byKey(const Key('chat_goal_custom')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -203,9 +267,9 @@ void main() {
         '75',
       );
       await tester.pumpAndSettle();
-      expect(find.text('= 1H 15M'), findsOneWidget);
+      expect(find.text('= 1h 15m'), findsOneWidget);
 
-      // Name + dedicated Obsession toggle + save
+      // Name + dedicated Pin chat toggle + save
       await tester.enterText(
         find.byKey(const Key('chat_editor_name_input')),
         'Chess',
@@ -214,7 +278,7 @@ void main() {
       await tester.ensureVisible(obsessionFinder);
       await tester.tap(obsessionFinder);
       await tester.pumpAndSettle();
-      expect(find.text('Primary obsession'), findsOneWidget);
+      expect(find.text('Pin chat'), findsOneWidget);
 
       final saveFinder = find.byKey(const Key('chat_editor_save_button'));
       await tester.ensureVisible(saveFinder);
