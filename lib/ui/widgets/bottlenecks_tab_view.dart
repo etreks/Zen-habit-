@@ -229,11 +229,6 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                       widget.onToggleOvercome(active[i], true),
                   onOpenPhoto: _openPhotoViewer,
                 ),
-                Divider(
-                  height: 0.75,
-                  thickness: 0.75,
-                  color: AppTheme.separator,
-                ),
               ],
             ],
           ),
