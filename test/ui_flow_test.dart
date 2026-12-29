@@ -7,6 +7,7 @@ import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/database_manager.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/main.dart';
+import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
 
 import 'acceptance_test.dart';
 
@@ -97,7 +98,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 3.0.4'), findsOneWidget);
+      expect(find.text('Zen 3.0.5'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -151,6 +152,81 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('now_playing_hero')), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'ChatEditorSheet v3.0.5: secondary eyebrow, locked occupied colors, custom goal, obsession card',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.light);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      final starterHabits = await db.getTopLevelHabits();
+      final occupiedColorId = starterHabits.first.calendarColorId;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                key: const Key('open_editor'),
+                onPressed: () => showChatEditorSheet(context: ctx, db: db),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('open_editor')));
+      await tester.pumpAndSettle();
+
+      // Secondary eyebrow + primary display title
+      expect(find.text('NEW CHAT'), findsOneWidget);
+
+      // Occupied color is unchooseable (onTap == null)
+      final occupiedGesture = tester.widget<GestureDetector>(
+        find.byKey(Key('chat_color_$occupiedColorId')),
+      );
+      expect(occupiedGesture.onTap, isNull);
+
+      // Custom goal accepts manual input (75 min -> = 1H 15M)
+      await tester.tap(find.byKey(const Key('chat_goal_custom')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('chat_goal_custom_input')),
+        '75',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('= 1H 15M'), findsOneWidget);
+
+      // Name + dedicated Obsession toggle + save
+      await tester.enterText(
+        find.byKey(const Key('chat_editor_name_input')),
+        'Chess',
+      );
+      final obsessionFinder = find.byKey(const Key('chat_obsession_toggle'));
+      await tester.ensureVisible(obsessionFinder);
+      await tester.tap(obsessionFinder);
+      await tester.pumpAndSettle();
+      expect(find.text('Primary obsession'), findsOneWidget);
+
+      final saveFinder = find.byKey(const Key('chat_editor_save_button'));
+      await tester.ensureVisible(saveFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(saveFinder);
+      await tester.pumpAndSettle();
+
+      final chess = (await db.getTopLevelHabits())
+          .firstWhere((h) => h.name == 'Chess');
+      expect(chess.goal, 75);
+      expect(await db.getObsessionHabitId(), chess.id);
+      expect(chess.calendarColorId, isNot(occupiedColorId));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();

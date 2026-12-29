@@ -676,20 +676,17 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     return Scaffold(
       backgroundColor: AppTheme.systemBackground,
       appBar: AppBar(
+        toolbarHeight: 46,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         backgroundColor: AppTheme.systemBackground,
         surfaceTintColor: Colors.transparent,
+        leadingWidth: 52,
+        automaticallyImplyLeading: true,
         iconTheme: IconThemeData(color: AppTheme.labelPrimary),
-        centerTitle: true,
-        title: Text(
-          habit.name,
-          overflow: TextOverflow.ellipsis,
-          style: AppBrand.isNow
-              ? AppTheme.editorialItalic.copyWith(fontSize: 22)
-              : AppTheme.headline,
-        ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 20),
             child: GestureDetector(
               key: const Key('chat_info_button'),
               onTap: () async {
@@ -730,10 +727,30 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         ],
       ),
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 2, 22, 14),
+            child: Text(
+              habit.name,
+              key: const Key('chat_header_title'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppBrand.isNow
+                  ? AppTheme.editorialItalic.copyWith(
+                      fontSize: 34,
+                      height: 1.08,
+                    )
+                  : AppTheme.largeTitle.copyWith(
+                      fontSize: 28,
+                      letterSpacing: -0.75,
+                      height: 1.12,
+                    ),
+            ),
+          ),
           // Smooth sliding 2-section switcher: Tracker | Bottlenecks
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
             child: _ZenSlidingSectionSwitcher(
               pageController: _sectionPageController,
               fallbackIndex: _section.index,
