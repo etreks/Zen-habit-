@@ -188,6 +188,7 @@ class AppTheme {
   static String get headingFont => isNow ? 'Inter' : 'HelveticaNeue';
   static String get bodyFont => isNow ? 'Inter' : 'Helvetica';
   static const String editorialFont = 'CormorantGaramond';
+  static const String monoFont = 'HeimatMono';
 
   static TextStyle get editorialItalic => TextStyle(
         fontFamily: editorialFont,
@@ -280,11 +281,10 @@ class AppTheme {
       );
 
   static TextStyle get eyebrow => TextStyle(
-        fontFamily: bodyFont,
+        fontFamily: monoFont,
         fontSize: 10.5,
         fontWeight: isNow ? FontWeight.w600 : FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 600)] : null,
-        letterSpacing: isNow ? 1.9 : 1.0,
+        letterSpacing: isNow ? 1.6 : 1.1,
         height: 1.2,
         color: labelTertiary,
       );

@@ -437,12 +437,7 @@ class _WeeklyZenScoreCard extends StatelessWidget {
             children: [
               Text(
                 'WEEKLY ZEN SCORE',
-                style: AppTheme.caption2.copyWith(
-                  fontFamily: AppTheme.headingFont,
-                  letterSpacing: 1.1,
-                  fontSize: 11,
-                  color: AppTheme.labelTertiary,
-                ),
+                style: AppTheme.eyebrow.copyWith(fontSize: 11),
               ),
               const Spacer(),
               Text(
@@ -590,12 +585,7 @@ class _WeeklyZenScoreCard extends StatelessWidget {
               children: [
                 Text(
                   'ALL WEEKS TREND',
-                  style: AppTheme.caption2.copyWith(
-                    fontFamily: AppTheme.headingFont,
-                    letterSpacing: 1.0,
-                    fontSize: 10.5,
-                    color: AppTheme.labelTertiary,
-                  ),
+                  style: AppTheme.eyebrow.copyWith(fontSize: 10.5),
                 ),
                 const Spacer(),
                 Text(
@@ -870,12 +860,7 @@ class _TopBottleneckCard extends StatelessWidget {
         children: [
           Text(
             '#1 DEDICATED BOTTLENECK',
-            style: AppTheme.caption2.copyWith(
-              fontFamily: AppTheme.headingFont,
-              letterSpacing: 1.1,
-              fontSize: 11,
-              color: AppTheme.labelTertiary,
-            ),
+            style: AppTheme.eyebrow.copyWith(fontSize: 11),
           ),
           const SizedBox(height: 10),
           if (top == null)
@@ -1006,12 +991,7 @@ class _AverageDayCard extends StatelessWidget {
             children: [
               Text(
                 'HOW YOUR AVERAGE DAY LOOKED',
-                style: AppTheme.caption2.copyWith(
-                  fontFamily: AppTheme.headingFont,
-                  letterSpacing: 1.1,
-                  fontSize: 11,
-                  color: AppTheme.labelTertiary,
-                ),
+                style: AppTheme.eyebrow.copyWith(fontSize: 11),
               ),
               const Spacer(),
               Text(
@@ -1483,12 +1463,7 @@ class _ObsessionDissectionView extends StatelessWidget {
                     obs.isStarredObsession
                         ? '★ OBSESSION DISSECTION'
                         : '#1 CHAT DISSECTION',
-                    style: AppTheme.caption2.copyWith(
-                      fontFamily: AppTheme.headingFont,
-                      letterSpacing: 1.1,
-                      fontSize: 11,
-                      color: AppTheme.labelTertiary,
-                    ),
+                    style: AppTheme.eyebrow.copyWith(fontSize: 11),
                   ),
                   const Spacer(),
                   ParticleWaveGlyph(
@@ -1600,12 +1575,7 @@ class _ObsessionDissectionView extends StatelessWidget {
               children: [
                 Text(
                   'WHERE THE DEPTH WENT',
-                  style: AppTheme.caption2.copyWith(
-                    fontFamily: AppTheme.headingFont,
-                    letterSpacing: 1.1,
-                    fontSize: 11,
-                    color: AppTheme.labelTertiary,
-                  ),
+                  style: AppTheme.eyebrow.copyWith(fontSize: 11),
                 ),
                 const SizedBox(height: 12),
                 for (int i = 0; i < obs.bottleneckBreakdown.length; i++) ...[
