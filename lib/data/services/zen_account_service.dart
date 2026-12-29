@@ -329,12 +329,8 @@ class ZenAccountService {
     }
 
     try {
-      final lastOwner = (await db.getSetting(keyOwnerUserId))?.trim() ?? '';
-      final isDifferentAccount = lastOwner.isNotEmpty &&
-          session.userId.isNotEmpty &&
-          lastOwner != session.userId;
-      final shouldPullFirst = isDifferentAccount ||
-          (lastOwner.isEmpty && await _isLocalUntouchedStarterState());
+      final isUntouchedStarter = await _isLocalUntouchedStarterState();
+      final shouldPullFirst = isUntouchedStarter;
 
       if (shouldPullFirst) {
         final pullRes = await _client
@@ -508,6 +504,9 @@ class ZenAccountService {
       }
     }
 
+    final obsessionHabitId = await db.getObsessionHabitId();
+    final dailyZenTargetMinutes = await db.getDailyZenTargetMinutes();
+
     return {
       'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       'deletedHabitIds': deletedIds,
@@ -518,6 +517,9 @@ class ZenAccountService {
       'sessionBottlenecks': sessionBottlenecks,
       'sessionBottleneckNotes': sessionBottleneckNotes,
       'lastBottlenecks': lastBottlenecks,
+      if (obsessionHabitId != null && obsessionHabitId.isNotEmpty)
+        'obsessionHabitId': obsessionHabitId,
+      'dailyZenTargetMinutes': dailyZenTargetMinutes,
     };
   }
 
@@ -678,6 +680,21 @@ class ZenAccountService {
             'last_bottleneck:${entry.key}',
             entry.value.toString(),
           );
+        }
+      }
+
+      final obsessionId = data['obsessionHabitId']?.toString().trim() ?? '';
+      if (obsessionId.isNotEmpty && !deletedIds.contains(obsessionId)) {
+        await db.setObsessionHabitId(obsessionId);
+      }
+
+      final dailyTargetRaw = data['dailyZenTargetMinutes'];
+      if (dailyTargetRaw is num) {
+        await db.setDailyZenTargetMinutes(dailyTargetRaw.toInt());
+      } else if (dailyTargetRaw is String) {
+        final parsed = int.tryParse(dailyTargetRaw.trim());
+        if (parsed != null) {
+          await db.setDailyZenTargetMinutes(parsed);
         }
       }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -566,6 +567,192 @@ void main() {
         expect(fbRes.sent, isTrue);
 
         await db.close();
+      },
+    );
+
+    test(
+      'Real 292KB backup, ZEN_GZ compact round-trip, truncation error, Web shape, and account preservation',
+      () async {
+        // 1. User's actual backup file (if present on disk)
+        final realFile = File(
+          '/Users/satyampanwar/Downloads/zen_backup_2026-12-28_230556.json',
+        );
+        if (realFile.existsSync()) {
+          final rawJson = await realFile.readAsString();
+          final preview = ExportImportService.parseAndPreview(rawJson);
+          expect(preview.habitCount, 5);
+          expect(preview.sessionCount, 149);
+          expect(preview.blockCount, 211);
+          expect(preview.bottleneckCount, 22);
+
+          final db = AppDatabase(NativeDatabase.memory());
+          await db.seedDefaultHabitsIfNeeded();
+          // Seed an active signed-in account before restore to verify preservation
+          await db.setSetting('zen_account_token', 'tok_keep_me');
+          await db.setSetting('zen_account_email', 'keep@example.com');
+          await db.setSetting('zen_account_user_id', 'usr_keep_me');
+
+          final summary = await ExportImportService.importFromJson(
+            db,
+            rawJson,
+            replaceExisting: true,
+            stripPersonalSyncSettings: true,
+          );
+          expect(summary.habitCount, 5);
+          expect(summary.sessionCount, 149);
+          expect(summary.blockCount, 211);
+          expect(summary.bottleneckCount, 22);
+
+          final habitIds = (await db.getTopLevelHabits()).map((h) => h.id).toSet();
+          expect(
+            habitIds,
+            {'study', 'gym', 'make_beautiful_things', 'reading', 'chat_c7d7fe3ed780'},
+          );
+
+          final settings = await db.getAllSettingsMap();
+          expect(
+            settings.keys.where((k) => k.startsWith('session_bottleneck:')).length,
+            66,
+          );
+          expect(
+            settings.keys.where((k) => k.startsWith('session_bn_note:')).length,
+            10,
+          );
+          expect(
+            settings.keys.where((k) => k.startsWith('last_bottleneck:')).length,
+            5,
+          );
+
+          // Personal OAuth/cloud keys stripped, active account preserved
+          expect(settings.containsKey('google_account_email'), isFalse);
+          expect(settings.containsKey('zen_cloud_last_synced_at'), isFalse);
+          expect(settings['zen_account_token'], 'tok_keep_me');
+          expect(settings['zen_account_email'], 'keep@example.com');
+          expect(settings['zen_account_owner_user_id'], 'usr_keep_me');
+
+          // Wrapped & Concentration engines work seamlessly on restored DB
+          final wrapped = await WeeklyWrappedService.buildHistory(
+            db,
+            now: DateTime(2026, 12, 28, 23, 0),
+          );
+          expect(wrapped.weeks, isNotEmpty);
+          final conc = await ConcentrationService.computeToday(
+            db,
+            now: DateTime(2026, 12, 28, 23, 0),
+          );
+          expect(conc.todayTotalMinutes, greaterThanOrEqualTo(0));
+
+          // 2. Compact ZEN_GZ: round-trip preserves 100% of data
+          final compact = ExportImportService.encodeCompactBackup(rawJson);
+          expect(compact.startsWith(ExportImportService.compactPrefix), isTrue);
+          expect(compact.length, lessThan(rawJson.length ~/ 3));
+
+          final db2 = AppDatabase(NativeDatabase.memory());
+          final s2 = await ExportImportService.importFromJson(
+            db2,
+            compact,
+            replaceExisting: true,
+            stripPersonalSyncSettings: true,
+          );
+          expect(s2.habitCount, 5);
+          expect(s2.sessionCount, 149);
+          expect(s2.blockCount, 211);
+          expect(s2.bottleneckCount, 22);
+          await db2.close();
+          await db.close();
+        }
+
+        // 3. Truncated clipboard JSON throws helpful message mentioning Choose .json file
+        expect(
+          () => ExportImportService.parseAndPreview('{"habits":[{"id":"a"'),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('Choose .json file'),
+            ),
+          ),
+        );
+
+        // 4. Web / Cloud sync JSON shape imports cleanly
+        final webShape = jsonEncode({
+          'habits': [
+            {
+              'id': 'craft',
+              'name': 'Craft',
+              'type': 'timed',
+              'purpose': 'Build things',
+              'goal': 60,
+              'createdAt': 1700000000000,
+              'sortOrder': 1,
+            },
+          ],
+          'sessions': [
+            {
+              'id': 's1',
+              'habitId': 'craft',
+              'title': 'Prototype',
+              'startedAt': 1700000001000,
+              'status': 'completed',
+              'totalMinutes': 30,
+              'blockCount': 1,
+              'localDate': '2026-12-28',
+            },
+          ],
+          'sessionBlocks': [
+            {
+              'id': 'b1',
+              'sessionId': 's1',
+              'habitId': 'craft',
+              'blockIndex': 1,
+              'durationMinutes': 30,
+              'startedAt': 1700000001000,
+              'targetEndAt': 1700001801000,
+              'localDate': '2026-12-28',
+            },
+          ],
+          'bottlenecks': [
+            {
+              'id': 'bn1',
+              'habitId': 'craft',
+              'title': 'Polish UX',
+              'solutionNotes': 'Keep minimal',
+              'isOvercome': false,
+              'createdAtMs': 1700000000000,
+              'updatedAtMs': 1700000000000,
+              'milestones': [
+                {
+                  'id': 'ms1',
+                  'dueDateKey': '2026-12-30',
+                  'note': 'Ship v3.0.1',
+                  'isCompleted': false,
+                },
+              ],
+            },
+          ],
+          'sessionBottlenecks': {'s1': 'bn1'},
+          'sessionBottleneckNotes': {'s1': 'Keep minimal'},
+          'lastBottlenecks': {'craft': 'bn1'},
+          'obsessionHabitId': 'craft',
+          'dailyZenTargetMinutes': 240,
+        });
+
+        final webDb = AppDatabase(NativeDatabase.memory());
+        final webSummary = await ExportImportService.importFromJson(
+          webDb,
+          webShape,
+          replaceExisting: true,
+        );
+        expect(webSummary.habitCount, 1);
+        expect(webSummary.sessionCount, 1);
+        expect(webSummary.blockCount, 1);
+        expect(webSummary.bottleneckCount, 1);
+        expect(webSummary.milestoneCount, 1);
+        expect(await webDb.getObsessionHabitId(), 'craft');
+        expect(await webDb.getSessionBottleneckId('s1'), 'bn1');
+        expect(await webDb.getSessionBottleneckNote('s1'), 'Keep minimal');
+        expect(await webDb.getLastSelectedBottleneckId('craft'), 'bn1');
+        await webDb.close();
       },
     );
   });

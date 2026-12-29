@@ -3,7 +3,39 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:habit_chats/data/database/app_database.dart';
+import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
+
+class ImportSummary {
+  final int habitCount;
+  final int sessionCount;
+  final int blockCount;
+  final int bottleneckCount;
+  final int milestoneCount;
+  final int repLogCount;
+  final int calendarLinkCount;
+  final String? earliestDataDate;
+  final String? latestDataDate;
+  final int byteLength;
+  final bool isCompactFormat;
+
+  const ImportSummary({
+    required this.habitCount,
+    required this.sessionCount,
+    required this.blockCount,
+    required this.bottleneckCount,
+    required this.milestoneCount,
+    required this.repLogCount,
+    required this.calendarLinkCount,
+    required this.earliestDataDate,
+    required this.latestDataDate,
+    required this.byteLength,
+    required this.isCompactFormat,
+  });
+
+  String get shortSummary =>
+      '$habitCount chats · $sessionCount sessions · $blockCount blocks · $bottleneckCount bottlenecks';
+}
 
 class ExportSnapshot {
   final String json;
@@ -27,6 +59,212 @@ class ExportSnapshot {
 
 class ExportImportService {
   static const int currentExportVersion = 1;
+  static const String compactPrefix = 'ZEN_GZ:';
+  static const List<String> _preservedAccountSettingKeys = [
+    'zen_account_token',
+    'zen_account_email',
+    'zen_account_user_id',
+    'zen_account_owner_user_id',
+    'zen_account_last_sync_iso',
+  ];
+
+  static String encodeCompactBackup(String jsonStr) {
+    final gzBytes = gzip.encode(utf8.encode(jsonStr));
+    return '$compactPrefix${base64Encode(gzBytes)}';
+  }
+
+  static ({String json, bool isCompact}) decodeRawBackup(String rawInput) {
+    final cleaned = rawInput.replaceFirst('\uFEFF', '').trim();
+    if (cleaned.isEmpty) {
+      throw const FormatException('Backup is empty.');
+    }
+
+    if (cleaned.startsWith(compactPrefix)) {
+      final b64 = cleaned
+          .substring(compactPrefix.length)
+          .replaceAll(RegExp(r'\s+'), '');
+      if (b64.isEmpty) {
+        throw const FormatException('Compact backup is empty.');
+      }
+      try {
+        final decodedBytes = base64Decode(b64);
+        final jsonBytes = gzip.decode(decodedBytes);
+        return (json: utf8.decode(jsonBytes), isCompact: true);
+      } catch (_) {
+        throw FormatException(
+          'Compact backup was corrupted or cut off (${(cleaned.length / 1024).toStringAsFixed(0)} KB). Tap "Choose .json file" instead.',
+        );
+      }
+    }
+
+    try {
+      jsonDecode(cleaned);
+      return (json: cleaned, isCompact: false);
+    } on FormatException {
+      final firstBrace = cleaned.indexOf('{');
+      final lastBrace = cleaned.lastIndexOf('}');
+      if (firstBrace != -1 && lastBrace > firstBrace) {
+        final sliced = cleaned.substring(firstBrace, lastBrace + 1);
+        try {
+          jsonDecode(sliced);
+          return (json: sliced, isCompact: false);
+        } on FormatException {
+          // Fall through to helpful error below.
+        }
+      }
+      if (cleaned.startsWith('{') && !cleaned.endsWith('}')) {
+        throw FormatException(
+          'Backup text was cut off (${(cleaned.length / 1024).toStringAsFixed(0)} KB). Android clipboard truncates large JSON — tap "Choose .json file" instead.',
+        );
+      }
+      throw const FormatException(
+        'Backup text is not valid JSON. Tap "Choose .json file" to import the exported .json file directly.',
+      );
+    }
+  }
+
+  static bool _asBool(dynamic value, {bool fallback = false}) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final lower = value.trim().toLowerCase();
+      if (lower == 'true' || lower == '1') return true;
+      if (lower == 'false' || lower == '0') return false;
+    }
+    return fallback;
+  }
+
+  static int _asInt(dynamic value, {int fallback = 0}) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) {
+      final parsed = num.tryParse(value.trim());
+      if (parsed != null) return parsed.toInt();
+    }
+    return fallback;
+  }
+
+  static int? _asNullableInt(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) {
+      final parsed = num.tryParse(value.trim());
+      if (parsed != null) return parsed.toInt();
+    }
+    return null;
+  }
+
+  static String _asString(dynamic value, {String fallback = ''}) {
+    if (value == null) return fallback;
+    return value.toString();
+  }
+
+  static int _countMilestonesFromJsonString(String rawBnJson) {
+    final parsed = BottleneckItem.tryParse(rawBnJson);
+    return parsed?.milestones.length ?? 0;
+  }
+
+  static Map<String, dynamic> _extractDecodedRoot(String rawInput) {
+    final decodedPair = decodeRawBackup(rawInput);
+    final decoded = jsonDecode(decodedPair.json);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid JSON backup root object.');
+    }
+    return decoded;
+  }
+
+  static ImportSummary parseAndPreview(String rawInput) {
+    final decodedPair = decodeRawBackup(rawInput);
+    final decoded = jsonDecode(decodedPair.json);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid JSON backup root object.');
+    }
+
+    final habitsRaw = decoded['habits'];
+    if (habitsRaw is! List<dynamic>) {
+      throw const FormatException(
+        'This file does not look like a Zen backup (missing habits list).',
+      );
+    }
+
+    final sessionsList = decoded['sessions'] as List<dynamic>? ?? const [];
+    final blocksList = (decoded['session_blocks'] ?? decoded['sessionBlocks'])
+            as List<dynamic>? ??
+        const [];
+    final repLogsList = (decoded['rep_logs'] ?? decoded['repLogs'])
+            as List<dynamic>? ??
+        const [];
+    final linksList = (decoded['calendar_links'] ?? decoded['calendarLinks'])
+            as List<dynamic>? ??
+        const [];
+
+    final seenBottleneckKeys = <String>{};
+    int milestoneCount = 0;
+
+    final settingsObj = decoded['settings'];
+    if (settingsObj is Map<String, dynamic>) {
+      for (final entry in settingsObj.entries) {
+        if (entry.key.startsWith('bottleneck:')) {
+          seenBottleneckKeys.add(entry.key);
+          milestoneCount += _countMilestonesFromJsonString(
+            entry.value.toString(),
+          );
+        }
+      }
+    } else if (settingsObj is List<dynamic>) {
+      for (final item in settingsObj) {
+        if (item is Map<String, dynamic>) {
+          final key = _asString(item['key']);
+          if (key.startsWith('bottleneck:')) {
+            seenBottleneckKeys.add(key);
+            milestoneCount += _countMilestonesFromJsonString(
+              _asString(item['value']),
+            );
+          }
+        }
+      }
+    }
+
+    final topBottlenecks = decoded['bottlenecks'] as List<dynamic>? ?? const [];
+    for (final raw in topBottlenecks) {
+      if (raw is Map<String, dynamic>) {
+        final rawStr = jsonEncode(raw);
+        final item = BottleneckItem.tryParse(rawStr);
+        if (item != null) {
+          final key = 'bottleneck:${item.habitId}:${item.id}';
+          if (seenBottleneckKeys.add(key)) {
+            milestoneCount += item.milestones.length;
+          }
+        }
+      }
+    }
+
+    final dates = <String>[
+      for (final s in sessionsList)
+        if (s is Map<String, dynamic> &&
+            _asString(s['localDate']).trim().isNotEmpty)
+          _asString(s['localDate']).trim(),
+      for (final r in repLogsList)
+        if (r is Map<String, dynamic> &&
+            _asString(r['localDate']).trim().isNotEmpty)
+          _asString(r['localDate']).trim(),
+    ]..sort();
+
+    return ImportSummary(
+      habitCount: habitsRaw.whereType<Map<String, dynamic>>().length,
+      sessionCount: sessionsList.whereType<Map<String, dynamic>>().length,
+      blockCount: blocksList.whereType<Map<String, dynamic>>().length,
+      bottleneckCount: seenBottleneckKeys.length,
+      milestoneCount: milestoneCount,
+      repLogCount: repLogsList.whereType<Map<String, dynamic>>().length,
+      calendarLinkCount: linksList.whereType<Map<String, dynamic>>().length,
+      earliestDataDate: dates.isEmpty ? null : dates.first,
+      latestDataDate: dates.isEmpty ? null : dates.last,
+      byteLength: utf8.encode(decodedPair.json).length,
+      isCompactFormat: decodedPair.isCompact,
+    );
+  }
 
   static String _toLocalDateKey(DateTime dt) {
     final y = dt.year.toString().padLeft(4, '0');
@@ -358,26 +596,30 @@ class ExportImportService {
     return migrated;
   }
 
-  /// Imports a JSON backup (from the current or any earlier schemaVersion) into [db],
-  /// preserving all IDs, habits, colors, sessions, blocks, rep logs, calendar links, and settings.
+  /// Imports a JSON backup (standard export OR Web/Cloud sync shape OR `ZEN_GZ:` compact)
+  /// from the current or any earlier schemaVersion into [db], preserving all IDs, habits,
+  /// colors, sessions, blocks, rep logs, calendar links, bottlenecks, milestones, notes,
+  /// and settings.
   ///
   /// When [replaceExisting] is true, clears pre-seeded starter chats/sessions first so
-  /// migrating from personal Zen into Zen (Generalized) never creates duplicate chats.
-  /// When [stripPersonalSyncSettings] is true, omits private cloud sync credentials and
+  /// migrating never creates duplicate chats, while preserving any active signed-in
+  /// `zen_account_*` credentials.
+  /// When [stripPersonalSyncSettings] is true, omits private cloud sync timestamps and
   /// OAuth account keys so zero personal tokens transfer into a generalized install.
-  static Future<void> importFromJson(
+  static Future<ImportSummary> importFromJson(
     AppDatabase db,
     String jsonString, {
     bool replaceExisting = false,
     bool stripPersonalSyncSettings = false,
   }) async {
-    final decoded = jsonDecode(jsonString);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Invalid JSON backup root object.');
-    }
+    final decodedPair = decodeRawBackup(jsonString);
+    final decoded = _extractDecodedRoot(decodedPair.json);
 
-    final exportVersion = decoded['exportVersion'] as int?;
-    final sourceSchemaVersion = decoded['schemaVersion'] as int?;
+    final hasHabitsList = decoded['habits'] is List<dynamic>;
+    final exportVersion =
+        _asNullableInt(decoded['exportVersion']) ?? (hasHabitsList ? 1 : null);
+    final sourceSchemaVersion =
+        _asNullableInt(decoded['schemaVersion']) ?? (hasHabitsList ? 1 : null);
     if (exportVersion == null || sourceSchemaVersion == null) {
       throw const FormatException(
         'JSON backup must include exportVersion and schemaVersion.',
@@ -400,14 +642,41 @@ class ExportImportService {
     final habitsList = (migrated['habits'] as List<dynamic>? ?? const []);
     final sessionsList = (migrated['sessions'] as List<dynamic>? ?? const []);
     final blocksList =
-        (migrated['session_blocks'] as List<dynamic>? ?? const []);
-    final repLogsList = (migrated['rep_logs'] as List<dynamic>? ?? const []);
+        ((migrated['session_blocks'] ?? migrated['sessionBlocks'])
+                as List<dynamic>? ??
+            const []);
+    final repLogsList =
+        ((migrated['rep_logs'] ?? migrated['repLogs']) as List<dynamic>? ??
+            const []);
     final linksList =
-        (migrated['calendar_links'] as List<dynamic>? ?? const []);
+        ((migrated['calendar_links'] ?? migrated['calendarLinks'])
+                as List<dynamic>? ??
+            const []);
     final settingsObj = migrated['settings'];
+    final topBottlenecks =
+        (migrated['bottlenecks'] as List<dynamic>? ?? const []);
+    final topSessionBns = migrated['sessionBottlenecks'];
+    final topSessionBnNotes = migrated['sessionBottleneckNotes'];
+    final topLastBns = migrated['lastBottlenecks'];
+
+    int insertedHabits = 0;
+    int insertedSessions = 0;
+    int insertedBlocks = 0;
+    int insertedRepLogs = 0;
+    int insertedLinks = 0;
+    final bottleneckKeys = <String>{};
+    int milestoneCount = 0;
+    final insertedDates = <String>[];
 
     await db.transaction(() async {
+      final preservedAccountValues = <String, String>{};
       if (replaceExisting) {
+        for (final key in _preservedAccountSettingKeys) {
+          final existing = await db.getSetting(key);
+          if (existing != null && existing.isNotEmpty) {
+            preservedAccountValues[key] = existing;
+          }
+        }
         await db.delete(db.repLogs).go();
         await db.delete(db.calendarLinks).go();
         await db.delete(db.sessionBlocks).go();
@@ -416,116 +685,170 @@ class ExportImportService {
         await db.delete(db.settings).go();
       }
 
+      final validHabitIds = <String>{};
+      if (!replaceExisting) {
+        for (final existingHabit in await db.getAllHabits()) {
+          validHabitIds.add(existingHabit.id);
+        }
+      }
+
       for (final raw in habitsList) {
-        final h = raw as Map<String, dynamic>;
+        if (raw is! Map<String, dynamic>) continue;
+        final id = _asString(raw['id']).trim();
+        if (id.isEmpty) continue;
         await db.into(db.habits).insertOnConflictUpdate(
               HabitsCompanion.insert(
-                id: h['id'] as String,
-                parentId: Value(h['parentId'] as String?),
-                name: h['name'] as String,
-                type: h['type'] as String,
-                purpose: (h['purpose'] as String?) ?? '',
-                goal: (h['goal'] as num).toInt(),
-                goalUnit: Value((h['goalUnit'] as String?) ?? 'min'),
-                defaultSessionTitle:
-                    Value((h['defaultSessionTitle'] as String?) ?? ''),
-                calendarColorId:
-                    Value((h['calendarColorId'] as String?) ?? '7'),
-                presetsJson: Value((h['presetsJson'] as String?) ?? '[]'),
-                isGroup: Value((h['isGroup'] as bool?) ?? false),
-                sortOrder: Value(((h['sortOrder'] as num?) ?? 0).toInt()),
-                createdAt: ((h['createdAt'] as num?) ?? 0).toInt(),
-                isArchived: Value((h['isArchived'] as bool?) ?? false),
+                id: id,
+                parentId: Value(raw['parentId']?.toString()),
+                name: _asString(raw['name'], fallback: 'Focus'),
+                type: _asString(raw['type'], fallback: 'timed'),
+                purpose: _asString(raw['purpose']),
+                goal: _asInt(raw['goal'], fallback: 45),
+                goalUnit: Value(_asString(raw['goalUnit'], fallback: 'min')),
+                defaultSessionTitle: Value(
+                  _asString(raw['defaultSessionTitle']),
+                ),
+                calendarColorId: Value(
+                  _asString(raw['calendarColorId'], fallback: '7'),
+                ),
+                presetsJson: Value(
+                  _asString(raw['presetsJson'], fallback: '[]'),
+                ),
+                isGroup: Value(_asBool(raw['isGroup'])),
+                sortOrder: Value(_asInt(raw['sortOrder'])),
+                createdAt: _asInt(raw['createdAt']),
+                isArchived: Value(_asBool(raw['isArchived'])),
               ),
             );
+        validHabitIds.add(id);
+        insertedHabits++;
+      }
+
+      final validSessionIds = <String>{};
+      if (!replaceExisting) {
+        for (final existingSession in await db.select(db.sessions).get()) {
+          validSessionIds.add(existingSession.id);
+        }
       }
 
       for (final raw in sessionsList) {
-        final s = raw as Map<String, dynamic>;
+        if (raw is! Map<String, dynamic>) continue;
+        final id = _asString(raw['id']).trim();
+        final habitId = _asString(raw['habitId']).trim();
+        if (id.isEmpty || habitId.isEmpty || !validHabitIds.contains(habitId)) {
+          continue;
+        }
+        final localDate = _asString(raw['localDate']);
         await db.into(db.sessions).insertOnConflictUpdate(
               SessionsCompanion.insert(
-                id: s['id'] as String,
-                habitId: s['habitId'] as String,
-                title: s['title'] as String,
-                startedAt: (s['startedAt'] as num).toInt(),
-                endedAt: Value((s['endedAt'] as num?)?.toInt()),
+                id: id,
+                habitId: habitId,
+                title: _asString(raw['title'], fallback: 'Session'),
+                startedAt: _asInt(raw['startedAt']),
+                endedAt: Value(_asNullableInt(raw['endedAt'])),
                 activeBlockEndAt:
-                    Value((s['activeBlockEndAt'] as num?)?.toInt()),
-                isStopwatch: Value((s['isStopwatch'] as bool?) ?? false),
-                status: s['status'] as String,
-                totalMinutes:
-                    Value(((s['totalMinutes'] as num?) ?? 0).toInt()),
-                blockCount: Value(((s['blockCount'] as num?) ?? 1).toInt()),
-                calendarEventId: Value(s['calendarEventId'] as String?),
-                localDate: s['localDate'] as String,
+                    Value(_asNullableInt(raw['activeBlockEndAt'])),
+                isStopwatch: Value(_asBool(raw['isStopwatch'])),
+                status: _asString(raw['status'], fallback: 'completed'),
+                totalMinutes: Value(_asInt(raw['totalMinutes'])),
+                blockCount: Value(_asInt(raw['blockCount'], fallback: 1)),
+                calendarEventId: Value(raw['calendarEventId']?.toString()),
+                localDate: localDate,
                 notes: db.schemaVersion >= 2
-                    ? Value(s['notes'] as String?)
+                    ? Value(raw['notes']?.toString())
                     : const Value.absent(),
               ),
             );
+        validSessionIds.add(id);
+        insertedSessions++;
+        if (localDate.trim().isNotEmpty) {
+          insertedDates.add(localDate.trim());
+        }
       }
 
       for (final raw in blocksList) {
-        final b = raw as Map<String, dynamic>;
+        if (raw is! Map<String, dynamic>) continue;
+        final id = _asString(raw['id']).trim();
+        final sessionId = _asString(raw['sessionId']).trim();
+        final habitId = _asString(raw['habitId']).trim();
+        if (id.isEmpty ||
+            !validSessionIds.contains(sessionId) ||
+            !validHabitIds.contains(habitId)) {
+          continue;
+        }
         await db.into(db.sessionBlocks).insertOnConflictUpdate(
               SessionBlocksCompanion.insert(
-                id: b['id'] as String,
-                sessionId: b['sessionId'] as String,
-                habitId: b['habitId'] as String,
-                blockIndex: (b['blockIndex'] as num).toInt(),
-                durationMinutes: (b['durationMinutes'] as num).toInt(),
-                isStopwatch: Value((b['isStopwatch'] as bool?) ?? false),
-                startedAt: (b['startedAt'] as num).toInt(),
-                targetEndAt: (b['targetEndAt'] as num).toInt(),
-                completedAt: Value((b['completedAt'] as num?)?.toInt()),
-                localDate: b['localDate'] as String,
+                id: id,
+                sessionId: sessionId,
+                habitId: habitId,
+                blockIndex: _asInt(raw['blockIndex'], fallback: 1),
+                durationMinutes: _asInt(raw['durationMinutes']),
+                isStopwatch: Value(_asBool(raw['isStopwatch'])),
+                startedAt: _asInt(raw['startedAt']),
+                targetEndAt: _asInt(raw['targetEndAt']),
+                completedAt: Value(_asNullableInt(raw['completedAt'])),
+                localDate: _asString(raw['localDate']),
               ),
             );
+        insertedBlocks++;
       }
 
       for (final raw in repLogsList) {
-        final r = raw as Map<String, dynamic>;
+        if (raw is! Map<String, dynamic>) continue;
+        final id = _asString(raw['id']).trim();
+        final habitId = _asString(raw['habitId']).trim();
+        if (id.isEmpty || !validHabitIds.contains(habitId)) continue;
+        final localDate = _asString(raw['localDate']);
         await db.into(db.repLogs).insertOnConflictUpdate(
               RepLogsCompanion.insert(
-                id: r['id'] as String,
-                habitId: r['habitId'] as String,
-                parentHabitId: Value(r['parentHabitId'] as String?),
-                reps: (r['reps'] as num).toInt(),
-                loggedAt: (r['loggedAt'] as num).toInt(),
-                localDate: r['localDate'] as String,
+                id: id,
+                habitId: habitId,
+                parentHabitId: Value(raw['parentHabitId']?.toString()),
+                reps: _asInt(raw['reps']),
+                loggedAt: _asInt(raw['loggedAt']),
+                localDate: localDate,
                 notes: db.schemaVersion >= 2
-                    ? Value(r['notes'] as String?)
+                    ? Value(raw['notes']?.toString())
                     : const Value.absent(),
               ),
             );
+        insertedRepLogs++;
+        if (localDate.trim().isNotEmpty) {
+          insertedDates.add(localDate.trim());
+        }
       }
 
       for (final raw in linksList) {
-        final c = raw as Map<String, dynamic>;
+        if (raw is! Map<String, dynamic>) continue;
+        final id = _asString(raw['id']).trim();
+        if (id.isEmpty) continue;
         await db.into(db.calendarLinks).insertOnConflictUpdate(
               CalendarLinksCompanion.insert(
-                id: c['id'] as String,
-                entityType: c['entityType'] as String,
-                entityId: c['entityId'] as String,
-                habitId: c['habitId'] as String,
-                localDate: c['localDate'] as String,
-                googleEventId: Value(c['googleEventId'] as String?),
-                calendarId: Value(c['calendarId'] as String?),
-                syncStatus: c['syncStatus'] as String,
-                payloadJson: c['payloadJson'] as String,
-                lastSyncedAt: Value((c['lastSyncedAt'] as num?)?.toInt()),
-                lastError: Value(c['lastError'] as String?),
-                updatedAt: (c['updatedAt'] as num).toInt(),
+                id: id,
+                entityType: _asString(raw['entityType']),
+                entityId: _asString(raw['entityId']),
+                habitId: _asString(raw['habitId']),
+                localDate: _asString(raw['localDate']),
+                googleEventId: Value(raw['googleEventId']?.toString()),
+                calendarId: Value(raw['calendarId']?.toString()),
+                syncStatus: _asString(raw['syncStatus'], fallback: 'pending_create'),
+                payloadJson: _asString(raw['payloadJson'], fallback: '{}'),
+                lastSyncedAt: Value(_asNullableInt(raw['lastSyncedAt'])),
+                lastError: Value(raw['lastError']?.toString()),
+                updatedAt: _asInt(raw['updatedAt']),
                 retryCount: db.schemaVersion >= 3
-                    ? Value(((c['retryCount'] as num?) ?? 0).toInt())
+                    ? Value(_asInt(raw['retryCount']))
                     : const Value.absent(),
               ),
             );
+        insertedLinks++;
       }
 
       bool shouldSkipSetting(String key) {
         if (!stripPersonalSyncSettings) return false;
-        if (key.startsWith('zen_cloud_')) return true;
+        if (key.startsWith('zen_cloud_') || key.startsWith('zen_account_')) {
+          return true;
+        }
         if (key == 'google_account_email' ||
             key == 'habit_ledger_calendar_id' ||
             key == 'habit_ledger_calendar_name') {
@@ -534,24 +857,115 @@ class ExportImportService {
         return false;
       }
 
-      if (settingsObj is Map<String, dynamic>) {
-        for (final entry in settingsObj.entries) {
-          if (shouldSkipSetting(entry.key)) continue;
-          await db.setSetting(entry.key, entry.value.toString());
-        }
-      } else if (settingsObj is List<dynamic>) {
-        for (final item in settingsObj) {
-          if (item is Map<String, dynamic>) {
-            final key = item['key'].toString();
-            if (shouldSkipSetting(key)) continue;
-            await db.setSetting(key, item['value'].toString());
+      Future<void> writeSetting(String key, String value) async {
+        if (shouldSkipSetting(key)) return;
+        await db.setSetting(key, value);
+        if (key.startsWith('bottleneck:')) {
+          if (bottleneckKeys.add(key)) {
+            milestoneCount += _countMilestonesFromJsonString(value);
           }
         }
       }
 
+      if (settingsObj is Map<String, dynamic>) {
+        for (final entry in settingsObj.entries) {
+          if (entry.value == null) continue;
+          await writeSetting(entry.key, entry.value.toString());
+        }
+      } else if (settingsObj is List<dynamic>) {
+        for (final item in settingsObj) {
+          if (item is Map<String, dynamic> && item['key'] != null) {
+            await writeSetting(
+              item['key'].toString(),
+              _asString(item['value']),
+            );
+          }
+        }
+      }
+
+      // Support Web / Cloud sync backup shape as well.
+      for (final raw in topBottlenecks) {
+        if (raw is! Map<String, dynamic>) continue;
+        final item = BottleneckItem.tryParse(jsonEncode(raw));
+        if (item == null || !validHabitIds.contains(item.habitId)) continue;
+        final key = 'bottleneck:${item.habitId}:${item.id}';
+        await db.setSetting(key, item.toJsonString());
+        if (bottleneckKeys.add(key)) {
+          milestoneCount += item.milestones.length;
+        }
+      }
+
+      if (topSessionBns is Map<String, dynamic>) {
+        for (final entry in topSessionBns.entries) {
+          if (entry.value != null && entry.value.toString().isNotEmpty) {
+            await db.setSetting(
+              'session_bottleneck:${entry.key}',
+              entry.value.toString(),
+            );
+          }
+        }
+      }
+
+      if (topSessionBnNotes is Map<String, dynamic>) {
+        for (final entry in topSessionBnNotes.entries) {
+          if (entry.value != null && entry.value.toString().trim().isNotEmpty) {
+            await db.setSetting(
+              'session_bn_note:${entry.key}',
+              entry.value.toString().trim(),
+            );
+          }
+        }
+      }
+
+      if (topLastBns is Map<String, dynamic>) {
+        for (final entry in topLastBns.entries) {
+          if (entry.value != null && entry.value.toString().isNotEmpty) {
+            await db.setSetting(
+              'last_bottleneck:${entry.key}',
+              entry.value.toString(),
+            );
+          }
+        }
+      }
+
+      final obsessionId = migrated['obsessionHabitId']?.toString().trim() ?? '';
+      if (obsessionId.isNotEmpty && validHabitIds.contains(obsessionId)) {
+        await db.setObsessionHabitId(obsessionId);
+      }
+
+      final dailyTargetRaw = migrated['dailyZenTargetMinutes'];
+      if (dailyTargetRaw != null) {
+        final parsed = _asNullableInt(dailyTargetRaw);
+        if (parsed != null) {
+          await db.setDailyZenTargetMinutes(parsed);
+        }
+      }
+
       if (replaceExisting) {
+        for (final entry in preservedAccountValues.entries) {
+          await db.setSetting(entry.key, entry.value);
+        }
+        final activeUserId = preservedAccountValues['zen_account_user_id'];
+        if (activeUserId != null && activeUserId.isNotEmpty) {
+          await db.setSetting('zen_account_owner_user_id', activeUserId);
+        }
         await db.setSetting('seed_completed_v1', 'true');
       }
     });
+
+    insertedDates.sort();
+    return ImportSummary(
+      habitCount: insertedHabits,
+      sessionCount: insertedSessions,
+      blockCount: insertedBlocks,
+      bottleneckCount: bottleneckKeys.length,
+      milestoneCount: milestoneCount,
+      repLogCount: insertedRepLogs,
+      calendarLinkCount: insertedLinks,
+      earliestDataDate: insertedDates.isEmpty ? null : insertedDates.first,
+      latestDataDate: insertedDates.isEmpty ? null : insertedDates.last,
+      byteLength: utf8.encode(decodedPair.json).length,
+      isCompactFormat: decodedPair.isCompact,
+    );
   }
 }

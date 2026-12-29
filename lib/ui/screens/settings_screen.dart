@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -612,7 +613,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await File(savedPath).writeAsString(jsonStr, flush: true);
       } catch (_) {}
 
-      await Clipboard.setData(ClipboardData(text: jsonStr));
+      bool copiedCompact = false;
+      try {
+        final compact = ExportImportService.encodeCompactBackup(jsonStr);
+        await Clipboard.setData(ClipboardData(text: compact));
+        copiedCompact = true;
+      } catch (_) {}
+
       if (savedPath != null && File(savedPath).existsSync()) {
         try {
           await Share.shareXFiles(
@@ -629,12 +636,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       if (mounted) {
         final rangeText = snap.latestDataDate != null
-            ? 'up to ${snap.latestDataDate} · ${snap.sessionCount} sessions'
+            ? 'up to ${snap.latestDataDate} · ${snap.sessionCount} sessions · ${snap.bottleneckCount} bottlenecks'
             : '${snap.habitCount} chats';
+        final msg = copiedCompact
+            ? 'Exported $fileName ($rangeText). Share/save the file, or tap "Paste from clipboard" in the other app.'
+            : 'Exported $fileName ($rangeText). Share or save the .json file to import it.';
         setState(() {
           _busy = false;
-          _statusMessage = 'Exported $fileName ($rangeText).';
+          _statusMessage = msg;
         });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 5),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -652,95 +669,295 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _handleImportJson() async {
     final textCtrl = TextEditingController();
+    String? pickedPayload;
+    String? pickedSourceLabel;
+    ImportSummary? preview;
+    String? inlineError;
+    bool loadingFile = false;
+
     final jsonString = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.secondarySystemBackground,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        title: Text('Import Zen JSON', style: AppTheme.title3),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Pick your exported .json file from Zen or paste it below.',
-                style: AppTheme.subheadline,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          void applyLoaded(String raw, String sourceLabel) {
+            try {
+              final parsed = ExportImportService.parseAndPreview(raw);
+              setDialogState(() {
+                pickedPayload = raw;
+                pickedSourceLabel = sourceLabel;
+                preview = parsed;
+                inlineError = null;
+                loadingFile = false;
+              });
+            } catch (e) {
+              setDialogState(() {
+                pickedPayload = null;
+                pickedSourceLabel = null;
+                preview = null;
+                inlineError = e
+                    .toString()
+                    .replaceFirst('FormatException: ', '')
+                    .replaceFirst('Bad state: ', '');
+                loadingFile = false;
+              });
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: AppTheme.secondarySystemBackground,
+            surfaceTintColor: Colors.transparent,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+            title: Text('Import Zen Backup', style: AppTheme.title3),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Choose your exported .json file (recommended) or paste a backup from clipboard.',
+                      style: AppTheme.subheadline,
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.tonalIcon(
+                          key: const Key('import_pick_file_button'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.tertiarySystemBackground,
+                            foregroundColor: AppTheme.labelPrimary,
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: loadingFile
+                              ? null
+                              : () async {
+                                  setDialogState(() {
+                                    loadingFile = true;
+                                    inlineError = null;
+                                  });
+                                  try {
+                                    final result =
+                                        await FilePicker.platform.pickFiles(
+                                      type: FileType.any,
+                                      withData: true,
+                                    );
+                                    if (result == null ||
+                                        result.files.isEmpty) {
+                                      setDialogState(() => loadingFile = false);
+                                      return;
+                                    }
+                                    final picked = result.files.single;
+                                    String content;
+                                    if (picked.bytes != null) {
+                                      content = utf8.decode(
+                                        picked.bytes!,
+                                        allowMalformed: false,
+                                      );
+                                    } else if (picked.path != null) {
+                                      content = await File(picked.path!)
+                                          .readAsString();
+                                    } else {
+                                      throw const FormatException(
+                                        'Could not read the selected file.',
+                                      );
+                                    }
+                                    applyLoaded(content, picked.name);
+                                  } catch (e) {
+                                    setDialogState(() {
+                                      loadingFile = false;
+                                      inlineError = e
+                                          .toString()
+                                          .replaceFirst('FormatException: ', '')
+                                          .replaceFirst('Bad state: ', '');
+                                    });
+                                  }
+                                },
+                          icon: loadingFile
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.folder_open_rounded, size: 18),
+                          label: Text(
+                            'Choose .json file',
+                            style: AppTheme.headline.copyWith(fontSize: 14),
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          key: const Key('import_paste_clipboard_button'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.tertiarySystemBackground,
+                            foregroundColor: AppTheme.labelPrimary,
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: loadingFile
+                              ? null
+                              : () async {
+                                  final data = await Clipboard.getData(
+                                    Clipboard.kTextPlain,
+                                  );
+                                  final text = data?.text ?? '';
+                                  if (text.trim().isEmpty) {
+                                    setDialogState(() {
+                                      inlineError = 'Clipboard is empty.';
+                                    });
+                                    return;
+                                  }
+                                  applyLoaded(text, 'Clipboard');
+                                },
+                          icon: const Icon(Icons.content_paste_rounded, size: 17),
+                          label: Text(
+                            'Paste from clipboard',
+                            style: AppTheme.headline.copyWith(fontSize: 14),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (preview != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.systemGreen.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppTheme.systemGreen.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Loaded from ${pickedSourceLabel ?? 'backup'}',
+                              style: AppTheme.headline.copyWith(
+                                fontSize: 13.5,
+                                color: AppTheme.labelPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              preview!.shortSummary,
+                              style: AppTheme.caption1.copyWith(
+                                fontSize: 12.5,
+                                color: AppTheme.labelPrimary,
+                              ),
+                            ),
+                            if (preview!.latestDataDate != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                '${preview!.earliestDataDate ?? ''} → ${preview!.latestDataDate}'
+                                '${preview!.milestoneCount > 0 ? ' · ${preview!.milestoneCount} deadlines' : ''}',
+                                style: AppTheme.caption2.copyWith(
+                                  color: AppTheme.labelSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (inlineError != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.systemRed.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppTheme.systemRed.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          inlineError!,
+                          style: AppTheme.caption1.copyWith(
+                            fontSize: 12.5,
+                            color: AppTheme.systemRed,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (pickedPayload == null) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('import_json_textfield'),
+                        controller: textCtrl,
+                        maxLines: 3,
+                        style: AppTheme.caption2.copyWith(
+                          color: AppTheme.labelPrimary,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText: 'Or paste short JSON directly…',
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              FilledButton.tonalIcon(
+            ),
+            actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(null),
+                child: Text(
+                  'Cancel',
+                  style: AppTheme.footnote.copyWith(
+                    color: AppTheme.labelSecondary,
+                  ),
+                ),
+              ),
+              FilledButton(
+                key: const Key('confirm_import_json_button'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.tertiarySystemBackground,
-                  foregroundColor: AppTheme.labelPrimary,
+                  backgroundColor: AppTheme.labelPrimary,
+                  foregroundColor: AppTheme.systemBackground,
                   shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 10,
+                  ),
                 ),
-                onPressed: () async {
-                  try {
-                    final result = await FilePicker.platform.pickFiles(
-                      type: FileType.custom,
-                      allowedExtensions: ['json'],
-                    );
-                    if (result != null && result.files.single.path != null) {
-                      textCtrl.text =
-                          await File(result.files.single.path!).readAsString();
-                    }
-                  } catch (_) {}
+                onPressed: () {
+                  final raw = pickedPayload ?? textCtrl.text.trim();
+                  if (raw.isEmpty) {
+                    setDialogState(() {
+                      inlineError =
+                          'Choose a .json file or paste a backup first.';
+                    });
+                    return;
+                  }
+                  Navigator.of(ctx).pop(raw);
                 },
-                icon: const Icon(Icons.folder_open_rounded, size: 18),
-                label: Text(
-                  'Choose .json file',
-                  style: AppTheme.headline.copyWith(fontSize: 14),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('import_json_textfield'),
-                controller: textCtrl,
-                maxLines: 5,
-                style: AppTheme.caption2.copyWith(color: AppTheme.labelPrimary),
-                decoration: const InputDecoration(
-                  hintText: 'Paste exported JSON…',
+                child: Text(
+                  'Import',
+                  style: AppTheme.headline.copyWith(
+                    fontSize: 14,
+                    color: AppTheme.systemBackground,
+                  ),
                 ),
               ),
             ],
-          ),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(null),
-            child: Text(
-              'Cancel',
-              style: AppTheme.footnote.copyWith(color: AppTheme.labelSecondary),
-            ),
-          ),
-          FilledButton(
-            key: const Key('confirm_import_json_button'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.labelPrimary,
-              foregroundColor: AppTheme.systemBackground,
-              shape: const StadiumBorder(),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            ),
-            onPressed: () => Navigator.of(ctx).pop(textCtrl.text.trim()),
-            child: Text(
-              'Import',
-              style: AppTheme.headline.copyWith(
-                fontSize: 14,
-                color: AppTheme.systemBackground,
-              ),
-            ),
-          ),
-        ],
+          );
+        },
       ),
     );
 
     if (jsonString == null || jsonString.isEmpty) return;
 
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+    });
     try {
-      await ExportImportService.importFromJson(
+      final summary = await ExportImportService.importFromJson(
         widget.db,
         jsonString,
         replaceExisting: true,
@@ -748,17 +965,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       await _loadState();
       unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-      unawaited(_accountService.syncNow());
+      if (_accountSession != null) {
+        unawaited(_accountService.syncNow());
+      }
+      final msg = 'Restored ${summary.shortSummary}.';
       if (mounted) {
-        setState(() {
-          _statusMessage =
-              'Imported all chats, sessions, and bottlenecks cleanly.';
-        });
+        setState(() => _statusMessage = msg);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 5),
+          ),
+        );
       }
     } catch (e) {
+      final cleanError = e
+          .toString()
+          .replaceFirst('FormatException: ', '')
+          .replaceFirst('Bad state: ', '');
       if (mounted) {
-        setState(() => _statusMessage = 'Import error: $e');
+        setState(() => _statusMessage = 'Import failed: $cleanError');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Import failed: $cleanError'),
+            backgroundColor: AppTheme.systemRed,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+        await showDialog<void>(
+          context: context,
+          builder: (errCtx) => AlertDialog(
+            backgroundColor: AppTheme.secondarySystemBackground,
+            surfaceTintColor: Colors.transparent,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            title: Text('Import failed', style: AppTheme.title3),
+            content: Text(cleanError, style: AppTheme.callout),
+            actions: [
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.labelPrimary,
+                  foregroundColor: AppTheme.systemBackground,
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () => Navigator.of(errCtx).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
