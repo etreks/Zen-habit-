@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/data/database/database_manager.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
@@ -11,6 +12,7 @@ import 'package:habit_chats/ui/screens/recovery_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppBrand.current = AppVariant.zen;
   await NotificationService.instance.initialize();
   final initResult = await DatabaseManager.initialize();
   if (initResult.isReady && initResult.database != null) {
@@ -75,9 +77,15 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
   Future<void> _syncSavedThemeMode(dynamic db) async {
     try {
       final saved = await db.getSetting(AppTheme.themeModeSettingKey) as String?;
-      AppTheme.setThemeMode(
-        saved == 'light' ? ThemeMode.light : ThemeMode.dark,
-      );
+      if (AppBrand.isNow) {
+        AppTheme.setThemeMode(
+          saved == 'dark' ? ThemeMode.dark : ThemeMode.light,
+        );
+      } else {
+        AppTheme.setThemeMode(
+          saved == 'light' ? ThemeMode.light : ThemeMode.dark,
+        );
+      }
     } catch (_) {}
   }
 
@@ -105,7 +113,7 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
       builder: (context, mode, _) {
         SystemChrome.setSystemUIOverlayStyle(AppTheme.systemOverlayStyle);
         return MaterialApp(
-          title: 'Zen',
+          title: AppBrand.appName,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.currentTheme,
           home: _buildRootScreen(),

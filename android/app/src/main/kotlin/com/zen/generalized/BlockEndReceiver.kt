@@ -19,9 +19,12 @@ import androidx.core.app.NotificationCompat
 
 class BlockEndReceiver : BroadcastReceiver() {
     companion object {
-        const val ACTION_BLOCK_ENDED = "com.zen.generalized.ACTION_BLOCK_ENDED"
-        const val ACTION_KEEP_GOING_NOTIFICATION = "com.zen.generalized.ACTION_KEEP_GOING_NOTIFICATION"
-        const val ACTION_OPEN_HABIT_CHAT = "com.zen.generalized.ACTION_OPEN_HABIT_CHAT"
+        const val ACTION_BLOCK_ENDED = ".ACTION_BLOCK_ENDED"
+        const val ACTION_KEEP_GOING_NOTIFICATION = ".ACTION_KEEP_GOING_NOTIFICATION"
+        const val ACTION_OPEN_HABIT_CHAT = ".ACTION_OPEN_HABIT_CHAT"
+        fun actionBlockEnded(context: Context): String = "${context.packageName}$ACTION_BLOCK_ENDED"
+        fun actionKeepGoing(context: Context): String = "${context.packageName}$ACTION_KEEP_GOING_NOTIFICATION"
+        fun actionOpenHabitChat(context: Context): String = "${context.packageName}$ACTION_OPEN_HABIT_CHAT"
 
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_HABIT_ID = "habit_id"
@@ -203,7 +206,7 @@ class BlockEndReceiver : BroadcastReceiver() {
             val notifId = if (notifIdOverride > 0) notifIdOverride else ongoingNotificationId(sessionId)
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
-                action = ACTION_OPEN_HABIT_CHAT
+                action = actionOpenHabitChat(context)
                 putExtra(EXTRA_HABIT_ID, habitId)
                 putExtra(EXTRA_SESSION_ID, sessionId)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -255,7 +258,7 @@ class BlockEndReceiver : BroadcastReceiver() {
 
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, BlockEndReceiver::class.java).apply {
-                action = ACTION_BLOCK_ENDED
+                action = actionBlockEnded(context)
                 putExtra(EXTRA_SESSION_ID, sessionId)
                 putExtra(EXTRA_HABIT_ID, habitId)
                 putExtra(EXTRA_HABIT_NAME, habitName)
@@ -272,7 +275,7 @@ class BlockEndReceiver : BroadcastReceiver() {
             )
 
             val showIntent = Intent(context, MainActivity::class.java).apply {
-                action = ACTION_OPEN_HABIT_CHAT
+                action = actionOpenHabitChat(context)
                 putExtra(EXTRA_HABIT_ID, habitId)
                 putExtra(EXTRA_SESSION_ID, sessionId)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -308,7 +311,7 @@ class BlockEndReceiver : BroadcastReceiver() {
         ) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, BlockEndReceiver::class.java).apply {
-                action = ACTION_BLOCK_ENDED
+                action = actionBlockEnded(context)
             }
             val pi = PendingIntent.getBroadcast(
                 context,
@@ -328,7 +331,7 @@ class BlockEndReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != ACTION_BLOCK_ENDED) return
+        if (intent?.action != actionBlockEnded(context)) return
 
         val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: return
         val habitId = intent.getStringExtra(EXTRA_HABIT_ID) ?: "study"
@@ -350,7 +353,7 @@ class BlockEndReceiver : BroadcastReceiver() {
         val isGym = habitId.equals("gym", ignoreCase = true)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
-            action = ACTION_OPEN_HABIT_CHAT
+            action = actionOpenHabitChat(context)
             putExtra(EXTRA_HABIT_ID, habitId)
             putExtra(EXTRA_SESSION_ID, sessionId)
             putExtra(EXTRA_NOTIF_ID, notifId)
@@ -383,7 +386,7 @@ class BlockEndReceiver : BroadcastReceiver() {
             val quickOptions = if (blockMinutes == 40) listOf(10, 20, 40) else listOf(10, 20, 30)
             quickOptions.forEachIndexed { index, mins ->
                 val actionIntent = Intent(context, MainActivity::class.java).apply {
-                    action = ACTION_KEEP_GOING_NOTIFICATION
+                    action = actionKeepGoing(context)
                     putExtra(EXTRA_SESSION_ID, sessionId)
                     putExtra(EXTRA_HABIT_ID, habitId)
                     putExtra(EXTRA_ADDITIONAL_MINUTES, mins)

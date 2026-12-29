@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/default_habits.dart';
+import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/data/services/app_update_service.dart';
+import 'package:habit_chats/data/services/concentration_service.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/notification_service.dart';
 import 'package:habit_chats/data/services/weekly_wrapped_service.dart';
@@ -18,6 +22,9 @@ import 'package:habit_chats/ui/screens/habit_chat_screen.dart';
 import 'package:habit_chats/ui/screens/settings_screen.dart';
 import 'package:habit_chats/ui/screens/weekly_wrapped_screen.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
+import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
+import 'package:habit_chats/ui/widgets/particle_wave_glyph.dart';
+import 'package:habit_chats/ui/widgets/upcoming_milestones_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
 
 class HabitChatRowPreview {
@@ -28,6 +35,9 @@ class HabitChatRowPreview {
   final int todayTotal;
   final int activeBottleneckCount;
   final bool hasRunningTimer;
+  final bool isObsession;
+  final bool isMaintenanceMet;
+  final Session? activeSession;
 
   const HabitChatRowPreview({
     required this.habit,
@@ -37,6 +47,9 @@ class HabitChatRowPreview {
     required this.todayTotal,
     required this.activeBottleneckCount,
     required this.hasRunningTimer,
+    this.isObsession = false,
+    this.isMaintenanceMet = false,
+    this.activeSession,
   });
 }
 
@@ -58,6 +71,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<HabitChatRowPreview> _rows = [];
   int _todayTotalMinutes = 0;
   bool _hasUnreadWrapped = false;
+  DailyConcentrationSnapshot? _concentration;
+  List<UpcomingMilestoneEntry> _upcomingMilestones = const [];
+  String? _obsessionHabitId;
   AppUpdateInfo? _availableUpdate;
   bool _dismissedUpdateBanner = false;
   bool _loading = true;
@@ -336,6 +352,188 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openChatActionsSheet(Habit habit) async {
+    final isObsession = _obsessionHabitId == habit.id;
+    final isTop = _rows.isNotEmpty && _rows.first.habit.id == habit.id;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppTheme.secondarySystemBackground,
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  habit.name,
+                  style: AppBrand.isNow
+                      ? AppTheme.editorialItalic.copyWith(fontSize: 22)
+                      : AppTheme.title3,
+                ),
+                const SizedBox(height: 12),
+                if (!isTop) ...[
+                  _SheetActionTile(
+                    key: const Key('chat_action_move_top'),
+                    icon: CupertinoIcons.arrow_up_to_line,
+                    label: 'Move to top',
+                    onTap: () => Navigator.of(ctx).pop('top'),
+                  ),
+                  Divider(
+                    height: 0.75,
+                    thickness: 0.75,
+                    color: AppTheme.separator,
+                  ),
+                ],
+                _SheetActionTile(
+                  key: const Key('chat_action_toggle_obsession'),
+                  icon: isObsession
+                      ? CupertinoIcons.star_fill
+                      : CupertinoIcons.star,
+                  label: isObsession
+                      ? 'Switch to Maintenance'
+                      : 'Set as Obsession ★',
+                  onTap: () => Navigator.of(ctx).pop('obsession'),
+                ),
+                Divider(
+                  height: 0.75,
+                  thickness: 0.75,
+                  color: AppTheme.separator,
+                ),
+                _SheetActionTile(
+                  key: const Key('chat_action_edit'),
+                  icon: CupertinoIcons.pencil,
+                  label: 'Edit chat',
+                  onTap: () => Navigator.of(ctx).pop('edit'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (action == 'top') {
+      HapticFeedback.selectionClick();
+      await widget.db.moveHabitToTop(habit.id);
+      await _loadChatRows();
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+      unawaited(_syncAccountSilently());
+    } else if (action == 'obsession') {
+      HapticFeedback.selectionClick();
+      await widget.db.setObsessionHabitId(isObsession ? null : habit.id);
+      await _loadChatRows();
+      unawaited(_syncAccountSilently());
+    } else if (action == 'edit') {
+      await _openEditChatSheet(habit);
+    }
+  }
+
+  Future<void> _openConcentrationSheet() async {
+    final snap = _concentration;
+    if (snap == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.systemBackground,
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final stateLabel = snap.focusState == FocusState.particle
+            ? 'Particle — concentrated'
+            : (snap.focusState == FocusState.wave
+                ? 'Wave — scattered'
+                : 'No focus yet today');
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    ParticleWaveGlyph(
+                      state: snap.focusState,
+                      color: AppBrand.isNow
+                          ? AppTheme.nowOrange
+                          : AppTheme.labelPrimary,
+                      width: 24,
+                      height: 16,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      stateLabel,
+                      style: AppBrand.isNow
+                          ? AppTheme.editorialItalic.copyWith(fontSize: 22)
+                          : AppTheme.title3,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _formatTotalHours(snap.todayTotalMinutes),
+                            style: AppTheme.title2.copyWith(
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'of ${_formatDurationCompact(snap.dailyTargetMinutes)} target',
+                            style: AppTheme.caption1,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _formatDurationCompact(
+                              snap.longestObsessionStretchMinutes,
+                            ),
+                            style: AppTheme.title2.copyWith(
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            snap.obsessionHabitName != null
+                                ? 'Deepest · ${snap.obsessionHabitName}'
+                                : 'Deepest stretch',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.caption1,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _restoreOngoingTimerNotifications() async {
     final topHabits = await widget.db.getTopLevelHabits();
     for (final habit in topHabits) {
@@ -368,6 +566,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadChatRows() async {
     final topHabits = await widget.db.getTopLevelHabits();
     final allHabits = await widget.db.getAllHabits();
+    final obsessionId = await widget.db.getObsessionHabitId();
     final habitsById = {for (final h in allHabits) h.id: h};
     final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
 
@@ -408,6 +607,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           }
         }
 
+        final isObs = obsessionId == habit.id;
         previews.add(
           HabitChatRowPreview(
             habit: habit,
@@ -417,6 +617,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             todayTotal: todayTotal,
             activeBottleneckCount: activeBottlenecks.length,
             hasRunningTimer: active != null && active.status == 'running',
+            isObsession: isObs,
+            isMaintenanceMet: !isObs && habit.goal > 0 && todayTotal >= habit.goal,
+            activeSession: active,
           ),
         );
       } else {
@@ -452,12 +655,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final hasUnreadWrapped =
         await WeeklyWrappedService.hasUnreadWeeklyUpdate(widget.db);
+    final concentration = await ConcentrationService.computeToday(widget.db);
+    final upcoming = await widget.db.getUpcomingMilestones();
 
     if (mounted) {
       setState(() {
         _rows = previews;
         _todayTotalMinutes = todayTotalMinutes;
         _hasUnreadWrapped = hasUnreadWrapped;
+        _concentration = concentration;
+        _upcomingMilestones = upcoming;
+        _obsessionHabitId = obsessionId;
         _loading = false;
       });
     }
@@ -493,80 +701,171 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     Theme.of(context);
     final isDark = AppTheme.isDark;
+    final activeRow = _rows
+        .where((r) =>
+            r.activeSession != null &&
+            (r.activeSession!.status == 'running' ||
+                r.activeSession!.status == 'awaiting_keep_going'))
+        .firstOrNull;
+    final showMiniPlayer = AppBrand.isNow && activeRow != null && !_loading;
 
     return Scaffold(
       backgroundColor: AppTheme.systemBackground,
       floatingActionButton: _loading
           ? null
-          : FloatingActionButton(
-              key: const Key('home_add_chat_fab'),
-              onPressed: _openCreateChatSheet,
-              backgroundColor: AppTheme.labelPrimary,
-              foregroundColor: AppTheme.systemBackground,
-              elevation: 2,
-              shape: const CircleBorder(),
-              tooltip: 'New chat',
-              child: const Icon(CupertinoIcons.add, size: 22),
+          : Padding(
+              padding: EdgeInsets.only(bottom: showMiniPlayer ? 74 : 0),
+              child: FloatingActionButton(
+                key: const Key('home_add_chat_fab'),
+                onPressed: _openCreateChatSheet,
+                backgroundColor: AppBrand.isNow
+                    ? AppTheme.nowOrange
+                    : AppTheme.labelPrimary,
+                foregroundColor: AppBrand.isNow
+                    ? AppTheme.nowCream
+                    : AppTheme.systemBackground,
+                elevation: 2,
+                shape: const CircleBorder(),
+                tooltip: 'New chat',
+                child: const Icon(CupertinoIcons.add, size: 22),
+              ),
             ),
       body: _loading
           ? const Center(child: CupertinoActivityIndicator(radius: 13))
-          : RefreshIndicator(
-              onRefresh: _refreshAndSync,
-              color: AppTheme.labelPrimary,
-              backgroundColor: AppTheme.secondarySystemBackground,
-              child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
-              ),
-              slivers: [
-                // Minimal single-row Zen header: ZEN + Date on left, Theme & Settings on right
+          : Stack(
+              children: [
+                RefreshIndicator(
+                  onRefresh: _refreshAndSync,
+                  color: AppTheme.labelPrimary,
+                  backgroundColor: AppTheme.secondarySystemBackground,
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
+                    ),
+                    slivers: [
+                // Brand-aware single-row header: Zen wordmark vs Now italic lockup
                 SliverToBoxAdapter(
                   child: SafeArea(
                     bottom: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 26),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        20,
+                        20,
+                        AppBrand.isNow ? 18 : 26,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Semantics(
-                                  label: 'Zen',
-                                  header: true,
-                                  child: Image.asset(
-                                    'assets/images/zen_wordmark.png',
-                                    key: const Key('zen_title_wordmark'),
-                                    height: 30,
-                                    fit: BoxFit.contain,
-                                    alignment: Alignment.centerLeft,
-                                    filterQuality: FilterQuality.high,
-                                    color: AppTheme.labelPrimary,
-                                    colorBlendMode: BlendMode.srcIn,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 3),
-                                  child: Text(
-                                    _formatTotalHours(_todayTotalMinutes),
-                                    key: const Key('zen_total_hours_label'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTheme.caption1.copyWith(
-                                      fontSize: 13,
-                                      color: AppTheme.labelTertiary,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: AppBrand.isNow
+                                    ? Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            'Now',
+                                            key: const Key('now_title_wordmark'),
+                                            style: AppTheme.editorialItalic
+                                                .copyWith(fontSize: 34),
+                                          ),
+                                          const SizedBox(width: 9),
+                                          Container(
+                                            width: 1.5,
+                                            height: 20,
+                                            color: AppTheme.labelPrimary,
+                                          ),
+                                          const SizedBox(width: 9),
+                                          Flexible(
+                                            child: Text(
+                                              AppBrand.tagline,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTheme.caption2.copyWith(
+                                                fontSize: 11.5,
+                                                color: AppTheme.labelSecondary,
+                                                letterSpacing: -0.1,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Semantics(
+                                            label: 'Zen',
+                                            header: true,
+                                            child: Image.asset(
+                                              'assets/images/zen_wordmark.png',
+                                              key: const Key(
+                                                'zen_title_wordmark',
+                                              ),
+                                              height: 30,
+                                              fit: BoxFit.contain,
+                                              alignment: Alignment.centerLeft,
+                                              filterQuality: FilterQuality.high,
+                                              color: AppTheme.labelPrimary,
+                                              colorBlendMode: BlendMode.srcIn,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 3,
+                                            ),
+                                            child: Text(
+                                              _formatTotalHours(
+                                                _todayTotalMinutes,
+                                              ),
+                                              key: const Key(
+                                                'zen_total_hours_label',
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTheme.caption1.copyWith(
+                                                fontSize: 13,
+                                                color: AppTheme.labelTertiary,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          if (_concentration != null) ...[
+                                            const SizedBox(width: 8),
+                                            GestureDetector(
+                                              key: const Key(
+                                                'home_particle_wave_glyph',
+                                              ),
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: _openConcentrationSheet,
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  bottom: 4,
+                                                ),
+                                                child: ParticleWaveGlyph(
+                                                  state: _concentration!
+                                                      .focusState,
+                                                  color: _concentration!
+                                                              .focusState ==
+                                                          FocusState.particle
+                                                      ? AppTheme.labelPrimary
+                                                      : AppTheme.labelTertiary,
+                                                  width: 18,
+                                                  height: 12,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                              ),
+                              const SizedBox(width: 10),
                           // Weekly Wrap-Up nested-circles entry (permanent, 1-tap anytime; subtle dot on weekly update)
                           Semantics(
                             button: true,
@@ -700,6 +999,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               ),
                             ),
                           ),
+                            ],
+                          ),
+                          if (AppBrand.isNow) ...[
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Text(
+                                  _formatTotalHours(_todayTotalMinutes),
+                                  key: const Key('zen_total_hours_label'),
+                                  style: AppTheme.caption1.copyWith(
+                                    fontSize: 13,
+                                    color: AppTheme.labelSecondary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                if (_concentration != null) ...[
+                                  const SizedBox(width: 10),
+                                  GestureDetector(
+                                    key: const Key('home_particle_wave_glyph'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: _openConcentrationSheet,
+                                    child: ParticleWaveGlyph(
+                                      state: _concentration!.focusState,
+                                      color: _concentration!.focusState ==
+                                              FocusState.particle
+                                          ? AppTheme.nowOrange
+                                          : AppTheme.labelTertiary,
+                                      width: 20,
+                                      height: 13,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -714,6 +1050,102 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     color: AppTheme.separator,
                   ),
                 ),
+
+                // Quiet single-line approaching deadlines strip (only when deadlines exist)
+                if (_upcomingMilestones.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: InkWell(
+                      key: const Key('home_upcoming_deadlines_strip'),
+                      onTap: () async {
+                        final chosen = await showUpcomingMilestonesSheet(
+                          context: context,
+                          entries: _upcomingMilestones,
+                          onToggleComplete: (entry) async {
+                            await widget.db.toggleBottleneckMilestone(
+                              habitId: entry.habit.id,
+                              bottleneckId: entry.bottleneck.id,
+                              milestoneId: entry.milestone.id,
+                              completed: true,
+                            );
+                            await _loadChatRows();
+                            unawaited(_syncAccountSilently());
+                          },
+                        );
+                        if (chosen != null && mounted) {
+                          await Navigator.of(context).push(
+                            CupertinoPageRoute(
+                              builder: (_) => HabitChatScreen(
+                                db: widget.db,
+                                calendarService: widget.calendarService,
+                                habitId: chosen.habit.id,
+                              ),
+                            ),
+                          );
+                          await _loadChatRows();
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Text(
+                              'NEXT',
+                              style: AppTheme.eyebrow.copyWith(fontSize: 10),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _upcomingMilestones.first.milestone.note,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.caption1.copyWith(
+                                  color: AppTheme.labelPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              BottleneckMilestone.formatDaysLabel(
+                                _upcomingMilestones.first.daysUntilDue,
+                              ),
+                              style: AppTheme.caption1.copyWith(
+                                fontFamily: AppTheme.headingFont,
+                                color: _upcomingMilestones.first.daysUntilDue < 0
+                                    ? AppTheme.systemRed
+                                    : AppTheme.labelSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            if (_upcomingMilestones.length > 1) ...[
+                              const SizedBox(width: 6),
+                              Text(
+                                '+${_upcomingMilestones.length - 1}',
+                                style: AppTheme.caption2.copyWith(
+                                  color: AppTheme.labelTertiary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (_upcomingMilestones.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Divider(
+                      height: 0.75,
+                      thickness: 0.75,
+                      color: AppTheme.separator,
+                    ),
+                  ),
 
                 // Quiet Swiss in-app update banner when a newer release is available
                 if (_availableUpdate != null && !_dismissedUpdateBanner)
@@ -852,7 +1284,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 );
                                 await _loadChatRows();
                               },
-                              onLongPress: () => _openEditChatSheet(row.habit),
+                              onLongPress: () =>
+                                  _openChatActionsSheet(row.habit),
                             ),
                             if (!isLast)
                               Divider(
@@ -870,11 +1303,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
 
                 const SliverToBoxAdapter(
-                  child: SizedBox(height: 96),
+                  child: SizedBox(height: 120),
                 ),
               ],
             ),
             ),
+            if (showMiniPlayer)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  top: false,
+                  child: NowMiniPlayerBar(
+                    trackTitle: activeRow.activeSession!.title,
+                    artistName: activeRow.habit.name,
+                    chatColor: GoogleCalendarColors.byId(
+                      activeRow.habit.calendarColorId,
+                    ).color,
+                    timeLabel: activeRow.todayTotalBadge,
+                    isRunning: activeRow.hasRunningTimer,
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        CupertinoPageRoute(
+                          builder: (_) => HabitChatScreen(
+                            db: widget.db,
+                            calendarService: widget.calendarService,
+                            habitId: activeRow.habit.id,
+                          ),
+                        ),
+                      );
+                      await _loadChatRows();
+                    },
+                  ),
+                ),
+              ),
+          ],
+        ),
     );
   }
 }
@@ -954,17 +1419,50 @@ class _ZenChatRow extends StatelessWidget {
                       textBaseline: TextBaseline.alphabetic,
                       children: [
                         Expanded(
-                          child: Text(
-                            habit.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTheme.headline.copyWith(
-                              fontSize: 16,
-                              height: 1.25,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  habit.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppBrand.isNow
+                                      ? AppTheme.editorialItalic.copyWith(
+                                          fontSize: 21,
+                                          height: 1.12,
+                                        )
+                                      : AppTheme.headline.copyWith(
+                                          fontSize: 16,
+                                          height: 1.25,
+                                        ),
+                                ),
+                              ),
+                              if (row.isObsession) ...[
+                                const SizedBox(width: 5),
+                                Text(
+                                  '★',
+                                  key: Key('obsession_star_${habit.id}'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppBrand.isNow
+                                        ? AppTheme.nowOrange
+                                        : AppTheme.labelPrimary,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                         const SizedBox(width: 12),
+                        if (row.isMaintenanceMet) ...[
+                          Icon(
+                            CupertinoIcons.checkmark,
+                            size: 12,
+                            color: AppTheme.systemGreen,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
                         Text(
                           row.todayTotalBadge,
                           style: AppTheme.caption1.copyWith(
@@ -1073,4 +1571,37 @@ class _NestedCirclesIconPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _NestedCirclesIconPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+class _SheetActionTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _SheetActionTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: AppTheme.labelPrimary),
+            const SizedBox(width: 14),
+            Text(
+              label,
+              style: AppTheme.headline.copyWith(fontSize: 15),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

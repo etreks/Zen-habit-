@@ -33,6 +33,10 @@ android {
     namespace = "com.zen.generalized"
     compileSdk = 36
 
+    buildFeatures {
+        resValues = true
+    }
+
     packagingOptions {
         jniLibs {
             useLegacyPackaging = true
@@ -57,6 +61,22 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
+    }
+
+    flavorDimensions += "brand"
+    productFlavors {
+        zen {
+            dimension = "brand"
+            applicationId = "com.zen.generalized"
+            manifestPlaceholders = [appName: "Zen"]
+            resValue "string", "zen_widget_label", "Zen"
+        }
+        now {
+            dimension = "brand"
+            applicationId = "com.zen.now"
+            manifestPlaceholders = [appName: "Now"]
+            resValue "string", "zen_widget_label", "Now"
+        }
     }
 
     signingConfigs {

@@ -357,7 +357,7 @@ class MainActivity : FlutterActivity() {
     private fun extractWidgetAction(intent: Intent?): Map<String, Any?>? {
         if (intent == null) return null
         return when (intent.action) {
-            ZenWidgetProvider.ACTION_START_WIDGET_TIMER -> {
+            ZenWidgetProvider.actionStartWidgetTimer(this) -> {
                 val habitId = intent.getStringExtra(ZenWidgetProvider.EXTRA_HABIT_ID) ?: return null
                 if (!intent.hasExtra(ZenWidgetProvider.EXTRA_PRESET_MINUTES)) return null
                 mapOf(
@@ -366,7 +366,7 @@ class MainActivity : FlutterActivity() {
                     "presetMinutes" to intent.getIntExtra(ZenWidgetProvider.EXTRA_PRESET_MINUTES, 10)
                 )
             }
-            ZenWidgetProvider.ACTION_OPEN_WIDGET_CHAT -> {
+            ZenWidgetProvider.actionOpenWidgetChat(this) -> {
                 val habitId = intent.getStringExtra(ZenWidgetProvider.EXTRA_HABIT_ID) ?: return null
                 mapOf(
                     "action" to "open",
@@ -385,13 +385,13 @@ class MainActivity : FlutterActivity() {
             nm.cancel(notifId)
         }
         return when (intent.action) {
-            BlockEndReceiver.ACTION_KEEP_GOING_NOTIFICATION -> mapOf(
+            BlockEndReceiver.actionKeepGoing(this) -> mapOf(
                 "action" to "keep_going",
                 "sessionId" to intent.getStringExtra(BlockEndReceiver.EXTRA_SESSION_ID),
                 "habitId" to intent.getStringExtra(BlockEndReceiver.EXTRA_HABIT_ID),
                 "additionalMinutes" to intent.getIntExtra(BlockEndReceiver.EXTRA_ADDITIONAL_MINUTES, 10)
             )
-            BlockEndReceiver.ACTION_OPEN_HABIT_CHAT -> mapOf(
+            BlockEndReceiver.actionOpenHabitChat(this) -> mapOf(
                 "action" to "open_habit",
                 "sessionId" to intent.getStringExtra(BlockEndReceiver.EXTRA_SESSION_ID),
                 "habitId" to intent.getStringExtra(BlockEndReceiver.EXTRA_HABIT_ID)

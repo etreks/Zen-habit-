@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/data/database/app_database.dart';
@@ -44,6 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _calendarId;
   String? _calendarName;
   int _pendingSyncCount = 0;
+  int _dailyTargetMinutes = 240;
   bool _busy = false;
   String? _statusMessage;
   String _installedVersion = AppUpdateService.currentVersionFallback;
@@ -76,6 +78,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final calName =
         await widget.calendarService.getPersistedLedgerCalendarName();
     final pending = await widget.db.getPendingCalendarLinks();
+    final dailyTarget = await widget.db.getDailyZenTargetMinutes();
 
     if (mounted) {
       setState(() {
@@ -86,6 +89,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _calendarId = calId;
         _calendarName = calName;
         _pendingSyncCount = pending.length;
+        _dailyTargetMinutes = dailyTarget;
       });
     }
   }
@@ -381,7 +385,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
       } else {
         setState(() {
-          _statusMessage = 'Zen $_installedVersion is up to date.';
+          _statusMessage = '${AppBrand.appName} $_installedVersion is up to date.';
         });
       }
     } finally {
@@ -1045,10 +1049,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: 'About',
                   children: [
                     _M3SettingsTile(
+                      key: const Key('settings_daily_target_tile'),
+                      icon: Icons.track_changes_rounded,
+                      title: 'Daily focus target',
+                      subtitle:
+                          '${(_dailyTargetMinutes / 60).toStringAsFixed(_dailyTargetMinutes % 60 == 0 ? 0 : 1)} hr / day',
+                      onTap: () async {
+                        const options = [120, 180, 240, 300, 360];
+                        final next = options[
+                            (options.indexOf(_dailyTargetMinutes) + 1) %
+                                options.length];
+                        await widget.db.setDailyZenTargetMinutes(next);
+                        if (mounted) {
+                          setState(() => _dailyTargetMinutes = next);
+                        }
+                      },
+                    ),
+                    _M3SettingsTile(
                       key: const Key('settings_app_version_tile'),
                       icon: Icons.info_outline_rounded,
                       title: 'App version',
-                      subtitle: 'Zen $_installedVersion',
+                      subtitle: '${AppBrand.appName} $_installedVersion',
                     ),
                     _M3SettingsTile(
                       key: const Key('settings_check_updates_button'),

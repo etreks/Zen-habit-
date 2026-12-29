@@ -11,13 +11,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
     <application
-        android:label="Zen"
+        android:label="${appName}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:fullBackupContent="false">
         <activity
-            android:name=".MainActivity"
+            android:name="com.zen.generalized.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
@@ -48,7 +48,7 @@
 
         <!-- Chat-Selectable Zen Home Screen Widget -->
         <receiver
-            android:name=".ZenWidgetProvider"
+            android:name="com.zen.generalized.ZenWidgetProvider"
             android:exported="true"
             android:label="@string/zen_widget_label">
             <intent-filter>
@@ -60,7 +60,7 @@
         </receiver>
 
         <activity
-            android:name=".ZenWidgetConfigureActivity"
+            android:name="com.zen.generalized.ZenWidgetConfigureActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:label="@string/zen_widget_label"
@@ -72,7 +72,7 @@
 
         <!-- Minimalistic block-end notification receiver with 1-tap Keep Going actions -->
         <receiver
-            android:name=".BlockEndReceiver"
+            android:name="com.zen.generalized.BlockEndReceiver"
             android:exported="false" />
 
         <!-- Secure FileProvider for 1-tap in-app APK updates -->

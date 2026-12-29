@@ -5,7 +5,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/default_habits.dart';
+import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/data/services/app_update_service.dart';
+import 'package:habit_chats/data/services/concentration_service.dart';
 import 'package:habit_chats/data/services/export_import_service.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/weekly_wrapped_service.dart';
@@ -412,7 +414,7 @@ void main() {
     );
 
     test(
-      '8. ZenAccountService auth, two-way merge sync, direct feedback, and per-week Zen Score Wrapped',
+      '8. ZenAccountService auth, two-way merge sync, direct feedback, and per-week Zen Score + Obsession Wrapped',
       () async {
         final db = AppDatabase(NativeDatabase.memory());
         await db.seedDefaultHabitsIfNeeded();
@@ -422,60 +424,83 @@ void main() {
           goal: 30,
           presets: DefaultHabits.flexiblePresets,
         );
-        final bnPrev = await db.createBottleneck(
-          habitId: DefaultHabits.deepWorkId,
-          title: 'System Design',
-        );
-        final bnCurr = await db.createBottleneck(
+        await db.setObsessionHabitId(piano.id);
+
+        final now = DateTime(2026, 12, 29, 14, 0);
+        final bn = await db.createBottleneck(
           habitId: piano.id,
           title: 'Chopin Nocturne',
+          solutionNotes: '[ ] Measure 1-16\n[x] Dynamics',
+          milestones: const [
+            BottleneckMilestone(
+              id: 'm1',
+              dueDateKey: '2026-12-31',
+              note: 'Play hands together',
+            ),
+            BottleneckMilestone(
+              id: 'm2',
+              dueDateKey: '2027-01-05',
+              note: 'Record full take',
+            ),
+          ],
+          now: now,
         );
-
-        final refNow = DateTime(2026, 12, 28, 18, 0); // Monday
-        final prevWeekDt = DateTime(2026, 12, 22, 9, 30); // Previous Tuesday morning
-        final currWeekDt = DateTime(2026, 12, 28, 15, 0); // Current Monday afternoon
-
-        final sPrev = await db.startTimedSession(
-          habitId: DefaultHabits.deepWorkId,
-          title: bnPrev.title,
-          durationMinutes: 90,
-          isStopwatch: false,
-          bottleneckId: bnPrev.id,
-          now: prevWeekDt,
-        );
-        await db.closeSession(sPrev.id);
-
-        final sCurr = await db.startTimedSession(
+        await db.toggleBottleneckMilestone(
           habitId: piano.id,
-          title: bnCurr.title,
+          bottleneckId: bn.id,
+          milestoneId: 'm1',
+          completed: true,
+          now: now,
+        );
+
+        final s = await db.startTimedSession(
+          habitId: piano.id,
+          title: bn.title,
           durationMinutes: 60,
           isStopwatch: false,
-          bottleneckId: bnCurr.id,
-          now: currWeekDt,
+          bottleneckId: bn.id,
+          now: now,
         );
-        await db.closeSession(sCurr.id);
+        await db.closeSession(s.id);
 
-        // Per-week Zen Score Wrapped separates each week's graph, #1 bottleneck, and average day
-        final history = await WeeklyWrappedService.buildHistory(
-          db,
-          now: refNow,
+        // Move chat to top
+        await db.moveHabitToTop(piano.id);
+        expect((await db.getTopLevelHabits()).first.id, piano.id);
+
+        // Upcoming milestones sorted & excludes completed m1
+        final upcoming = await db.getUpcomingMilestones(now: now);
+        expect(upcoming.length, 1);
+        expect(upcoming.first.milestone.id, 'm2');
+
+        // Concentration engine detects Particle state when Obsession >= 60%
+        final conc = await ConcentrationService.computeToday(db, now: now);
+        expect(conc.focusState, FocusState.particle);
+        expect(conc.deepBlocksCount, 1);
+        expect(conc.longestObsessionStretchMinutes, 60);
+
+        // Per-week Zen Score + Obsession Dissection Wrapped
+        final history = await WeeklyWrappedService.buildHistory(db, now: now);
+        final obs = history.defaultWeek.obsessionReport;
+        expect(obs, isNotNull);
+        expect(obs!.habitId, piano.id);
+        expect(obs.isStarredObsession, isTrue);
+        expect(obs.completedMilestonesCount, 1);
+        expect(obs.deepBlocksCount, 1);
+        expect(obs.longestSessionMinutes, 60);
+
+        // Backup & restore round-trip preserves milestones + obsession chat
+        final backupJson = await ExportImportService.exportToJson(db);
+        final restoredDb = AppDatabase(NativeDatabase.memory());
+        await ExportImportService.importFromJson(
+          restoredDb,
+          backupJson,
+          replaceExisting: true,
         );
-        expect(history.weeks.length, 2);
-
-        final week1 = history.weeks[0];
-        expect(week1.totalMinutes, 90);
-        expect(week1.topBottleneck?.title, 'System Design');
-        expect(week1.topBottleneck?.minutes, 90);
-        expect(week1.periodAverages.first.id, 'morning');
-        expect(week1.periodAverages.first.totalMinutes, 90);
-
-        final week2 = history.weeks[1];
-        expect(week2.totalMinutes, 60);
-        expect(week2.topBottleneck?.title, 'Chopin Nocturne');
-        expect(week2.topBottleneck?.minutes, 60);
-        expect(week2.hourlyAverage[15].totalMinutes, 60);
-        expect(week2.periodAverages[1].id, 'afternoon');
-        expect(week2.periodAverages[1].totalMinutes, 60);
+        expect(await restoredDb.getObsessionHabitId(), piano.id);
+        final restoredBn =
+            await restoredDb.getBottleneckById(piano.id, bn.id);
+        expect(restoredBn?.milestones.length, 2);
+        await restoredDb.close();
 
         // Mock backend auth + sync + feedback
         final mockClient = MockClient((req) async {

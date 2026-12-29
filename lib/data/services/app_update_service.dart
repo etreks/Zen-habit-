@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:habit_chats/core/app_brand.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -28,7 +29,7 @@ enum ApkInstallStatus {
 }
 
 class AppUpdateService {
-  static const String currentVersionFallback = '2.7.0';
+  static const String currentVersionFallback = '3.0.0';
   static const String githubLatestReleaseUrl =
       'https://api.github.com/repos/etreks/Zen-habit-/releases/latest';
   static const String netlifyReleaseFallbackUrl =
@@ -119,9 +120,20 @@ class AppUpdateService {
         if (asset is Map<String, dynamic>) {
           final name = (asset['name'] as String? ?? '').toLowerCase();
           final url = asset['browser_download_url'] as String?;
-          if (name.endsWith('.apk') && url != null && url.isNotEmpty) {
-            apkUrl = url;
-            break;
+          if (!name.endsWith('.apk') || url == null || url.isEmpty) continue;
+          if (AppBrand.isNow) {
+            if (name == 'now.apk' || name.contains('now')) {
+              apkUrl = url;
+              break;
+            }
+          } else {
+            if (name == 'zen.apk' ||
+                name == 'zen.generalized.apk' ||
+                name == 'zen(generalized).apk' ||
+                name.contains('zen')) {
+              apkUrl = url;
+              break;
+            }
           }
         }
       }

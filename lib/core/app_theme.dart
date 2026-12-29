@@ -1,9 +1,13 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:habit_chats/core/app_brand.dart';
 
-/// Zen Minimalistic Design System — supports both matte charcoal Dark Mode
-/// and calm warm-stone Light Mode with crisp hairlines and quiet typography.
+/// Unified brand-aware Design System:
+/// - **Zen**: Helvetica Neue + Helvetica, Swiss brutalist monochrome (`#09090B` / `#F7F7F5`)
+/// - **Now**: Inter + Cormorant Garamond Italic, warm off-white paper (`#F6F1E8`) &
+///   deep meditative sanctuary (`#070707` / `#FFEED4` / `#FF6700`) drawn directly
+///   from `index_story.html`.
 class AppTheme {
   static const String themeModeSettingKey = 'theme_mode';
 
@@ -11,6 +15,7 @@ class AppTheme {
       ValueNotifier<ThemeMode>(ThemeMode.dark);
 
   static bool get isDark => modeNotifier.value != ThemeMode.light;
+  static bool get isNow => AppBrand.isNow;
 
   static void setThemeMode(ThemeMode mode) {
     if (modeNotifier.value != mode) {
@@ -22,9 +27,15 @@ class AppTheme {
     setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
   }
 
-  /// Adjusts vivid calendar/chat accent colors slightly deeper in Light Mode
-  /// so icons, badges, and chart strokes keep crisp contrast on light surfaces.
   static Color adaptiveAccent(Color color) {
+    if (isNow) {
+      // Keep warm orange glow harmony while staying crisp on warm paper
+      if (isDark) return Color.lerp(color, nowOrange, 0.25)!;
+      final hsl = HSLColor.fromColor(color);
+      return hsl
+          .withLightness((hsl.lightness - 0.14).clamp(0.26, 0.48))
+          .toColor();
+    }
     if (isDark) return color;
     final hsl = HSLColor.fromColor(color);
     return hsl
@@ -33,109 +44,166 @@ class AppTheme {
         .toColor();
   }
 
-  static SystemUiOverlayStyle get systemOverlayStyle => isDark
-      ? const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
-          systemNavigationBarColor: Color(0xFF09090B),
-          systemNavigationBarIconBrightness: Brightness.light,
-        )
-      : const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.dark,
-          statusBarBrightness: Brightness.light,
-          systemNavigationBarColor: Color(0xFFF7F7F5),
-          systemNavigationBarIconBrightness: Brightness.dark,
-        );
+  // Now signature accent tokens (from index_story.html)
+  static const Color nowOrange = Color(0xFFFF6700);
+  static const Color nowPeach = Color(0xFFFFAB6F);
+  static const Color nowGlowLight = Color(0xFFFFB681);
+  static const Color nowCream = Color(0xFFFFEED4);
 
-  // Dark palette (pure matte charcoal)
-  static const Color _darkBg = Color(0xFF09090B);
-  static const Color _darkSurface = Color(0xFF111114);
-  static const Color _darkSurfaceElevated = Color(0xFF18181D);
-  static const Color _darkQuaternary = Color(0xFF23232A);
-  static const Color _darkBorder = Color(0x16FFFFFF);
-  static const Color _darkBorderStrong = Color(0x26FFFFFF);
-  static const Color _darkGlass = Color(0xE609090B);
-  static const Color _darkSeparator = Color(0x14FFFFFF);
-  static const Color _darkLabelPrimary = Color(0xFFF4F4F6);
-  static const Color _darkLabelSecondary = Color(0xFF94949E);
-  static const Color _darkLabelTertiary = Color(0xFF5A5A64);
+  static SystemUiOverlayStyle get systemOverlayStyle {
+    final bg = systemBackground;
+    return isDark
+        ? SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
+            systemNavigationBarColor: bg,
+            systemNavigationBarIconBrightness: Brightness.light,
+          )
+        : SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+            statusBarBrightness: Brightness.light,
+            systemNavigationBarColor: bg,
+            systemNavigationBarIconBrightness: Brightness.dark,
+          );
+  }
 
-  // Light palette (calm warm stone / washi minimal)
-  static const Color _lightBg = Color(0xFFF7F7F5);
-  static const Color _lightSurface = Color(0xFFFFFFFF);
-  static const Color _lightSurfaceElevated = Color(0xFFEEEEEC);
-  static const Color _lightQuaternary = Color(0xFFE3E3DF);
-  static const Color _lightBorder = Color(0x14000000);
-  static const Color _lightBorderStrong = Color(0x24000000);
-  static const Color _lightGlass = Color(0xE6F7F7F5);
-  static const Color _lightSeparator = Color(0x12000000);
-  static const Color _lightLabelPrimary = Color(0xFF111114);
-  static const Color _lightLabelSecondary = Color(0xFF63636B);
-  static const Color _lightLabelTertiary = Color(0xFF94949E);
+  // ── Zen palette ────────────────────────────────────────────────────────────
+  static const Color _zenDarkBg = Color(0xFF09090B);
+  static const Color _zenDarkSurface = Color(0xFF111114);
+  static const Color _zenDarkSurfaceElevated = Color(0xFF18181D);
+  static const Color _zenDarkQuaternary = Color(0xFF23232A);
+  static const Color _zenDarkBorder = Color(0x16FFFFFF);
+  static const Color _zenDarkBorderStrong = Color(0x26FFFFFF);
+  static const Color _zenDarkGlass = Color(0xE609090B);
+  static const Color _zenDarkSeparator = Color(0x14FFFFFF);
+  static const Color _zenDarkLabelPrimary = Color(0xFFF4F4F6);
+  static const Color _zenDarkLabelSecondary = Color(0xFF94949E);
+  static const Color _zenDarkLabelTertiary = Color(0xFF5A5A64);
+
+  static const Color _zenLightBg = Color(0xFFF7F7F5);
+  static const Color _zenLightSurface = Color(0xFFFFFFFF);
+  static const Color _zenLightSurfaceElevated = Color(0xFFEEEEEC);
+  static const Color _zenLightQuaternary = Color(0xFFE3E3DF);
+  static const Color _zenLightBorder = Color(0x14000000);
+  static const Color _zenLightBorderStrong = Color(0x24000000);
+  static const Color _zenLightGlass = Color(0xE6F7F7F5);
+  static const Color _zenLightSeparator = Color(0x12000000);
+  static const Color _zenLightLabelPrimary = Color(0xFF111114);
+  static const Color _zenLightLabelSecondary = Color(0xFF63636B);
+  static const Color _zenLightLabelTertiary = Color(0xFF94949E);
+
+  // ── Now palette (warm off-white paper & index_story.html dark sanctuary) ───
+  static const Color _nowDarkBg = Color(0xFF070707);
+  static const Color _nowDarkSurface = Color(0xFF111012);
+  static const Color _nowDarkSurfaceElevated = Color(0xFF1A171B);
+  static const Color _nowDarkQuaternary = Color(0xFF262126);
+  static const Color _nowDarkBorder = Color(0x1CFFEED4);
+  static const Color _nowDarkBorderStrong = Color(0x33FFAB6F);
+  static const Color _nowDarkGlass = Color(0xE6070707);
+  static const Color _nowDarkSeparator = Color(0x1AFFEED4);
+  static const Color _nowDarkLabelPrimary = Color(0xFFFFEED4);
+  static const Color _nowDarkLabelSecondary = Color(0xA6FFEED4);
+  static const Color _nowDarkLabelTertiary = Color(0x66FFEED4);
+
+  static const Color _nowLightBg = Color(0xFFF6F1E8);
+  static const Color _nowLightSurface = Color(0xFFFBF8F2);
+  static const Color _nowLightSurfaceElevated = Color(0xFFEFE7DA);
+  static const Color _nowLightQuaternary = Color(0xFFE5DAC9);
+  static const Color _nowLightBorder = Color(0x181A1410);
+  static const Color _nowLightBorderStrong = Color(0x301A1410);
+  static const Color _nowLightGlass = Color(0xE6F6F1E8);
+  static const Color _nowLightSeparator = Color(0x181A1410);
+  static const Color _nowLightLabelPrimary = Color(0xFF1A1410);
+  static const Color _nowLightLabelSecondary = Color(0xFF6B5F54);
+  static const Color _nowLightLabelTertiary = Color(0xFF9B8E80);
 
   // Dynamic surface & border tokens
-  static Color get systemBackground => isDark ? _darkBg : _lightBg;
-  static Color get secondarySystemBackground =>
-      isDark ? _darkSurface : _lightSurface;
-  static Color get tertiarySystemBackground =>
-      isDark ? _darkSurfaceElevated : _lightSurfaceElevated;
-  static Color get quaternarySystemFill =>
-      isDark ? _darkQuaternary : _lightQuaternary;
+  static Color get systemBackground => isNow
+      ? (isDark ? _nowDarkBg : _nowLightBg)
+      : (isDark ? _zenDarkBg : _zenLightBg);
+  static Color get secondarySystemBackground => isNow
+      ? (isDark ? _nowDarkSurface : _nowLightSurface)
+      : (isDark ? _zenDarkSurface : _zenLightSurface);
+  static Color get tertiarySystemBackground => isNow
+      ? (isDark ? _nowDarkSurfaceElevated : _nowLightSurfaceElevated)
+      : (isDark ? _zenDarkSurfaceElevated : _zenLightSurfaceElevated);
+  static Color get quaternarySystemFill => isNow
+      ? (isDark ? _nowDarkQuaternary : _nowLightQuaternary)
+      : (isDark ? _zenDarkQuaternary : _zenLightQuaternary);
 
-  static Color get cardBorder => isDark ? _darkBorder : _lightBorder;
-  static Color get cardBorderStrong =>
-      isDark ? _darkBorderStrong : _lightBorderStrong;
-  static Color get glassFill => isDark ? _darkGlass : _lightGlass;
-  static Color get separator => isDark ? _darkSeparator : _lightSeparator;
+  static Color get cardBorder => isNow
+      ? (isDark ? _nowDarkBorder : _nowLightBorder)
+      : (isDark ? _zenDarkBorder : _zenLightBorder);
+  static Color get cardBorderStrong => isNow
+      ? (isDark ? _nowDarkBorderStrong : _nowLightBorderStrong)
+      : (isDark ? _zenDarkBorderStrong : _zenLightBorderStrong);
+  static Color get glassFill => isNow
+      ? (isDark ? _nowDarkGlass : _nowLightGlass)
+      : (isDark ? _zenDarkGlass : _zenLightGlass);
+  static Color get separator => isNow
+      ? (isDark ? _nowDarkSeparator : _nowLightSeparator)
+      : (isDark ? _zenDarkSeparator : _zenLightSeparator);
 
-  // Backwards-compatible aliases
   static Color get background => systemBackground;
   static Color get surface => secondarySystemBackground;
   static Color get surfaceElevated => tertiarySystemBackground;
   static Color get divider => separator;
 
-  // Dynamic monochrome ink hierarchy
-  static Color get labelPrimary =>
-      isDark ? _darkLabelPrimary : _lightLabelPrimary;
-  static Color get labelSecondary =>
-      isDark ? _darkLabelSecondary : _lightLabelSecondary;
-  static Color get labelTertiary =>
-      isDark ? _darkLabelTertiary : _lightLabelTertiary;
+  static Color get labelPrimary => isNow
+      ? (isDark ? _nowDarkLabelPrimary : _nowLightLabelPrimary)
+      : (isDark ? _zenDarkLabelPrimary : _zenLightLabelPrimary);
+  static Color get labelSecondary => isNow
+      ? (isDark ? _nowDarkLabelSecondary : _nowLightLabelSecondary)
+      : (isDark ? _zenDarkLabelSecondary : _zenLightLabelSecondary);
+  static Color get labelTertiary => isNow
+      ? (isDark ? _nowDarkLabelTertiary : _nowLightLabelTertiary)
+      : (isDark ? _zenDarkLabelTertiary : _zenLightLabelTertiary);
 
   static Color get textPrimary => labelPrimary;
   static Color get textSecondary => labelSecondary;
 
-  // Restrained status accents
   static Color get systemBlue =>
       isDark ? const Color(0xFFE4E4E7) : const Color(0xFF18181B);
-  static Color get systemGreen =>
-      isDark ? const Color(0xFF34D399) : const Color(0xFF16A34A);
+  static Color get systemGreen => isNow
+      ? (isDark ? nowPeach : const Color(0xFFD45500))
+      : (isDark ? const Color(0xFF34D399) : const Color(0xFF16A34A));
   static Color get systemIndigo =>
       isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5);
   static Color get systemOrange =>
-      isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
+      isNow ? nowOrange : (isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706));
   static Color get systemRed =>
       isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
 
-  static Color get accent => labelPrimary;
+  static Color get accent => isNow ? nowOrange : labelPrimary;
   static Color get accentSoft =>
       isDark ? const Color(0x14FFFFFF) : const Color(0x0D000000);
   static Color get bubbleOutgoing => tertiarySystemBackground;
   static Color get bubbleIncoming => secondarySystemBackground;
 
-  // Strictly two bundled fonts:
-  // - Headings & titles: Helvetica Neue Medium (medium bold)
-  // - Secondary & body text: Helvetica Regular
-  static const String headingFont = 'HelveticaNeue';
-  static const String bodyFont = 'Helvetica';
+  // Dynamic font families:
+  // - Zen: Helvetica Neue Medium + Helvetica Regular
+  // - Now: Inter (variable) + Cormorant Garamond Italic (editorial moments)
+  static String get headingFont => isNow ? 'Inter' : 'HelveticaNeue';
+  static String get bodyFont => isNow ? 'Inter' : 'Helvetica';
+  static const String editorialFont = 'CormorantGaramond';
 
-  // Quiet minimalist typography scale
+  static TextStyle get editorialItalic => TextStyle(
+        fontFamily: editorialFont,
+        fontStyle: FontStyle.italic,
+        fontWeight: FontWeight.w400,
+        fontVariations: const [FontVariation('wght', 400)],
+        letterSpacing: -0.3,
+        height: 1.15,
+        color: labelPrimary,
+      );
+
   static TextStyle get largeTitle => TextStyle(
         fontFamily: headingFont,
         fontSize: 32,
         fontWeight: FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
         letterSpacing: -0.8,
         height: 1.12,
         color: labelPrimary,
@@ -145,6 +213,7 @@ class AppTheme {
         fontFamily: headingFont,
         fontSize: 22,
         fontWeight: FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
         letterSpacing: -0.5,
         height: 1.2,
         color: labelPrimary,
@@ -154,6 +223,7 @@ class AppTheme {
         fontFamily: headingFont,
         fontSize: 18,
         fontWeight: FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
         letterSpacing: -0.35,
         height: 1.24,
         color: labelPrimary,
@@ -163,6 +233,7 @@ class AppTheme {
         fontFamily: headingFont,
         fontSize: 15.5,
         fontWeight: FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
         letterSpacing: -0.25,
         height: 1.28,
         color: labelPrimary,
@@ -172,6 +243,7 @@ class AppTheme {
         fontFamily: bodyFont,
         fontSize: 15.5,
         fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: -0.1,
         height: 1.38,
         color: labelPrimary,
@@ -181,6 +253,7 @@ class AppTheme {
         fontFamily: bodyFont,
         fontSize: 15,
         fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: -0.1,
         height: 1.35,
         color: labelPrimary,
@@ -190,6 +263,7 @@ class AppTheme {
         fontFamily: bodyFont,
         fontSize: 13.5,
         fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: 0.0,
         height: 1.4,
         color: labelSecondary,
@@ -199,6 +273,7 @@ class AppTheme {
         fontFamily: bodyFont,
         fontSize: 12.5,
         fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: 0.0,
         height: 1.35,
         color: labelSecondary,
@@ -207,8 +282,9 @@ class AppTheme {
   static TextStyle get eyebrow => TextStyle(
         fontFamily: bodyFont,
         fontSize: 10.5,
-        fontWeight: FontWeight.w400,
-        letterSpacing: 1.0,
+        fontWeight: isNow ? FontWeight.w600 : FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 600)] : null,
+        letterSpacing: isNow ? 1.9 : 1.0,
         height: 1.2,
         color: labelTertiary,
       );
@@ -217,6 +293,7 @@ class AppTheme {
         fontFamily: bodyFont,
         fontSize: 12,
         fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: 0.0,
         height: 1.3,
         color: labelSecondary,
@@ -226,6 +303,7 @@ class AppTheme {
         fontFamily: bodyFont,
         fontSize: 11,
         fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: 0.05,
         height: 1.2,
         color: labelTertiary,
@@ -234,7 +312,8 @@ class AppTheme {
   static TextStyle get timerDisplay => TextStyle(
         fontFamily: headingFont,
         fontSize: 42,
-        fontWeight: FontWeight.w500,
+        fontWeight: isNow ? FontWeight.w600 : FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 600)] : null,
         letterSpacing: -1.2,
         height: 1.05,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -257,27 +336,50 @@ class AppTheme {
   }
 
   static ThemeData get currentTheme => isDark ? darkTheme : lightTheme;
-
   static ThemeData get darkTheme => _buildTheme(Brightness.dark);
-
   static ThemeData get lightTheme => _buildTheme(Brightness.light);
 
   static ThemeData _buildTheme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final bg = dark ? _darkBg : _lightBg;
-    final surf = dark ? _darkSurface : _lightSurface;
-    final elev = dark ? _darkSurfaceElevated : _lightSurfaceElevated;
-    final border = dark ? _darkBorder : _lightBorder;
-    final borderStrong = dark ? _darkBorderStrong : _lightBorderStrong;
-    final sep = dark ? _darkSeparator : _lightSeparator;
-    final glass = dark ? _darkGlass : _lightGlass;
-    final primaryInk = dark ? _darkLabelPrimary : _lightLabelPrimary;
-    final secondaryInk = dark ? _darkLabelSecondary : _lightLabelSecondary;
-    final tertiaryInk = dark ? _darkLabelTertiary : _lightLabelTertiary;
-    final green = dark ? const Color(0xFF34D399) : const Color(0xFF16A34A);
+    final now = isNow;
+    final bg = now
+        ? (dark ? _nowDarkBg : _nowLightBg)
+        : (dark ? _zenDarkBg : _zenLightBg);
+    final surf = now
+        ? (dark ? _nowDarkSurface : _nowLightSurface)
+        : (dark ? _zenDarkSurface : _zenLightSurface);
+    final elev = now
+        ? (dark ? _nowDarkSurfaceElevated : _nowLightSurfaceElevated)
+        : (dark ? _zenDarkSurfaceElevated : _zenLightSurfaceElevated);
+    final border = now
+        ? (dark ? _nowDarkBorder : _nowLightBorder)
+        : (dark ? _zenDarkBorder : _zenLightBorder);
+    final borderStrong = now
+        ? (dark ? _nowDarkBorderStrong : _nowLightBorderStrong)
+        : (dark ? _zenDarkBorderStrong : _zenLightBorderStrong);
+    final sep = now
+        ? (dark ? _nowDarkSeparator : _nowLightSeparator)
+        : (dark ? _zenDarkSeparator : _zenLightSeparator);
+    final glass = now
+        ? (dark ? _nowDarkGlass : _nowLightGlass)
+        : (dark ? _zenDarkGlass : _zenLightGlass);
+    final primaryInk = now
+        ? (dark ? _nowDarkLabelPrimary : _nowLightLabelPrimary)
+        : (dark ? _zenDarkLabelPrimary : _zenLightLabelPrimary);
+    final secondaryInk = now
+        ? (dark ? _nowDarkLabelSecondary : _nowLightLabelSecondary)
+        : (dark ? _zenDarkLabelSecondary : _zenLightLabelSecondary);
+    final tertiaryInk = now
+        ? (dark ? _nowDarkLabelTertiary : _nowLightLabelTertiary)
+        : (dark ? _zenDarkLabelTertiary : _zenLightLabelTertiary);
+    final statusGreen = now
+        ? (dark ? nowPeach : const Color(0xFFD45500))
+        : (dark ? const Color(0xFF34D399) : const Color(0xFF16A34A));
+    final hFont = now ? 'Inter' : 'HelveticaNeue';
+    final bFont = now ? 'Inter' : 'Helvetica';
 
     final bodyStyle = TextStyle(
-      fontFamily: bodyFont,
+      fontFamily: bFont,
       fontSize: 15.5,
       fontWeight: FontWeight.w400,
       letterSpacing: -0.1,
@@ -285,7 +387,7 @@ class AppTheme {
       color: primaryInk,
     );
     final headlineStyle = TextStyle(
-      fontFamily: headingFont,
+      fontFamily: hFont,
       fontSize: 15.5,
       fontWeight: FontWeight.w500,
       letterSpacing: -0.25,
@@ -293,7 +395,7 @@ class AppTheme {
       color: primaryInk,
     );
     final title2Style = TextStyle(
-      fontFamily: headingFont,
+      fontFamily: hFont,
       fontSize: 22,
       fontWeight: FontWeight.w500,
       letterSpacing: -0.5,
@@ -301,7 +403,7 @@ class AppTheme {
       color: primaryInk,
     );
     final title3Style = TextStyle(
-      fontFamily: headingFont,
+      fontFamily: hFont,
       fontSize: 18,
       fontWeight: FontWeight.w500,
       letterSpacing: -0.35,
@@ -309,7 +411,7 @@ class AppTheme {
       color: primaryInk,
     );
     final largeTitleStyle = TextStyle(
-      fontFamily: headingFont,
+      fontFamily: hFont,
       fontSize: 32,
       fontWeight: FontWeight.w500,
       letterSpacing: -0.8,
@@ -317,7 +419,7 @@ class AppTheme {
       color: primaryInk,
     );
     final subheadlineStyle = TextStyle(
-      fontFamily: bodyFont,
+      fontFamily: bFont,
       fontSize: 13.5,
       fontWeight: FontWeight.w400,
       letterSpacing: 0.0,
@@ -325,7 +427,7 @@ class AppTheme {
       color: secondaryInk,
     );
     final captionStyle = TextStyle(
-      fontFamily: bodyFont,
+      fontFamily: bFont,
       fontSize: 12,
       fontWeight: FontWeight.w400,
       letterSpacing: 0.0,
@@ -336,7 +438,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
-      fontFamily: bodyFont,
+      fontFamily: bFont,
       platform: TargetPlatform.iOS,
       scaffoldBackgroundColor: bg,
       primaryColor: primaryInk,
@@ -375,7 +477,7 @@ class AppTheme {
       colorScheme: dark
           ? ColorScheme.dark(
               primary: primaryInk,
-              secondary: green,
+              secondary: statusGreen,
               surface: surf,
               onPrimary: bg,
               onSecondary: bg,
@@ -383,7 +485,7 @@ class AppTheme {
             )
           : ColorScheme.light(
               primary: primaryInk,
-              secondary: green,
+              secondary: statusGreen,
               surface: surf,
               onPrimary: surf,
               onSecondary: surf,
@@ -411,7 +513,7 @@ class AppTheme {
         filled: true,
         fillColor: elev,
         hintStyle: TextStyle(
-          fontFamily: bodyFont,
+          fontFamily: bFont,
           fontWeight: FontWeight.w400,
           color: tertiaryInk,
           fontSize: 14.5,
@@ -447,7 +549,7 @@ class AppTheme {
   }
 }
 
-/// Calm flat Zen section container with subtle 1px hairline border.
+/// Calm flat section container with subtle 1px hairline border.
 class CupertinoInsetGroupedSection extends StatelessWidget {
   final String? header;
   final String? footer;

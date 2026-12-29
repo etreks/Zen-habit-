@@ -32,8 +32,10 @@ class ZenWidgetProvider : AppWidgetProvider() {
         const val KEY_IS_DARK = "is_dark"
         const val KEY_WIDGET_HABIT_PREFIX = "widget_habit_"
 
-        const val ACTION_START_WIDGET_TIMER = "com.zen.generalized.ACTION_START_WIDGET_TIMER"
-        const val ACTION_OPEN_WIDGET_CHAT = "com.zen.generalized.ACTION_OPEN_WIDGET_CHAT"
+        const val ACTION_START_WIDGET_TIMER = ".ACTION_START_WIDGET_TIMER"
+        const val ACTION_OPEN_WIDGET_CHAT = ".ACTION_OPEN_WIDGET_CHAT"
+        fun actionStartWidgetTimer(context: Context): String = "${context.packageName}$ACTION_START_WIDGET_TIMER"
+        fun actionOpenWidgetChat(context: Context): String = "${context.packageName}$ACTION_OPEN_WIDGET_CHAT"
         const val EXTRA_HABIT_ID = "habit_id"
         const val EXTRA_PRESET_MINUTES = "preset_minutes"
 
@@ -203,7 +205,7 @@ class ZenWidgetProvider : AppWidgetProvider() {
 
             // Header tap opens this exact chat in Zen
             val openIntent = Intent(context, MainActivity::class.java).apply {
-                action = ACTION_OPEN_WIDGET_CHAT
+                action = actionOpenWidgetChat(context)
                 data = Uri.parse("zen://widget/$widgetId/open/${chat.id}")
                 putExtra(EXTRA_HABIT_ID, chat.id)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -273,7 +275,7 @@ class ZenWidgetProvider : AppWidgetProvider() {
             slot: Int
         ) {
             val intent = Intent(context, MainActivity::class.java).apply {
-                action = ACTION_START_WIDGET_TIMER
+                action = actionStartWidgetTimer(context)
                 data = Uri.parse("zen://widget/$widgetId/start/$habitId/$presetMinutes")
                 putExtra(EXTRA_HABIT_ID, habitId)
                 putExtra(EXTRA_PRESET_MINUTES, presetMinutes)

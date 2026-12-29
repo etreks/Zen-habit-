@@ -99,6 +99,36 @@ class WrappedDayPeriodAverage {
   });
 }
 
+class WrappedObsessionDissection {
+  final String habitId;
+  final String habitName;
+  final Color color;
+  final bool isStarredObsession;
+  final int totalMinutes;
+  final double concentrationShare; // 0.0..1.0 of weekly total
+  final bool isParticleWeek; // concentrationShare >= 0.55
+  final int longestSessionMinutes;
+  final int deepBlocksCount; // sessions >= 45m
+  final int completedMilestonesCount;
+  final List<({String title, int minutes})> bottleneckBreakdown;
+  final List<int> dailyMinutes; // 7 items Mon..Sun
+
+  const WrappedObsessionDissection({
+    required this.habitId,
+    required this.habitName,
+    required this.color,
+    required this.isStarredObsession,
+    required this.totalMinutes,
+    required this.concentrationShare,
+    required this.isParticleWeek,
+    required this.longestSessionMinutes,
+    required this.deepBlocksCount,
+    required this.completedMilestonesCount,
+    required this.bottleneckBreakdown,
+    required this.dailyMinutes,
+  });
+}
+
 class WrappedWeekReport {
   final int weekNumber; // 1-based from earliest tracked week
   final String weekStartKey; // Monday yyyy-MM-dd
@@ -121,6 +151,7 @@ class WrappedWeekReport {
   final double peakHourAvgMinutes;
   final int? avgStartMinuteOfDay;
   final int? avgEndMinuteOfDay;
+  final WrappedObsessionDissection? obsessionReport;
 
   const WrappedWeekReport({
     required this.weekNumber,
@@ -144,6 +175,7 @@ class WrappedWeekReport {
     required this.peakHourAvgMinutes,
     required this.avgStartMinuteOfDay,
     required this.avgEndMinuteOfDay,
+    this.obsessionReport,
   });
 
   bool get hasData => totalMinutes > 0;
@@ -278,6 +310,7 @@ class WeeklyWrappedService {
         .where((h) => h.type == 'timed')
         .toList();
     final habitById = {for (final h in topHabits) h.id: h};
+    final starredObsessionId = await db.getObsessionHabitId();
 
     final allSessions = <Session>[];
     final bottleneckById = <String, BottleneckItem>{};
@@ -633,6 +666,87 @@ class WeeklyWrappedService {
               ? weekTotalMinutes - prevWeekMinutes
               : null;
 
+      // 4. Obsession Dissection (starred Obsession chat, or #1 chat of the week)
+      WrappedObsessionDissection? obsessionReport;
+      String? obsHabitId;
+      bool isStarred = false;
+      if (starredObsessionId != null &&
+          habitById.containsKey(starredObsessionId)) {
+        obsHabitId = starredObsessionId;
+        isStarred = true;
+      } else if (chatBreakdown.isNotEmpty) {
+        obsHabitId = chatBreakdown.first.habitId;
+      }
+      if (obsHabitId != null) {
+        final obsHabit = habitById[obsHabitId]!;
+        final obsSessions =
+            weekSessions.where((s) => s.habitId == obsHabitId).toList();
+        final obsMinutes = obsSessions.fold<int>(
+          0,
+          (sum, s) => sum + s.totalMinutes,
+        );
+        final share = weekTotalMinutes > 0
+            ? (obsMinutes / weekTotalMinutes).clamp(0.0, 1.0)
+            : 0.0;
+        int longest = 0;
+        int deepCount = 0;
+        final bnMins = <String, int>{};
+        final dayMins = List<int>.filled(7, 0);
+        for (final s in obsSessions) {
+          if (s.totalMinutes > longest) longest = s.totalMinutes;
+          if (s.totalMinutes >= 45) deepCount++;
+          final bnId = sessionBnId[s.id];
+          final label = (bnId != null && bottleneckById.containsKey(bnId))
+              ? bottleneckById[bnId]!.title
+              : s.title.trim();
+          final key = label.isEmpty ? obsHabit.name : label;
+          bnMins[key] = (bnMins[key] ?? 0) + s.totalMinutes;
+          try {
+            final d = HabitDateUtils.parseLocalDateKey(s.localDate);
+            final idx = d.difference(mon).inDays;
+            if (idx >= 0 && idx < 7) dayMins[idx] += s.totalMinutes;
+          } catch (_) {}
+        }
+        final bnSorted = bnMins.entries
+            .map((e) => (title: e.key, minutes: e.value))
+            .toList()
+          ..sort((a, b) => b.minutes.compareTo(a.minutes));
+
+        // Count milestones completed during this week inside the obsession chat
+        final weekStartMs = mon.millisecondsSinceEpoch;
+        final weekEndMs = sun
+            .add(const Duration(days: 1))
+            .millisecondsSinceEpoch;
+        int completedMilestones = 0;
+        for (final b in bottleneckById.values) {
+          if (b.habitId != obsHabitId) continue;
+          for (final m in b.milestones) {
+            final cm = m.completedAtMs;
+            if (m.isCompleted &&
+                cm != null &&
+                cm >= weekStartMs &&
+                cm < weekEndMs) {
+              completedMilestones++;
+            }
+          }
+        }
+
+        obsessionReport = WrappedObsessionDissection(
+          habitId: obsHabit.id,
+          habitName: obsHabit.name,
+          color: GoogleCalendarColors.byId(obsHabit.calendarColorId).color,
+          isStarredObsession: isStarred,
+          totalMinutes: obsMinutes,
+          concentrationShare: share,
+          isParticleWeek: share >= 0.55,
+          longestSessionMinutes: longest,
+          deepBlocksCount: deepCount,
+          completedMilestonesCount: completedMilestones,
+          bottleneckBreakdown: bnSorted,
+          dailyMinutes: dayMins,
+        );
+      }
+
       reports.add(
         WrappedWeekReport(
           weekNumber: weekNum,
@@ -656,6 +770,7 @@ class WeeklyWrappedService {
           peakHourAvgMinutes: peakHourAvg,
           avgStartMinuteOfDay: avgStartMin,
           avgEndMinuteOfDay: avgEndMin,
+          obsessionReport: obsessionReport,
         ),
       );
 

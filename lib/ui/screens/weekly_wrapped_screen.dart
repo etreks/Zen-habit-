@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/data/database/app_database.dart';
+import 'package:habit_chats/data/services/concentration_service.dart';
 import 'package:habit_chats/data/services/weekly_wrapped_service.dart';
+import 'package:habit_chats/ui/widgets/particle_wave_glyph.dart';
 
-/// Zen Weekly Wrap-Up:
+/// Personal Zen Weekly Wrap-Up:
 /// Browse every tracked week independently to view:
 /// 1. Total Weekly Zen Score Graph (Mon–Sun stacked by chat + all-weeks switcher)
 /// 2. #1 Dedicated Bottleneck of that week
@@ -31,6 +33,7 @@ class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
   WeeklyWrappedHistory? _history;
   bool _loading = true;
   int _selectedWeekIndex = 0;
+  int _selectedTabIndex = 0; // 0 = Overview, 1 = Obsession
   int? _selectedDayIndex;
   int? _selectedHour;
 
@@ -134,51 +137,84 @@ class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
             onSelectIndex: _selectWeek,
           ),
 
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+
+          // Brutalistic 2-tab pill switcher: Overview | Obsession
+          Row(
+            children: [
+              _WrappedTabPill(
+                key: const Key('wrapped_tab_overview'),
+                label: 'Overview',
+                selected: _selectedTabIndex == 0,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _selectedTabIndex = 0);
+                },
+              ),
+              const SizedBox(width: 8),
+              _WrappedTabPill(
+                key: const Key('wrapped_tab_obsession'),
+                label: 'Obsession',
+                selected: _selectedTabIndex == 1,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _selectedTabIndex = 1);
+                },
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 16),
 
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 220),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
-            child: Column(
-              key: ValueKey(week.weekStartKey),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 1. Total Weekly Graph of Zen Score
-                _WeeklyZenScoreCard(
-                  week: week,
-                  allWeeks: history.weeks,
-                  selectedWeekIndex: _selectedWeekIndex,
-                  selectedDayIndex: _selectedDayIndex,
-                  onSelectDay: (idx) {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      _selectedDayIndex = _selectedDayIndex == idx ? null : idx;
-                    });
-                  },
-                  onSelectWeek: _selectWeek,
-                ),
+            child: _selectedTabIndex == 1
+                ? _ObsessionDissectionView(
+                    key: ValueKey('obs_${week.weekStartKey}'),
+                    week: week,
+                  )
+                : Column(
+                    key: ValueKey(week.weekStartKey),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 1. Total Weekly Graph of Zen Score
+                      _WeeklyZenScoreCard(
+                        week: week,
+                        allWeeks: history.weeks,
+                        selectedWeekIndex: _selectedWeekIndex,
+                        selectedDayIndex: _selectedDayIndex,
+                        onSelectDay: (idx) {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _selectedDayIndex =
+                                _selectedDayIndex == idx ? null : idx;
+                          });
+                        },
+                        onSelectWeek: _selectWeek,
+                      ),
 
-                const SizedBox(height: 16),
+                      const SizedBox(height: 16),
 
-                // 2. #1 Dedicated Bottleneck of That Week
-                _TopBottleneckCard(week: week),
+                      // 2. #1 Dedicated Bottleneck of That Week
+                      _TopBottleneckCard(week: week),
 
-                const SizedBox(height: 16),
+                      const SizedBox(height: 16),
 
-                // 3. How Your Day Looked (Average of That Week)
-                _AverageDayCard(
-                  week: week,
-                  selectedHour: _selectedHour,
-                  onSelectHour: (h) {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      _selectedHour = _selectedHour == h ? null : h;
-                    });
-                  },
-                ),
-              ],
-            ),
+                      // 3. How Your Day Looked (Average of That Week)
+                      _AverageDayCard(
+                        week: week,
+                        selectedHour: _selectedHour,
+                        onSelectHour: (h) {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _selectedHour = _selectedHour == h ? null : h;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
           ),
         ],
       ),
@@ -1359,6 +1395,284 @@ class _EmptyWrappedState extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _WrappedTabPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _WrappedTabPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.labelPrimary
+              : AppTheme.secondarySystemBackground,
+          borderRadius: BorderRadius.circular(100),
+          border: Border.all(
+            color: selected ? AppTheme.labelPrimary : AppTheme.cardBorder,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.caption1.copyWith(
+            fontFamily: selected ? AppTheme.headingFont : AppTheme.bodyFont,
+            fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+            color:
+                selected ? AppTheme.systemBackground : AppTheme.labelSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ObsessionDissectionView extends StatelessWidget {
+  final WrappedWeekReport week;
+
+  const _ObsessionDissectionView({super.key, required this.week});
+
+  @override
+  Widget build(BuildContext context) {
+    final obs = week.obsessionReport;
+    if (obs == null) {
+      return Container(
+        key: const Key('wrapped_obsession_card'),
+        padding: const EdgeInsets.all(20),
+        decoration: AppTheme.obsidianCardDecoration(radius: 20),
+        child: Text(
+          'No focus time recorded this week yet.',
+          style: AppTheme.subheadline,
+        ),
+      );
+    }
+
+    final maxDay = obs.dailyMinutes.fold<int>(30, (m, v) => v > m ? v : m);
+    const shortDays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final focusState = obs.totalMinutes <= 0
+        ? FocusState.empty
+        : (obs.isParticleWeek ? FocusState.particle : FocusState.wave);
+
+    return Column(
+      key: const Key('wrapped_obsession_card'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: AppTheme.obsidianCardDecoration(radius: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    obs.isStarredObsession
+                        ? '★ OBSESSION DISSECTION'
+                        : '#1 CHAT DISSECTION',
+                    style: AppTheme.caption2.copyWith(
+                      fontFamily: AppTheme.headingFont,
+                      letterSpacing: 1.1,
+                      fontSize: 11,
+                      color: AppTheme.labelTertiary,
+                    ),
+                  ),
+                  const Spacer(),
+                  ParticleWaveGlyph(
+                    state: focusState,
+                    color: obs.isParticleWeek
+                        ? obs.color
+                        : AppTheme.labelSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    obs.isParticleWeek ? 'Particle' : 'Wave',
+                    style: AppTheme.caption1.copyWith(
+                      fontFamily: AppTheme.headingFont,
+                      color: AppTheme.labelPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                obs.habitName,
+                style: AppTheme.title2.copyWith(fontSize: 24),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                WeeklyWrappedService.formatHHMM(obs.totalMinutes),
+                style: AppTheme.largeTitle.copyWith(
+                  fontSize: 32,
+                  color: obs.color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Divider(height: 0.75, thickness: 0.75, color: AppTheme.separator),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ObsMetric(
+                      label: 'Deepest',
+                      value: WeeklyWrappedService.formatCompact(
+                        obs.longestSessionMinutes,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _ObsMetric(
+                      label: '45m+ blocks',
+                      value: '${obs.deepBlocksCount}',
+                    ),
+                  ),
+                  Expanded(
+                    child: _ObsMetric(
+                      label: 'Deadlines hit',
+                      value: '${obs.completedMilestonesCount}',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                height: 92,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (int i = 0; i < 7; i++)
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Container(
+                              width: 18,
+                              height: obs.dailyMinutes[i] <= 0
+                                  ? 4.0
+                                  : math.max(
+                                      8.0,
+                                      (obs.dailyMinutes[i] / maxDay) * 62.0,
+                                    ),
+                              decoration: BoxDecoration(
+                                color: obs.dailyMinutes[i] <= 0
+                                    ? AppTheme.tertiarySystemBackground
+                                    : obs.color,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              shortDays[i],
+                              style: AppTheme.caption2.copyWith(
+                                color: AppTheme.labelTertiary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (obs.bottleneckBreakdown.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: AppTheme.obsidianCardDecoration(radius: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'WHERE THE DEPTH WENT',
+                  style: AppTheme.caption2.copyWith(
+                    fontFamily: AppTheme.headingFont,
+                    letterSpacing: 1.1,
+                    fontSize: 11,
+                    color: AppTheme.labelTertiary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (int i = 0; i < obs.bottleneckBreakdown.length; i++) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            obs.bottleneckBreakdown[i].title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.body.copyWith(fontSize: 14.5),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          WeeklyWrappedService.formatCompact(
+                            obs.bottleneckBreakdown[i].minutes,
+                          ),
+                          style: AppTheme.headline.copyWith(
+                            fontSize: 13.5,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (i < obs.bottleneckBreakdown.length - 1)
+                    Divider(
+                      height: 0.75,
+                      thickness: 0.75,
+                      color: AppTheme.separator,
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ObsMetric extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _ObsMetric({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          style: AppTheme.title3.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: AppTheme.caption2.copyWith(color: AppTheme.labelSecondary),
+        ),
+      ],
     );
   }
 }

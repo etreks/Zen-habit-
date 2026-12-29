@@ -1214,7 +1214,66 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
-  // BOTTLENECKS (PER-CHAT TOGGLE NOTES, OVERCOME ARCHIVE & TIME LEDGER)
+  // REORDERING & CONCENTRATION PREFERENCES (OBSESSION VS MAINTENANCE)
+  // ---------------------------------------------------------------------------
+
+  static const String obsessionHabitIdSettingKey = 'obsession_habit_id';
+  static const String dailyZenTargetMinutesSettingKey =
+      'daily_zen_target_minutes';
+
+  Future<String?> getObsessionHabitId() async {
+    final id = (await getSetting(obsessionHabitIdSettingKey))?.trim();
+    if (id == null || id.isEmpty) return null;
+    final h = await getHabitById(id);
+    if (h == null || h.isArchived) return null;
+    return h.id;
+  }
+
+  Future<void> setObsessionHabitId(String? habitId) async {
+    if (habitId == null || habitId.trim().isEmpty) {
+      await deleteSetting(obsessionHabitIdSettingKey);
+    } else {
+      await setSetting(obsessionHabitIdSettingKey, habitId.trim());
+    }
+  }
+
+  Future<int> getDailyZenTargetMinutes() async {
+    final raw = await getSetting(dailyZenTargetMinutesSettingKey);
+    final parsed = int.tryParse(raw ?? '');
+    if (parsed == null || parsed < 30 || parsed > 960) return 240; // 4h default
+    return parsed;
+  }
+
+  Future<void> setDailyZenTargetMinutes(int minutes) async {
+    await setSetting(
+      dailyZenTargetMinutesSettingKey,
+      minutes.clamp(30, 960).toString(),
+    );
+  }
+
+  Future<void> moveHabitToTop(String habitId) async {
+    final top = await getTopLevelHabits();
+    if (top.isEmpty || top.first.id == habitId) return;
+    final reordered = <String>[
+      habitId,
+      for (final h in top)
+        if (h.id != habitId) h.id,
+    ];
+    await reorderTopLevelHabits(reordered);
+  }
+
+  Future<void> reorderTopLevelHabits(List<String> orderedIds) async {
+    await transaction(() async {
+      for (int i = 0; i < orderedIds.length; i++) {
+        await (update(habits)..where((h) => h.id.equals(orderedIds[i]))).write(
+          HabitsCompanion(sortOrder: Value(i + 1)),
+        );
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // BOTTLENECKS (PER-CHAT TOGGLE NOTES, MILESTONES & TIME LEDGER)
   // ---------------------------------------------------------------------------
 
   static const String _bottleneckPrefix = 'bottleneck:';
@@ -1258,15 +1317,19 @@ class AppDatabase extends _$AppDatabase {
     required String title,
     String solutionNotes = '',
     List<String> photoPaths = const [],
+    List<BottleneckMilestone> milestones = const [],
     DateTime? now,
   }) async {
     final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final sortedMilestones = List<BottleneckMilestone>.from(milestones)
+      ..sort((a, b) => a.dueDateKey.compareTo(b.dueDateKey));
     final item = BottleneckItem(
       id: _uuid.v4(),
       habitId: habitId,
       title: title.trim(),
       solutionNotes: solutionNotes.trim(),
       photoPaths: photoPaths,
+      milestones: sortedMilestones,
       isOvercome: false,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
@@ -1340,6 +1403,7 @@ class AppDatabase extends _$AppDatabase {
     String? title,
     String? solutionNotes,
     List<String>? photoPaths,
+    List<BottleneckMilestone>? milestones,
     bool? isOvercome,
     DateTime? now,
   }) async {
@@ -1347,11 +1411,16 @@ class AppDatabase extends _$AppDatabase {
     if (existing == null) return null;
     final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
     final nextOvercome = isOvercome ?? existing.isOvercome;
+    final nextMilestones = milestones != null
+        ? (List<BottleneckMilestone>.from(milestones)
+          ..sort((a, b) => a.dueDateKey.compareTo(b.dueDateKey)))
+        : existing.milestones;
     final updated = existing.copyWith(
       title: title != null ? title.trim() : existing.title,
       solutionNotes:
           solutionNotes != null ? solutionNotes.trim() : existing.solutionNotes,
       photoPaths: photoPaths ?? existing.photoPaths,
+      milestones: nextMilestones,
       isOvercome: nextOvercome,
       updatedAtMs: nowMs,
       overcomeAtMs: nextOvercome ? (existing.overcomeAtMs ?? nowMs) : null,
@@ -1379,6 +1448,67 @@ class AppDatabase extends _$AppDatabase {
     if (lastSelected == bottleneckId) {
       await setLastSelectedBottleneckId(habitId, null);
     }
+  }
+
+  Future<BottleneckItem?> toggleBottleneckMilestone({
+    required String habitId,
+    required String bottleneckId,
+    required String milestoneId,
+    required bool completed,
+    DateTime? now,
+  }) async {
+    final existing = await getBottleneckById(habitId, bottleneckId);
+    if (existing == null) return null;
+    final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final updatedMilestones = existing.milestones.map((m) {
+      if (m.id != milestoneId) return m;
+      return m.copyWith(
+        isCompleted: completed,
+        completedAtMs: completed ? nowMs : null,
+        clearCompletedAt: !completed,
+      );
+    }).toList();
+    return updateBottleneck(
+      habitId: habitId,
+      bottleneckId: bottleneckId,
+      milestones: updatedMilestones,
+      now: now,
+    );
+  }
+
+  /// Returns all uncompleted milestones across all active (non-overcome)
+  /// bottlenecks sorted chronologically (overdue first).
+  Future<List<UpcomingMilestoneEntry>> getUpcomingMilestones({
+    DateTime? now,
+  }) async {
+    final localNow = (now ?? DateTime.now()).toLocal();
+    final topHabits = await getTopLevelHabits();
+    final entries = <UpcomingMilestoneEntry>[];
+
+    for (final habit in topHabits) {
+      final bottlenecks = await getBottlenecksForHabit(habit.id);
+      for (final bn in bottlenecks) {
+        if (bn.isOvercome) continue;
+        for (final m in bn.milestones) {
+          if (m.isCompleted || m.dueDateKey.trim().isEmpty) continue;
+          entries.add(
+            UpcomingMilestoneEntry(
+              habit: habit,
+              bottleneck: bn,
+              milestone: m,
+              daysUntilDue: m.daysUntilDue(now: localNow),
+            ),
+          );
+        }
+      }
+    }
+
+    entries.sort((a, b) {
+      final cmp = a.milestone.dueDateKey.compareTo(b.milestone.dueDateKey);
+      if (cmp != 0) return cmp;
+      return a.habit.sortOrder.compareTo(b.habit.sortOrder);
+    });
+    return entries;
   }
 
   Future<String?> getSessionBottleneckId(String sessionId) async {
@@ -2061,4 +2191,18 @@ class MigrationFailedException implements Exception {
   @override
   String toString() =>
       'Migration from v$fromVersion to v$toVersion failed: $cause';
+}
+
+class UpcomingMilestoneEntry {
+  final Habit habit;
+  final BottleneckItem bottleneck;
+  final BottleneckMilestone milestone;
+  final int daysUntilDue;
+
+  const UpcomingMilestoneEntry({
+    required this.habit,
+    required this.bottleneck,
+    required this.milestone,
+    required this.daysUntilDue,
+  });
 }

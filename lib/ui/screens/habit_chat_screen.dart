@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/core/date_utils.dart';
@@ -17,6 +18,7 @@ import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/habit_info_screen.dart';
 import 'package:habit_chats/ui/widgets/bottlenecks_tab_view.dart';
+import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
 
 enum _ChatSection { tracker, bottlenecks }
 
@@ -681,7 +683,9 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         title: Text(
           habit.name,
           overflow: TextOverflow.ellipsis,
-          style: AppTheme.headline,
+          style: AppBrand.isNow
+              ? AppTheme.editorialItalic.copyWith(fontSize: 22)
+              : AppTheme.headline,
         ),
         actions: [
           Padding(
@@ -759,18 +763,32 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                   child: Column(
                     children: [
                       _buildDailyGoalProgressStrip(habit, habitColor, unit),
-                      Expanded(
-                        child: habit.type == 'timed'
-                            ? _buildTimedMessagesList(habit, habitColor, unit)
-                            : _buildCountedMessagesList(
-                                habit,
-                                habitColor,
-                                unit,
-                              ),
-                      ),
-                      habit.type == 'timed'
-                          ? _buildTimedBottomBar(habit, habitColor)
-                          : _buildCountedBottomBar(habit, habitColor),
+                      if (AppBrand.isNow &&
+                          habit.type == 'timed' &&
+                          _activeSession != null &&
+                          (_activeSession!.status == 'running' ||
+                              _activeSession!.status == 'awaiting_keep_going'))
+                        Expanded(
+                          child: Center(
+                            child: SingleChildScrollView(
+                              child: _buildNowPlayingHero(habit, habitColor),
+                            ),
+                          ),
+                        )
+                      else ...[
+                        Expanded(
+                          child: habit.type == 'timed'
+                              ? _buildTimedMessagesList(habit, habitColor, unit)
+                              : _buildCountedMessagesList(
+                                  habit,
+                                  habitColor,
+                                  unit,
+                                ),
+                        ),
+                        habit.type == 'timed'
+                            ? _buildTimedBottomBar(habit, habitColor)
+                            : _buildCountedBottomBar(habit, habitColor),
+                      ],
                     ],
                   ),
                 ),
@@ -780,29 +798,41 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                   bottlenecks: _bottlenecks,
                   dedicatedMinutesById: _bottleneckMinutes,
                   selectedBottleneckId: _selectedBottleneckId,
-                  onCreate: (title, solutionNotes, photoPaths) async {
+                  onCreate: (title, solutionNotes, photoPaths, milestones) async {
                     await widget.db.createBottleneck(
                       habitId: habit.id,
                       title: title,
                       solutionNotes: solutionNotes,
                       photoPaths: photoPaths,
+                      milestones: milestones,
                     );
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-                                  },
-                  onUpdate: (item, title, solutionNotes, photoPaths) async {
+                    unawaited(_accountService.syncNow());
+                  },
+                  onUpdate: (item, title, solutionNotes, photoPaths, milestones) async {
                     await widget.db.updateBottleneck(
                       habitId: habit.id,
                       bottleneckId: item.id,
                       title: title,
                       solutionNotes: solutionNotes,
                       photoPaths: photoPaths,
+                      milestones: milestones,
                     );
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-                                  },
+                    unawaited(_accountService.syncNow());
+                  },
+                  onToggleMilestone: (item, milestone, completed) async {
+                    await widget.db.toggleBottleneckMilestone(
+                      habitId: habit.id,
+                      bottleneckId: item.id,
+                      milestoneId: milestone.id,
+                      completed: completed,
+                    );
+                    await _refreshMessages();
+                    unawaited(_accountService.syncNow());
+                  },
                   onToggleOvercome: (item, overcome) async {
                     await widget.db.updateBottleneck(
                       habitId: habit.id,
@@ -846,6 +876,53 @@ class _HabitChatScreenState extends State<HabitChatScreen>
       return m == 0 ? '${h}h' : '${h}h ${m}m';
     }
     return '${safe}m';
+  }
+
+  Widget _buildNowPlayingHero(Habit habit, Color habitColor) {
+    final active = _activeSession!;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final awaiting = active.status == 'awaiting_keep_going';
+
+    String timerText;
+    double progress = 0.0;
+    if (active.isStopwatch && !awaiting) {
+      final startMs = _activeStopwatchBlockStartMs ?? active.startedAt;
+      final elapsedSec =
+          ((nowMs - startMs) / 1000).clamp(0, 86400 * 10).toInt();
+      final hh = elapsedSec ~/ 3600;
+      final mm = ((elapsedSec % 3600) ~/ 60).toString().padLeft(2, '0');
+      final ss = (elapsedSec % 60).toString().padLeft(2, '0');
+      timerText = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
+    } else if (!awaiting) {
+      final endMs = active.activeBlockEndAt ?? nowMs;
+      final totalMs = (endMs - active.startedAt).clamp(1, 86400000);
+      final elapsedMs = (nowMs - active.startedAt).clamp(0, totalMs);
+      progress = elapsedMs / totalMs;
+      final remSec = ((endMs - nowMs) / 1000).ceil().clamp(0, 86400);
+      final hh = remSec ~/ 3600;
+      final mm = ((remSec % 3600) ~/ 60).toString().padLeft(2, '0');
+      final ss = (remSec % 60).toString().padLeft(2, '0');
+      timerText = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
+    } else {
+      timerText = _formatCompactMinutes(active.totalMinutes);
+      progress = 1.0;
+    }
+
+    return NowPlayingSessionHero(
+      trackTitle: active.title,
+      artistName: habit.name,
+      chatColor: habitColor,
+      timerText: timerText,
+      progress: progress,
+      isStopwatch: active.isStopwatch,
+      awaitingKeepGoing: awaiting,
+      onKeepGoing10: awaiting ? () => _handleKeepGoing(10) : null,
+      onStopOrFinish: awaiting
+          ? _handleCloseKeepGoingSession
+          : (active.isStopwatch
+              ? _handleFinishStopwatch
+              : _handleStopGymSession),
+    );
   }
 
   Widget _buildDailyGoalProgressStrip(

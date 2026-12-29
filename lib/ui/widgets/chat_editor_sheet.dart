@@ -56,6 +56,7 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
   late String _selectedColorId;
   late int _selectedGoal;
   late ChatTimerStyle _selectedStyle;
+  bool _isObsession = false;
   bool _saving = false;
   String? _error;
 
@@ -77,6 +78,13 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
     _selectedStyle = detected == ChatTimerStyle.deep
         ? ChatTimerStyle.deep
         : ChatTimerStyle.flexible;
+    if (existing != null) {
+      widget.db.getObsessionHabitId().then((id) {
+        if (mounted && id == existing.id) {
+          setState(() => _isObsession = true);
+        }
+      });
+    }
   }
 
   @override
@@ -126,6 +134,12 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
           calendarColorId: _selectedColorId,
           presets: presets,
         );
+        final currentObs = await widget.db.getObsessionHabitId();
+        if (_isObsession) {
+          await widget.db.setObsessionHabitId(habit.id);
+        } else if (currentObs == habit.id) {
+          await widget.db.setObsessionHabitId(null);
+        }
         if (mounted) {
           Navigator.of(context).pop(
             ChatEditorResult(saved: true, habitId: habit.id),
@@ -139,6 +153,9 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
           goal: _selectedGoal,
           presets: presets,
         );
+        if (_isObsession) {
+          await widget.db.setObsessionHabitId(created.id);
+        }
         if (mounted) {
           Navigator.of(context).pop(
             ChatEditorResult(saved: true, habitId: created.id),
@@ -409,6 +426,41 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                 ),
               ),
               const SizedBox(height: 10),
+              // Obsession vs Maintenance mode toggle
+              GestureDetector(
+                key: const Key('chat_obsession_toggle'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _isObsession = !_isObsession),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _isObsession
+                            ? CupertinoIcons.star_fill
+                            : CupertinoIcons.star,
+                        size: 16,
+                        color: _isObsession
+                            ? AppTheme.labelPrimary
+                            : AppTheme.labelTertiary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _isObsession
+                              ? 'Obsession chat ★ (rewarded on depth)'
+                              : 'Set as Obsession ★',
+                          style: AppTheme.footnote.copyWith(
+                            color: _isObsession
+                                ? AppTheme.labelPrimary
+                                : AppTheme.labelSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
