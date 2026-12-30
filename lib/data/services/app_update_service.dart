@@ -29,7 +29,7 @@ enum ApkInstallStatus {
 }
 
 class AppUpdateService {
-  static const String currentVersionFallback = '4.0.0';
+  static const String currentVersionFallback = '4.1.0';
   static const String githubLatestReleaseUrl =
       'https://api.github.com/repos/etreks/Zen-habit-/releases/latest';
   static const String netlifyReleaseFallbackUrl =
@@ -69,21 +69,32 @@ class AppUpdateService {
   /// Compares two semantic version strings (e.g. "1.2.0" vs "1.1.0").
   /// Returns > 0 if [a] is newer than [b], 0 if equal, < 0 if older.
   static int compareVersions(String a, String b) {
-    List<int> parse(String v) {
-      final cleaned = v.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first;
-      return cleaned
+    ({List<int> core, bool isPreRelease}) parse(String v) {
+      final noBuild =
+          v.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first;
+      final dashIdx = noBuild.indexOf('-');
+      final coreStr = dashIdx >= 0 ? noBuild.substring(0, dashIdx) : noBuild;
+      final core = coreStr
           .split('.')
-          .map((part) => int.tryParse(part.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+          .map(
+            (part) =>
+                int.tryParse(part.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0,
+          )
           .toList();
+      return (core: core, isPreRelease: dashIdx >= 0);
     }
 
     final pa = parse(a);
     final pb = parse(b);
-    final maxLen = pa.length > pb.length ? pa.length : pb.length;
+    final maxLen =
+        pa.core.length > pb.core.length ? pa.core.length : pb.core.length;
     for (var i = 0; i < maxLen; i++) {
-      final va = i < pa.length ? pa[i] : 0;
-      final vb = i < pb.length ? pb[i] : 0;
+      final va = i < pa.core.length ? pa.core[i] : 0;
+      final vb = i < pb.core.length ? pb.core[i] : 0;
       if (va != vb) return va.compareTo(vb);
+    }
+    if (pa.isPreRelease != pb.isPreRelease) {
+      return pa.isPreRelease ? -1 : 1;
     }
     return 0;
   }
@@ -133,7 +144,7 @@ class AppUpdateService {
           final name = (asset['name'] as String? ?? '').toLowerCase();
           final url = asset['browser_download_url'] as String?;
           if (!name.endsWith('.apk') || url == null || url.isEmpty) continue;
-          if (AppBrand.isNow) {
+          if (AppBrand.isNow || pkgName == 'com.zen.now') {
             if (name == 'now.apk' || name.contains('now')) {
               apkUrl = url;
               break;
@@ -147,7 +158,9 @@ class AppUpdateService {
             if (name == 'zen.apk' ||
                 name == 'zen.generalized.apk' ||
                 name == 'zen(generalized).apk' ||
-                (name.contains('zen') && !name.contains('personal'))) {
+                (name.contains('zen') &&
+                    !name.contains('personal') &&
+                    !name.contains('now'))) {
               apkUrl = url;
               break;
             }
@@ -170,9 +183,14 @@ class AppUpdateService {
 
   Future<AppUpdateInfo?> _checkNetlifyRelease() async {
     try {
-      final res = await _client
-          .get(Uri.parse(netlifyReleaseFallbackUrl))
-          .timeout(const Duration(seconds: 7));
+      final pkgName = await getInstalledPackageName();
+      final channel = (AppBrand.isNow || pkgName == 'com.zen.now')
+          ? 'now'
+          : (pkgName == 'com.satyampanwar.habitchats'
+              ? 'personal'
+              : 'generalized');
+      final uri = Uri.parse('$netlifyReleaseFallbackUrl?channel=$channel');
+      final res = await _client.get(uri).timeout(const Duration(seconds: 7));
       if (res.statusCode != 200) return null;
       final map = jsonDecode(res.body);
       if (map is! Map<String, dynamic>) return null;
@@ -200,22 +218,39 @@ class AppUpdateService {
     AppUpdateInfo info, {
     void Function(double progress)? onProgress,
   }) async {
+    File? apkFile;
+    IOSink? sink;
+    bool completedDownload = false;
     try {
+      final tempDir = await getTemporaryDirectory();
+      final safeVer = info.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+      apkFile = File(p.join(tempDir.path, 'zen_update_$safeVer.apk'));
+
+      // Clean up older cached update APKs to avoid wasting storage.
+      try {
+        for (final entry in tempDir.listSync()) {
+          if (entry is File &&
+              p.basename(entry.path).startsWith('zen_update_') &&
+              entry.path != apkFile.path) {
+            entry.deleteSync();
+          }
+        }
+      } catch (_) {}
+
       final request = http.Request('GET', Uri.parse(info.downloadUrl));
-      final response = await _client.send(request);
+      final response =
+          await _client.send(request).timeout(const Duration(seconds: 25));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return ApkInstallStatus.failed;
       }
 
-      final tempDir = await getTemporaryDirectory();
-      final safeVer = info.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
-      final apkFile = File(p.join(tempDir.path, 'zen_update_$safeVer.apk'));
-      final sink = apkFile.openWrite();
+      sink = apkFile.openWrite();
 
       final totalBytes = response.contentLength ?? 0;
       int received = 0;
 
-      await for (final chunk in response.stream) {
+      await for (final chunk
+          in response.stream.timeout(const Duration(seconds: 30))) {
         sink.add(chunk);
         received += chunk.length;
         if (totalBytes > 0 && onProgress != null) {
@@ -224,6 +259,8 @@ class AppUpdateService {
       }
       await sink.flush();
       await sink.close();
+      sink = null;
+      completedDownload = true;
 
       onProgress?.call(1.0);
       final status = await _channel.invokeMethod<String>(
@@ -239,6 +276,15 @@ class AppUpdateService {
       return ApkInstallStatus.failed;
     } catch (_) {
       return ApkInstallStatus.failed;
+    } finally {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      if (!completedDownload && apkFile != null && apkFile.existsSync()) {
+        try {
+          apkFile.deleteSync();
+        } catch (_) {}
+      }
     }
   }
 }

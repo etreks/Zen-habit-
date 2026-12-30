@@ -218,8 +218,10 @@ object NativeCalendarHelper {
         if (!hasCalendarPermission(context)) {
             throw SecurityException("Calendar permission not granted.")
         }
-        val calendarId = calendarIdStr.toLongOrNull() ?: return
-        val eventId = eventIdStr.toLongOrNull() ?: return
+        val calendarId = calendarIdStr.toLongOrNull()
+            ?: throw IllegalStateException("Invalid native calendarId: $calendarIdStr")
+        val eventId = eventIdStr.toLongOrNull()
+            ?: throw IllegalStateException("Invalid native eventId: $eventIdStr")
         val safeEnd = if (endEpochMs > startEpochMs) endEpochMs else startEpochMs + 60_000L
         val (colorKey, eventColor) = resolveEventColorKey(context, calendarId, colorId)
 
@@ -241,11 +243,16 @@ object NativeCalendarHelper {
         }
 
         val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-        context.contentResolver.update(updateUri, values, null, null)
+        val rowsUpdated = context.contentResolver.update(updateUri, values, null, null)
+        if (rowsUpdated <= 0) {
+            throw IllegalStateException("Calendar event $eventId no longer exists.")
+        }
     }
 
     fun deleteEvent(context: Context, eventIdStr: String) {
-        if (!hasCalendarPermission(context)) return
+        if (!hasCalendarPermission(context)) {
+            throw SecurityException("Calendar permission not granted.")
+        }
         val eventId = eventIdStr.toLongOrNull() ?: return
         val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
         context.contentResolver.delete(deleteUri, null, null)

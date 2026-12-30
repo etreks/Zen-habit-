@@ -117,7 +117,6 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     );
     if (picked == null || !mounted) return;
 
-    final noteCtrl = TextEditingController();
     final dateKey = HabitDateUtils.toLocalDateKey(picked);
     final formatted = DateFormat('MMM d').format(picked);
 
@@ -126,77 +125,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.36),
-      builder: (ctx) {
-        final bottom = MediaQuery.of(ctx).viewInsets.bottom;
-        return ZenGlassContainer(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          blurSigma: 26,
-          topBorderOnly: true,
-          showShadow: true,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(22, 16, 22, 22 + bottom),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Deadline · $formatted',
-                    style: AppBrand.isNow
-                        ? AppTheme.editorialItalic.copyWith(fontSize: 22)
-                        : AppTheme.title3,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('milestone_note_input'),
-                    controller: noteCtrl,
-                    autofocus: true,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: AppTheme.body,
-                    decoration: const InputDecoration(
-                      hintText: 'What should be done by this date?',
-                    ),
-                    onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.of(ctx).pop(null),
-                        child: Text(
-                          'Cancel',
-                          style: AppTheme.footnote
-                              .copyWith(color: AppTheme.labelSecondary),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        key: const Key('milestone_confirm_button'),
-                        onPressed: () =>
-                            Navigator.of(ctx).pop(noteCtrl.text.trim()),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.labelPrimary,
-                          foregroundColor: AppTheme.systemBackground,
-                          shape: const StadiumBorder(),
-                        ),
-                        child: Text(
-                          'Add',
-                          style: AppTheme.headline.copyWith(
-                            fontSize: 13.5,
-                            color: AppTheme.systemBackground,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (_) => _MilestoneNoteSheet(formattedDate: formatted),
     );
 
     if (note == null || !mounted) return;
@@ -368,9 +297,15 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
   @override
   Widget build(BuildContext context) {
     Theme.of(context);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: AppTheme.systemOverlayStyle,
-      child: Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _popWith();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.systemOverlayStyle,
+        child: Scaffold(
         backgroundColor: AppTheme.systemBackground,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -465,7 +400,10 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                 Text(
                                   'Tracker',
                                   style: AppTheme.body.copyWith(
+                                    fontFamily: AppTheme.headingFont,
                                     fontSize: 14.5,
+                                    height: 1.3,
+                                    fontWeight: FontWeight.w400,
                                     color: AppTheme.labelSecondary,
                                   ),
                                 ),
@@ -484,8 +422,10 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                               children: [
                                 Text(
                                   'Bottlenecks',
-                                  style: AppTheme.headline.copyWith(
+                                  style: AppTheme.body.copyWith(
+                                    fontFamily: AppTheme.headingFont,
                                     fontSize: 14.5,
+                                    height: 1.3,
                                     fontWeight: FontWeight.w500,
                                     color: AppTheme.labelPrimary,
                                   ),
@@ -509,14 +449,17 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
             Expanded(
               child: SafeArea(
                 top: false,
-                child: SingleChildScrollView(
+                child: CustomScrollView(
                   physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
-                  padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                       // Big 24px underlined bottleneck title (Row 8)
                       TextField(
                         key: const Key('bottleneck_title_input'),
@@ -528,18 +471,12 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                         style: AppBrand.isNow
                             ? AppTheme.editorialItalic.copyWith(
                                 fontSize: 30,
-                                decoration: TextDecoration.underline,
-                                decorationColor: AppTheme.labelPrimary,
-                                decorationThickness: 1.5,
                               )
                             : AppTheme.title2.copyWith(
                                 fontSize: 24,
                                 fontWeight: FontWeight.w500,
                                 letterSpacing: -0.55,
                                 height: 1.28,
-                                decoration: TextDecoration.underline,
-                                decorationColor: AppTheme.labelPrimary,
-                                decorationThickness: 1.6,
                               ),
                         decoration: InputDecoration(
                           hintText: 'Untitled bottleneck',
@@ -683,17 +620,9 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                         ],
                       ),
 
-                      // Pure whitespace separation before Deadlines (ZERO divider lines!)
-                      const SizedBox(height: 32),
+                      // Pure whitespace separation before milestones / + Add deadline (ZERO divider lines!)
+                      const SizedBox(height: 28),
 
-                      Text(
-                        'Deadlines',
-                        style: AppTheme.caption1.copyWith(
-                          fontSize: 12.5,
-                          color: AppTheme.labelSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
                       for (int i = 0; i < _milestones.length; i++) ...[
                         _MilestoneEditorRow(
                           milestone: _milestones[i],
@@ -737,29 +666,138 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                           ),
                         ),
                       ),
-
-                      if (_isEditing) ...[
-                        const SizedBox(height: 44),
-                        Center(
-                          child: TextButton(
-                            key: const Key('bottleneck_delete_button'),
-                            onPressed: _confirmDelete,
-                            child: Text(
-                              'Delete bottleneck',
-                              style: AppTheme.caption1.copyWith(
-                                fontSize: 13,
-                                color: AppTheme.labelSecondary,
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_isEditing)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 24, bottom: 20),
+                            child: TextButton(
+                              key: const Key('bottleneck_delete_button'),
+                              onPressed: _confirmDelete,
+                              child: Text(
+                                'Delete bottleneck',
+                                style: AppTheme.caption1.copyWith(
+                                  fontSize: 13,
+                                  color: AppTheme.labelSecondary,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ],
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
             ),
           ],
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+class _MilestoneNoteSheet extends StatefulWidget {
+  final String formattedDate;
+
+  const _MilestoneNoteSheet({required this.formattedDate});
+
+  @override
+  State<_MilestoneNoteSheet> createState() => _MilestoneNoteSheetState();
+}
+
+class _MilestoneNoteSheetState extends State<_MilestoneNoteSheet> {
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return ZenGlassContainer(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      blurSigma: 26,
+      topBorderOnly: true,
+      showShadow: true,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(22, 16, 22, 22 + bottom),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Deadline · ${widget.formattedDate}',
+                style: AppBrand.isNow
+                    ? AppTheme.editorialItalic.copyWith(fontSize: 22)
+                    : AppTheme.title3,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('milestone_note_input'),
+                controller: _noteCtrl,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 6,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                textCapitalization: TextCapitalization.sentences,
+                style: AppTheme.body,
+                decoration: const InputDecoration(
+                  hintText: 'What should be done by this date?',
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(null),
+                    child: Text(
+                      'Cancel',
+                      style: AppTheme.footnote
+                          .copyWith(color: AppTheme.labelSecondary),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const Key('milestone_confirm_button'),
+                    onPressed: () =>
+                        Navigator.of(context).pop(_noteCtrl.text.trim()),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.labelPrimary,
+                      foregroundColor: AppTheme.systemBackground,
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Text(
+                      'Add',
+                      style: AppTheme.headline.copyWith(
+                        fontSize: 13.5,
+                        color: AppTheme.systemBackground,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

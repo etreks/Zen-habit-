@@ -106,8 +106,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Clean minimalist layout'), findsOneWidget);
 
-      // 2nd tap on already-expanded bottleneck opens BottleneckPageScreen (Screen 4)
+      // Tapping the title while expanded closes the toggle; re-expand and tap notes to open editor
       await tester.tap(bnToggle);
+      await tester.pumpAndSettle();
+      expect(find.text('Clean minimalist layout'), findsNothing);
+
+      await tester.tap(bnToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clean minimalist layout'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bottleneck_title_input')), findsOneWidget);
       expect(find.byKey(const Key('bottleneck_editor_tab_tracker')),
@@ -117,13 +123,14 @@ void main() {
       expect(find.byKey(const Key('bottleneck_add_photo_button')),
           findsOneWidget);
       expect(find.text('Deep Work'), findsOneWidget);
-      expect(find.text('Deadlines'), findsOneWidget);
+      expect(find.text('Deadlines'), findsNothing);
+      expect(find.text('+ Add deadline'), findsOneWidget);
       expect(find.text('Edited today'), findsNothing);
       await tester.tap(find.byKey(const Key('bottleneck_save_button')));
       await tester.pumpAndSettle();
 
-      // Re-open Note Editor and verify tapping chevron back returns straight to Home!
-      await tester.tap(bnToggle);
+      // Re-open Note Editor via tapping notes and verify tapping chevron back returns straight to Home!
+      await tester.tap(find.text('Clean minimalist layout'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bottleneck_back_home_button')),
           findsOneWidget);
@@ -147,7 +154,7 @@ void main() {
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
-      // Screen 7 (Settings): Zen 4.0.0, no "active" count beside Chats
+      // Screen 7 (Settings): Zen 4.1.0, no "active" count beside Chats
       await tester.tap(find.byKey(const Key('home_settings_button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('active'), findsNothing);
@@ -156,7 +163,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 4.0.0'), findsOneWidget);
+      expect(find.text('Zen 4.1.0'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());

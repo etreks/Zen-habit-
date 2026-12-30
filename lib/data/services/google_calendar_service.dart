@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 
@@ -200,7 +201,7 @@ class NativeAndroidCalendarGateway implements CalendarRemoteGateway {
       'description': spec.description,
       'startEpochMs': startMs,
       'endEpochMs': endMs,
-      'colorId': spec.colorId,
+      'colorId': GoogleCalendarColors.byId(spec.colorId).googleEventColorId,
       'isAllDay': spec.isAllDay,
     };
   }
@@ -394,18 +395,34 @@ class GoogleCalendarService {
             continue;
           }
           final spec = CalendarEventSpec.fromPayloadJson(link.payloadJson);
+          final targetCalId = (link.calendarId != null &&
+                  link.calendarId!.isNotEmpty)
+              ? link.calendarId!
+              : calendarId;
           if (link.googleEventId != null && link.googleEventId!.isNotEmpty) {
-            await gateway.updateEvent(
-              calendarId,
-              link.googleEventId!,
-              spec,
-            );
-            await db.markCalendarLinkSynced(
-              linkId: link.id,
-              googleEventId: link.googleEventId!,
-              calendarId: calendarId,
-              now: current,
-            );
+            try {
+              await gateway.updateEvent(
+                targetCalId,
+                link.googleEventId!,
+                spec,
+              );
+              await db.markCalendarLinkSynced(
+                linkId: link.id,
+                googleEventId: link.googleEventId!,
+                calendarId: targetCalId,
+                now: current,
+              );
+            } catch (_) {
+              // Event may have been deleted externally or live on an older device:
+              // recreate it cleanly in the active calendar.
+              final recreatedId = await gateway.createEvent(calendarId, spec);
+              await db.markCalendarLinkSynced(
+                linkId: link.id,
+                googleEventId: recreatedId,
+                calendarId: calendarId,
+                now: current,
+              );
+            }
           } else {
             final eventId = await gateway.createEvent(calendarId, spec);
             await db.markCalendarLinkSynced(

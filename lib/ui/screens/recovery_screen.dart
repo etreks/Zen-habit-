@@ -41,18 +41,22 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
       );
       await File(outPath).writeAsString(jsonStr);
 
-      setState(() {
-        _exportedJsonPreview = jsonStr;
-        _statusNote = 'Exported backup JSON to $outPath';
-      });
+      if (mounted) {
+        setState(() {
+          _exportedJsonPreview = jsonStr;
+          _statusNote = 'Exported backup JSON to $outPath';
+        });
+      }
 
       try {
         await Share.shareXFiles([XFile(outPath)], text: 'Habit Chats Data Export');
       } catch (_) {}
     } catch (e) {
-      setState(() {
-        _statusNote = 'Export failed: $e';
-      });
+      if (mounted) {
+        setState(() {
+          _statusNote = 'Export failed: $e';
+        });
+      }
     }
   }
 

@@ -15,13 +15,7 @@ Future<void> main() async {
   AppBrand.current = AppVariant.zen;
   await NotificationService.instance.initialize();
   final initResult = await DatabaseManager.initialize();
-  if (initResult.isReady && initResult.database != null) {
-    final savedTheme =
-        await initResult.database!.getSetting(AppTheme.themeModeSettingKey);
-    AppTheme.setThemeMode(
-      savedTheme == 'light' ? ThemeMode.light : ThemeMode.dark,
-    );
-  }
+  AppTheme.setThemeMode(ThemeMode.dark);
   SystemChrome.setSystemUIOverlayStyle(AppTheme.systemOverlayStyle);
   runApp(HabitChatsApp(initialResult: initResult));
 }
@@ -82,9 +76,7 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
           saved == 'dark' ? ThemeMode.dark : ThemeMode.light,
         );
       } else {
-        AppTheme.setThemeMode(
-          saved == 'light' ? ThemeMode.light : ThemeMode.dark,
-        );
+        AppTheme.setThemeMode(ThemeMode.dark);
       }
     } catch (_) {}
   }

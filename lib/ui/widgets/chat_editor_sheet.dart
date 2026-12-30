@@ -6,6 +6,7 @@ import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/default_habits.dart';
+import 'package:habit_chats/data/services/notification_service.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
@@ -60,6 +61,7 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
   late String _selectedColorId;
   late int _selectedGoal;
   late ChatTimerStyle _selectedStyle;
+  bool _timerStyleTouched = false;
   Set<String> _occupiedColorIds = {};
   bool _usingCustomGoal = false;
   bool _isObsession = false;
@@ -161,13 +163,14 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
     });
 
     try {
-      final presets = DefaultHabits.presetsForStyle(
-        _selectedStyle,
-        goal: _selectedGoal,
-      );
-
       if (_isEditing) {
         final habit = widget.existingHabit!;
+        final updatedPresets = (habit.type == 'timed' && _timerStyleTouched)
+            ? DefaultHabits.presetsForStyle(
+                _selectedStyle,
+                goal: _selectedGoal,
+              )
+            : null;
         await widget.db.updateHabitDetails(
           id: habit.id,
           name: name,
@@ -175,7 +178,7 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
           goal: _selectedGoal,
           defaultSessionTitle: name,
           calendarColorId: _selectedColorId,
-          presets: presets,
+          presets: updatedPresets,
         );
         final currentObs = await widget.db.getObsessionHabitId();
         if (_isObsession) {
@@ -189,6 +192,10 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
           );
         }
       } else {
+        final presets = DefaultHabits.presetsForStyle(
+          _selectedStyle,
+          goal: _selectedGoal,
+        );
         final created = await widget.db.createCustomHabit(
           name: name,
           purpose: bio,
@@ -261,7 +268,12 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
     );
 
     if (confirmed == true) {
+      if (!mounted) return;
       setState(() => _saving = true);
+      final active = await widget.db.getActiveOrKeepGoingSession(habit.id);
+      if (active != null) {
+        await NotificationService.instance.cancelSessionNotification(active.id);
+      }
       await widget.db.deleteCustomHabit(habit.id);
       await ZenAccountService(db: widget.db).recordDeletedChatId(habit.id);
       if (mounted) {
@@ -446,8 +458,8 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
               ),
               const SizedBox(height: 14),
               Wrap(
-                spacing: 14,
-                runSpacing: 14,
+                spacing: 12,
+                runSpacing: 12,
                 children: GoogleCalendarColors.presets.map((opt) {
                   final occupied = _occupiedColorIds.contains(opt.id);
                   final selected = opt.id == _selectedColorId;
@@ -462,8 +474,8 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                               setState(() => _selectedColorId = opt.id);
                             },
                       child: SizedBox(
-                        width: 34,
-                        height: 34,
+                        width: 32,
+                        height: 32,
                         child: Stack(
                           clipBehavior: Clip.none,
                           alignment: Alignment.center,
@@ -475,11 +487,34 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                                 duration: const Duration(milliseconds: 160),
                                 scale: selected && !occupied ? 1.06 : 1.0,
                                 child: Container(
-                                  width: 30,
-                                  height: 30,
+                                  width: 28,
+                                  height: 28,
                                   decoration: BoxDecoration(
-                                    color: opt.color,
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        Color.lerp(
+                                          opt.color,
+                                          Colors.white,
+                                          0.22,
+                                        )!,
+                                        opt.color,
+                                        Color.lerp(
+                                          opt.color,
+                                          Colors.black,
+                                          0.14,
+                                        )!,
+                                      ],
+                                      stops: const [0.0, 0.5, 1.0],
+                                    ),
                                     shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.24,
+                                      ),
+                                      width: 0.75,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -658,36 +693,44 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                 ),
               ],
 
-              const SizedBox(height: 28),
+              if (!_isEditing || widget.existingHabit!.type == 'timed') ...[
+                const SizedBox(height: 28),
 
-              // Timer style selector (lineless Row 8)
-              Text(
-                'Timer blocks',
-                style: AppTheme.subheadline.copyWith(
-                  fontSize: 13,
-                  color: AppTheme.labelSecondary,
+                // Timer style selector (lineless Row 8)
+                Text(
+                  'Timer blocks',
+                  style: AppTheme.subheadline.copyWith(
+                    fontSize: 13,
+                    color: AppTheme.labelSecondary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              _TimerStyleOption(
-                title: 'Short blocks + Stopwatch',
-                subtitle: '10m · 20m · 30m · 40m · Stopwatch',
-                selected: _selectedStyle == ChatTimerStyle.flexible,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _selectedStyle = ChatTimerStyle.flexible);
-                },
-              ),
-              const SizedBox(height: 4),
-              _TimerStyleOption(
-                title: 'Deep blocks + Stopwatch',
-                subtitle: '25m · 45m · 60m · 90m · Stopwatch',
-                selected: _selectedStyle == ChatTimerStyle.deep,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _selectedStyle = ChatTimerStyle.deep);
-                },
-              ),
+                const SizedBox(height: 10),
+                _TimerStyleOption(
+                  title: 'Short blocks + Stopwatch',
+                  subtitle: '10m · 20m · 30m · 40m · Stopwatch',
+                  selected: _selectedStyle == ChatTimerStyle.flexible,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _selectedStyle = ChatTimerStyle.flexible;
+                      _timerStyleTouched = true;
+                    });
+                  },
+                ),
+                const SizedBox(height: 4),
+                _TimerStyleOption(
+                  title: 'Deep blocks + Stopwatch',
+                  subtitle: '25m · 45m · 60m · 90m · Stopwatch',
+                  selected: _selectedStyle == ChatTimerStyle.deep,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _selectedStyle = ChatTimerStyle.deep;
+                      _timerStyleTouched = true;
+                    });
+                  },
+                ),
+              ],
 
               const SizedBox(height: 16),
 

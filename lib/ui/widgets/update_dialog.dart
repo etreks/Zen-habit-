@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/data/services/app_update_service.dart';
 
@@ -51,15 +52,17 @@ class _AppUpdateSheetBodyState extends State<_AppUpdateSheetBody> {
       },
     );
     if (!mounted) return;
+    if (status == ApkInstallStatus.started) {
+      Navigator.of(context).pop();
+      return;
+    }
     setState(() {
       _downloading = false;
       if (status == ApkInstallStatus.needsPermission) {
         _statusMessage =
-            'Allow "Install unknown apps" for Zen, then tap Update again.';
-      } else if (status == ApkInstallStatus.failed) {
-        _statusMessage = 'Download failed. Check your connection and retry.';
+            'Allow "Install unknown apps" for ${AppBrand.appName}, then tap Update again.';
       } else {
-        Navigator.of(context).pop();
+        _statusMessage = 'Download failed. Check your connection and retry.';
       }
     });
   }
@@ -67,7 +70,9 @@ class _AppUpdateSheetBodyState extends State<_AppUpdateSheetBody> {
   @override
   Widget build(BuildContext context) {
     final pct = (_progress * 100).round();
-    return Container(
+    return PopScope(
+      canPop: !_downloading,
+      child: Container(
       decoration: BoxDecoration(
         color: AppTheme.systemBackground,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -91,7 +96,7 @@ class _AppUpdateSheetBodyState extends State<_AppUpdateSheetBody> {
             ),
             const SizedBox(height: 18),
             Text(
-              'Zen ${widget.info.version} is ready',
+              '${AppBrand.appName} ${widget.info.version} is ready',
               style: AppTheme.title2,
             ),
             const SizedBox(height: 8),
@@ -168,6 +173,7 @@ class _AppUpdateSheetBodyState extends State<_AppUpdateSheetBody> {
             ],
           ],
         ),
+      ),
       ),
     );
   }

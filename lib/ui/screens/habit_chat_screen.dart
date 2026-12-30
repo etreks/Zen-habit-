@@ -46,6 +46,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   List<RepLog> _repLogs = [];
   Session? _activeSession;
   int? _activeStopwatchBlockStartMs;
+  bool _tickInFlight = false;
 
   List<BottleneckItem> _bottlenecks = [];
   Map<String, int> _bottleneckMinutes = {};
@@ -53,6 +54,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   final Set<String> _expandedSessionIds = {};
   bool _didInitialScrollToToday = false;
   String? _selectedBottleneckId;
+  String? _pinnedBottleneckId;
   _ChatSection _section = _ChatSection.tracker;
 
   late TextEditingController _sessionTitleController;
@@ -128,8 +130,12 @@ class _HabitChatScreenState extends State<HabitChatScreen>
 
   Future<void> _loadInitial() async {
     await widget.db.reconcileExpiredTimedSessions();
+    final prevHabit = _habit;
     final habit = await widget.db.getHabitById(widget.habitId);
-    if (habit == null) return;
+    if (habit == null) {
+      if (mounted) Navigator.of(context).maybePop();
+      return;
+    }
 
     final allHabits = await widget.db.getAllHabits();
     final habitsById = {for (final h in allHabits) h.id: h};
@@ -140,7 +146,10 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         await widget.db.getLastSelectedBottleneckId(habit.id);
 
     final presets = _parsePresets(habit.presetsJson);
-    if (_sessionTitleController.text.isEmpty) {
+    if (_sessionTitleController.text.isEmpty ||
+        (prevHabit != null &&
+            _sessionTitleController.text.trim() ==
+                prevHabit.defaultSessionTitle.trim())) {
       _sessionTitleController.text = habit.defaultSessionTitle;
     }
 
@@ -149,7 +158,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         _habit = habit;
         _habitsById = habitsById;
         _selectedBottleneckId = lastBottleneckId;
-        if (presets.isNotEmpty) {
+        if (presets.isNotEmpty && !presets.contains(_selectedPreset)) {
           _selectedPreset = presets.first;
         }
         if (subs.isNotEmpty && _selectedSubHabitId == null) {
@@ -178,14 +187,20 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   }
 
   Future<void> _onTick() async {
-    if (!mounted || _habit == null) return;
+    if (!mounted || _habit == null || _tickInFlight) return;
     if (_habit!.type != 'timed') return;
 
-    if (_activeSession != null) {
-      final prevStatus = _activeSession!.status;
+    final prevSession = _activeSession;
+    if (prevSession == null) return;
+
+    _tickInFlight = true;
+    try {
+      final prevStatus = prevSession.status;
       await widget.db.reconcileExpiredTimedSessions();
+      if (!mounted || _habit == null) return;
       final latestActive =
           await widget.db.getActiveOrKeepGoingSession(_habit!.id);
+      if (!mounted) return;
       if (latestActive?.status != _activeSession?.status ||
           latestActive?.id != _activeSession?.id) {
         if (prevStatus == 'running' &&
@@ -194,11 +209,11 @@ class _HabitChatScreenState extends State<HabitChatScreen>
           unawaited(_triggerHapticComplete());
           unawaited(
             NotificationService.instance.cancelOngoingNotification(
-              _activeSession!.id,
+              prevSession.id,
             ),
           );
           unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
+          unawaited(_accountService.syncNow());
         }
         await _refreshMessages(scrollToBottom: true);
       } else {
@@ -206,6 +221,8 @@ class _HabitChatScreenState extends State<HabitChatScreen>
           _activeSession = latestActive;
         });
       }
+    } finally {
+      _tickInFlight = false;
     }
   }
 
@@ -231,13 +248,18 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         !bottlenecks.any((b) => b.id == validSelectedId && !b.isOvercome)) {
       validSelectedId = null;
     }
+    var validPinnedId = await widget.db.getPinnedBottleneckId(habit.id);
+    if (validPinnedId != null &&
+        !bottlenecks.any((b) => b.id == validPinnedId && !b.isOvercome)) {
+      validPinnedId = null;
+    }
 
     if (habit.type == 'timed') {
       final sessions = await widget.db.getSessionsForHabit(habit.id);
       final sessionNotes = await widget.db.getSessionNotesForHabit(habit.id);
       final active = await widget.db.getActiveOrKeepGoingSession(habit.id);
       int? stopwatchBlockStart;
-      if (active != null && active.isStopwatch) {
+      if (active != null) {
         final blocks = await widget.db.getBlocksForSession(active.id);
         if (blocks.isNotEmpty) {
           stopwatchBlockStart = blocks.last.startedAt;
@@ -254,6 +276,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
           _bottlenecks = bottlenecks;
           _bottleneckMinutes = bottleneckMinutes;
           _selectedBottleneckId = validSelectedId;
+          _pinnedBottleneckId = validPinnedId;
         });
       }
     } else {
@@ -266,6 +289,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
           _bottlenecks = bottlenecks;
           _bottleneckMinutes = bottleneckMinutes;
           _selectedBottleneckId = validSelectedId;
+          _pinnedBottleneckId = validPinnedId;
         });
       }
     }
@@ -505,34 +529,40 @@ class _HabitChatScreenState extends State<HabitChatScreen>
 
   Future<void> _handleFinishStopwatch() async {
     final active = _activeSession;
-    if (active == null) return;
-
-    await widget.db.finishStopwatchSession(sessionId: active.id);
-    await NotificationService.instance.cancelSessionNotification(active.id);
-    await _refreshMessages(scrollToBottom: true);
-    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-    unawaited(widget.calendarService.syncAll());
+    if (active == null || _isSubmittingTimedAction) return;
+    _isSubmittingTimedAction = true;
+    try {
+      await widget.db.finishStopwatchSession(sessionId: active.id);
+      await NotificationService.instance.cancelSessionNotification(active.id);
+      await _refreshMessages(scrollToBottom: true);
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+      unawaited(_accountService.syncNow());
+      unawaited(widget.calendarService.syncAll());
+    } finally {
+      _isSubmittingTimedAction = false;
+    }
   }
 
   Future<void> _handleStopGymSession() async {
     final active = _activeSession;
-    if (active == null) return;
+    if (active == null || _isSubmittingTimedAction) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final blockStartMs = _activeStopwatchBlockStartMs ?? active.startedAt;
     final elapsedSec =
-        ((nowMs - active.startedAt) / 1000).clamp(0, 86400).toInt();
+        ((nowMs - blockStartMs) / 1000).clamp(0, 86400).toInt();
     final elapsedMin = elapsedSec ~/ 60;
     final remSec = elapsedSec % 60;
     final saveMins = elapsedMin < 1 ? 1 : (elapsedSec / 60).round();
     final elapsedText = elapsedMin >= 60
         ? '${elapsedMin ~/ 60}h ${elapsedMin % 60}m'
         : '${elapsedMin}m ${remSec}s';
+    final chatTitle = _habit?.name ?? 'Focus';
 
     final action = await showCupertinoModalPopup<String>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
-        title: const Text('Stop Gym Session?'),
+        title: Text('Stop $chatTitle Session?'),
         message: Text('Elapsed so far: $elapsedText'),
         actions: [
           CupertinoActionSheetAction(
@@ -554,21 +584,28 @@ class _HabitChatScreenState extends State<HabitChatScreen>
       ),
     );
 
-    if (action == 'save') {
-      await widget.db.stopTimedSessionEarly(sessionId: active.id);
-      await NotificationService.instance.cancelSessionNotification(active.id);
-      await _refreshMessages(scrollToBottom: true);
-      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-      unawaited(widget.calendarService.syncAll());
+    if (action == null || !mounted || _isSubmittingTimedAction) return;
+    _isSubmittingTimedAction = true;
+    try {
+      if (action == 'save') {
+        await widget.db.stopTimedSessionEarly(sessionId: active.id);
+        await NotificationService.instance.cancelSessionNotification(active.id);
+        await _refreshMessages(scrollToBottom: true);
+        unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+        unawaited(_accountService.syncNow());
+        unawaited(widget.calendarService.syncAll());
       } else if (action == 'discard') {
-      await widget.db.discardTimedSession(sessionId: active.id);
-      await NotificationService.instance.cancelSessionNotification(active.id);
-      await _refreshMessages(scrollToBottom: true);
-      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-      unawaited(widget.calendarService.syncAll());
+        await widget.db.discardTimedSession(sessionId: active.id);
+        await _accountService.recordDeletedSessionId(active.id);
+        await NotificationService.instance.cancelSessionNotification(active.id);
+        await _refreshMessages(scrollToBottom: true);
+        unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+        unawaited(_accountService.syncNow());
+        unawaited(widget.calendarService.syncAll());
       }
+    } finally {
+      _isSubmittingTimedAction = false;
+    }
   }
 
   Future<void> _handleKeepGoing(
@@ -577,62 +614,72 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   }) async {
     final active = _activeSession;
     final habit = _habit;
-    if (active == null || habit == null) return;
+    if (active == null || habit == null || _isSubmittingTimedAction) return;
+    _isSubmittingTimedAction = true;
+    try {
+      await NotificationService.instance.cancelSessionNotification(active.id);
+      final result = await widget.db.keepGoingSession(
+        sessionId: active.id,
+        additionalMinutes: additionalMinutes,
+        isStopwatch: isStopwatch,
+      );
 
-    await NotificationService.instance.cancelSessionNotification(active.id);
-    final result = await widget.db.keepGoingSession(
-      sessionId: active.id,
-      additionalMinutes: additionalMinutes,
-      isStopwatch: isStopwatch,
-    );
+      if (isStopwatch) {
+        final blocks = await widget.db.getBlocksForSession(result.session.id);
+        final blockStartMs = blocks.isNotEmpty
+            ? blocks.last.startedAt
+            : result.session.startedAt;
+        await NotificationService.instance.showOngoingStopwatchNotification(
+          sessionId: result.session.id,
+          habitId: habit.id,
+          habitName: habit.name,
+          sessionTitle: result.session.title,
+          startedAt: DateTime.fromMillisecondsSinceEpoch(blockStartMs),
+        );
+      } else if (result.session.activeBlockEndAt != null) {
+        final targetEnd = DateTime.fromMillisecondsSinceEpoch(
+          result.session.activeBlockEndAt!,
+        );
+        await NotificationService.instance.showOngoingCountdownNotification(
+          sessionId: result.session.id,
+          habitId: habit.id,
+          habitName: habit.name,
+          sessionTitle: result.session.title,
+          targetEndAt: targetEnd,
+        );
+        await NotificationService.instance.scheduleBlockEndNotification(
+          sessionId: result.session.id,
+          habitId: habit.id,
+          habitName: habit.name,
+          sessionTitle: result.session.title,
+          targetEndAt: targetEnd,
+          totalSessionMinutes: result.session.totalMinutes,
+          blockMinutes: additionalMinutes,
+        );
+      }
 
-    if (isStopwatch) {
-      final blocks = await widget.db.getBlocksForSession(result.session.id);
-      final blockStartMs =
-          blocks.isNotEmpty ? blocks.last.startedAt : result.session.startedAt;
-      await NotificationService.instance.showOngoingStopwatchNotification(
-        sessionId: result.session.id,
-        habitId: habit.id,
-        habitName: habit.name,
-        sessionTitle: result.session.title,
-        startedAt: DateTime.fromMillisecondsSinceEpoch(blockStartMs),
-      );
-    } else if (result.session.activeBlockEndAt != null) {
-      final targetEnd = DateTime.fromMillisecondsSinceEpoch(
-        result.session.activeBlockEndAt!,
-      );
-      await NotificationService.instance.showOngoingCountdownNotification(
-        sessionId: result.session.id,
-        habitId: habit.id,
-        habitName: habit.name,
-        sessionTitle: result.session.title,
-        targetEndAt: targetEnd,
-      );
-      await NotificationService.instance.scheduleBlockEndNotification(
-        sessionId: result.session.id,
-        habitId: habit.id,
-        habitName: habit.name,
-        sessionTitle: result.session.title,
-        targetEndAt: targetEnd,
-        totalSessionMinutes: result.session.totalMinutes,
-        blockMinutes: additionalMinutes,
-      );
+      await _refreshMessages(scrollToBottom: true);
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+      unawaited(_accountService.syncNow());
+      unawaited(widget.calendarService.syncAll());
+    } finally {
+      _isSubmittingTimedAction = false;
     }
-
-    await _refreshMessages(scrollToBottom: true);
-    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-    unawaited(widget.calendarService.syncAll());
   }
 
   Future<void> _handleCloseKeepGoingSession() async {
     final active = _activeSession;
-    if (active == null) return;
-    await widget.db.closeSession(active.id);
-    await NotificationService.instance.cancelSessionNotification(active.id);
-    await _refreshMessages();
-    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
+    if (active == null || _isSubmittingTimedAction) return;
+    _isSubmittingTimedAction = true;
+    try {
+      await widget.db.closeSession(active.id);
+      await NotificationService.instance.cancelSessionNotification(active.id);
+      await _refreshMessages();
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+      unawaited(_accountService.syncNow());
+    } finally {
+      _isSubmittingTimedAction = false;
+    }
   }
 
   Future<void> _handleQuickLogReps(int reps) async {
@@ -828,6 +875,15 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                   bottlenecks: _bottlenecks,
                   dedicatedMinutesById: _bottleneckMinutes,
                   selectedBottleneckId: _selectedBottleneckId,
+                  pinnedBottleneckId: _pinnedBottleneckId,
+                  onTogglePin: (item, pin) async {
+                    await widget.db.setPinnedBottleneckId(
+                      habit.id,
+                      pin ? item.id : null,
+                    );
+                    await _refreshMessages();
+                    unawaited(_accountService.syncNow());
+                  },
                   onReturnHome: () {
                     if (mounted) Navigator.of(context).maybePop();
                   },
@@ -884,10 +940,11 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                       habitId: habit.id,
                       bottleneckId: item.id,
                     );
+                    await _accountService.recordDeletedBottleneckId(item.id);
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-                                  },
+                    unawaited(_accountService.syncNow());
+                  },
                   onFocusNow: (item) async {
                     await _selectBottleneck(item.id);
                     if (mounted) {
@@ -931,8 +988,9 @@ class _HabitChatScreenState extends State<HabitChatScreen>
       timerText = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
     } else if (!awaiting) {
       final endMs = active.activeBlockEndAt ?? nowMs;
-      final totalMs = (endMs - active.startedAt).clamp(1, 86400000);
-      final elapsedMs = (nowMs - active.startedAt).clamp(0, totalMs);
+      final blockStartMs = _activeStopwatchBlockStartMs ?? active.startedAt;
+      final totalMs = (endMs - blockStartMs).clamp(1, 86400000);
+      final elapsedMs = (nowMs - blockStartMs).clamp(0, totalMs);
       progress = elapsedMs / totalMs;
       final remSec = ((endMs - nowMs) / 1000).ceil().clamp(0, 86400);
       final hh = remSec ~/ 3600;
@@ -1101,6 +1159,136 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     });
   }
 
+  Future<void> _openSessionActionsSheet(Session session) async {
+    HapticFeedback.mediumImpact();
+    final startTime = HabitDateUtils.formatTimeShort(
+      DateTime.fromMillisecondsSinceEpoch(session.startedAt),
+    );
+    final durationLabel = session.isStopwatch && session.status == 'running'
+        ? 'Stopwatch'
+        : '${session.totalMinutes}m';
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppTheme.secondarySystemBackground,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.separator,
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        session.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.headline.copyWith(
+                          fontSize: 15,
+                          color: AppTheme.labelPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '$durationLabel · $startTime',
+                      style: AppTheme.caption1.copyWith(
+                        color: AppTheme.labelSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  key: const Key('session_action_edit_note'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => Navigator.of(sheetCtx).pop('edit'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          CupertinoIcons.pencil,
+                          size: 18,
+                          color: AppTheme.labelPrimary,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          'Edit note',
+                          style: AppTheme.body.copyWith(
+                            fontSize: 15.5,
+                            color: AppTheme.labelPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (action == 'edit' && mounted) {
+      await _openEditSessionNoteSheet(session);
+    }
+  }
+
+  Future<void> _openEditSessionNoteSheet(Session session) async {
+    final startTime = HabitDateUtils.formatTimeShort(
+      DateTime.fromMillisecondsSinceEpoch(session.startedAt),
+    );
+    final initialNote = _sessionNotes[session.id] ?? '';
+
+    final savedText = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.secondarySystemBackground,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _SessionNoteEditorSheet(
+        title: '${session.title} · $startTime',
+        initialNote: initialNote,
+      ),
+    );
+
+    if (savedText == null || !mounted) return;
+    final trimmed = savedText.trim();
+    await widget.db.setSessionBottleneckNote(session.id, trimmed);
+    if (trimmed.isNotEmpty) {
+      _expandedSessionIds.add(session.id);
+    } else {
+      _expandedSessionIds.remove(session.id);
+    }
+    await _refreshMessages();
+    unawaited(_accountService.syncNow());
+  }
+
   Widget _buildTimedMessagesList(Habit habit, Color habitColor, String unit) {
     final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
     final pastSessions =
@@ -1147,6 +1335,8 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                             expanded: _expandedSessionIds.contains(session.id),
                             onToggleExpand: () =>
                                 _toggleSessionNote(session.id),
+                            onLongPress: () =>
+                                _openSessionActionsSheet(session),
                           ),
                       ],
                     ],
@@ -1207,6 +1397,8 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                                     _expandedSessionIds.contains(session.id),
                                 onToggleExpand: () =>
                                     _toggleSessionNote(session.id),
+                                onLongPress: () =>
+                                    _openSessionActionsSheet(session),
                               ),
                           ],
                         ),
@@ -1380,8 +1572,9 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         );
       } else {
         final targetEndMs = active.activeBlockEndAt ?? nowMs;
-        final totalBlockMs = (targetEndMs - active.startedAt).clamp(1, 86400000);
-        final elapsedMs = (nowMs - active.startedAt).clamp(0, totalBlockMs);
+        final blockStartMs = _activeStopwatchBlockStartMs ?? active.startedAt;
+        final totalBlockMs = (targetEndMs - blockStartMs).clamp(1, 86400000);
+        final elapsedMs = (nowMs - blockStartMs).clamp(0, totalBlockMs);
         final progress = elapsedMs / totalBlockMs;
         final remainingSec =
             ((targetEndMs - nowMs) / 1000).ceil().clamp(0, 86400);
@@ -1896,6 +2089,7 @@ class _ZenSlidingSectionSwitcher extends StatelessWidget {
           )!;
 
           return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               GestureDetector(
                 key: const Key('chat_tab_tracker'),
@@ -1907,10 +2101,9 @@ class _ZenSlidingSectionSwitcher extends StatelessWidget {
                     Text(
                       trackerLabel,
                       style: AppTheme.body.copyWith(
-                        fontFamily: progress < 0.5
-                            ? AppTheme.headingFont
-                            : AppTheme.bodyFont,
+                        fontFamily: AppTheme.headingFont,
                         fontSize: 14.5,
+                        height: 1.3,
                         fontWeight:
                             progress < 0.5 ? FontWeight.w500 : FontWeight.w400,
                         color: trackerColor,
@@ -1939,10 +2132,9 @@ class _ZenSlidingSectionSwitcher extends StatelessWidget {
                     Text(
                       bottlenecksLabel,
                       style: AppTheme.body.copyWith(
-                        fontFamily: progress >= 0.5
-                            ? AppTheme.headingFont
-                            : AppTheme.bodyFont,
+                        fontFamily: AppTheme.headingFont,
                         fontSize: 14.5,
+                        height: 1.3,
                         fontWeight:
                             progress >= 0.5 ? FontWeight.w500 : FontWeight.w400,
                         color: bottlenecksColor,
@@ -1996,6 +2188,7 @@ class _TimedSessionBubble extends StatelessWidget {
   final String? noteText;
   final bool expanded;
   final VoidCallback? onToggleExpand;
+  final VoidCallback? onLongPress;
 
   const _TimedSessionBubble({
     super.key,
@@ -2004,6 +2197,7 @@ class _TimedSessionBubble extends StatelessWidget {
     this.noteText,
     this.expanded = false,
     this.onToggleExpand,
+    this.onLongPress,
   });
 
   @override
@@ -2024,6 +2218,7 @@ class _TimedSessionBubble extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: hasNote ? onToggleExpand : null,
+          onLongPress: onLongPress,
           splashColor: Colors.transparent,
           highlightColor: AppTheme.separator.withValues(alpha: 0.35),
           child: Padding(
@@ -2173,6 +2368,175 @@ class _RepLogBubble extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionNoteEditorSheet extends StatefulWidget {
+  final String title;
+  final String initialNote;
+
+  const _SessionNoteEditorSheet({
+    required this.title,
+    required this.initialNote,
+  });
+
+  @override
+  State<_SessionNoteEditorSheet> createState() =>
+      _SessionNoteEditorSheetState();
+}
+
+class _SessionNoteEditorSheetState extends State<_SessionNoteEditorSheet> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialNote);
+    _ctrl.selection = TextSelection.fromPosition(
+      TextPosition(offset: _ctrl.text.length),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _insertChecklistLine() {
+    HapticFeedback.selectionClick();
+    final text = _ctrl.text;
+    final sel = _ctrl.selection;
+    final cursor = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final before = text.substring(0, cursor);
+    final after = text.substring(cursor);
+    final needsNewline = before.isNotEmpty && !before.endsWith('\n');
+    final prefix = needsNewline ? '\n[ ] ' : '[ ] ';
+    final updated = '$before$prefix$after';
+    _ctrl.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(
+        offset: before.length + prefix.length,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 20),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppTheme.separator,
+                  borderRadius: BorderRadius.circular(100),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).pop(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      'Cancel',
+                      style: AppTheme.body.copyWith(
+                        fontSize: 15,
+                        color: AppTheme.labelSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.headline.copyWith(
+                      fontSize: 15,
+                      color: AppTheme.labelPrimary,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  key: const Key('session_note_save_button'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).pop(_ctrl.text),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      'Save',
+                      style: AppTheme.headline.copyWith(
+                        fontSize: 15,
+                        color: AppTheme.labelPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('session_note_editor_input'),
+              controller: _ctrl,
+              autofocus: true,
+              minLines: 4,
+              maxLines: 10,
+              textCapitalization: TextCapitalization.sentences,
+              style: AppTheme.body.copyWith(
+                fontSize: 15,
+                height: 1.45,
+                color: AppTheme.labelPrimary,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Write notes for this focus session…',
+                hintStyle: AppTheme.body.copyWith(
+                  fontSize: 15,
+                  height: 1.45,
+                  color: AppTheme.labelSecondary,
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ZenPressable(
+                onTap: _insertChecklistLine,
+                pressedScale: 0.94,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    '+ Checklist',
+                    style: AppTheme.subheadline.copyWith(
+                      fontSize: 14,
+                      color: AppTheme.labelSecondary,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),

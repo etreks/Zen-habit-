@@ -91,8 +91,13 @@ Future<UpcomingMilestoneEntry?> showUpcomingMilestonesSheet({
                                     onTap: () async {
                                       HapticFeedback.selectionClick();
                                       await onToggleComplete(entry);
+                                      if (!ctx.mounted) return;
                                       setSheetState(() {
-                                        items.removeAt(idx);
+                                        items.removeWhere(
+                                          (e) =>
+                                              e.milestone.id ==
+                                              entry.milestone.id,
+                                        );
                                       });
                                     },
                                     child: Padding(
@@ -120,17 +125,14 @@ Future<UpcomingMilestoneEntry?> showUpcomingMilestonesSheet({
                                       children: [
                                         Text(
                                           entry.milestone.note,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
                                           style: AppTheme.headline.copyWith(
                                             fontSize: 14.5,
+                                            height: 1.35,
                                           ),
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
                                           '${entry.bottleneck.title} · ${entry.habit.name}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
                                           style: AppTheme.caption1,
                                         ),
                                       ],

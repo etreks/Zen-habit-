@@ -13,6 +13,7 @@ import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/services/app_update_service.dart';
 import 'package:habit_chats/data/services/export_import_service.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
+import 'package:habit_chats/data/services/notification_service.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/widgets/account_auth_sheet.dart';
@@ -682,6 +683,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           void applyLoaded(String raw, String sourceLabel) {
+            if (!ctx.mounted) return;
             try {
               final parsed = ExportImportService.parseAndPreview(raw);
               setDialogState(() {
@@ -747,6 +749,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       type: FileType.any,
                                       withData: true,
                                     );
+                                    if (!ctx.mounted) return;
                                     if (result == null ||
                                         result.files.isEmpty) {
                                       setDialogState(() => loadingFile = false);
@@ -769,6 +772,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     }
                                     applyLoaded(content, picked.name);
                                   } catch (e) {
+                                    if (!ctx.mounted) return;
                                     setDialogState(() {
                                       loadingFile = false;
                                       inlineError = e
@@ -805,6 +809,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   final data = await Clipboard.getData(
                                     Clipboard.kTextPlain,
                                   );
+                                  if (!ctx.mounted) return;
                                   final text = data?.text ?? '';
                                   if (text.trim().isEmpty) {
                                     setDialogState(() {
@@ -959,6 +964,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _statusMessage = null;
     });
     try {
+      // Cancel any currently running session notifications/alarms before replacing DB.
+      final existingHabits = await widget.db.getTopLevelHabits();
+      for (final h in existingHabits) {
+        final active = await widget.db.getActiveOrKeepGoingSession(h.id);
+        if (active != null) {
+          await NotificationService.instance
+              .cancelSessionNotification(active.id);
+        }
+      }
       final summary = await ExportImportService.importFromJson(
         widget.db,
         jsonString,
@@ -990,8 +1004,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() => _statusMessage = 'Import failed: $cleanError');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Import failed: $cleanError'),
-            backgroundColor: AppTheme.systemRed,
+            content: Text(
+              'Import failed: $cleanError',
+              style: const TextStyle(color: Colors.white),
+            ),
+            backgroundColor: const Color(0xFFB91C1C),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 6),
           ),
@@ -1269,7 +1286,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         title: habit.name,
-                        subtitle: '${habit.goal} min/day',
+                        subtitle: '${habit.goal} ${habit.goalUnit}/day',
                         onTap: () => _handleEditChat(habit),
                         trailing: Icon(
                           CupertinoIcons.chevron_right,

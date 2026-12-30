@@ -21,6 +21,8 @@ class BottlenecksTabView extends StatefulWidget {
   final List<BottleneckItem> bottlenecks;
   final Map<String, int> dedicatedMinutesById;
   final String? selectedBottleneckId;
+  final String? pinnedBottleneckId;
+  final Future<void> Function(BottleneckItem item, bool pin)? onTogglePin;
   final Future<void> Function(
     String title,
     String solutionNotes,
@@ -53,6 +55,8 @@ class BottlenecksTabView extends StatefulWidget {
     required this.bottlenecks,
     required this.dedicatedMinutesById,
     required this.selectedBottleneckId,
+    this.pinnedBottleneckId,
+    this.onTogglePin,
     required this.onCreate,
     required this.onUpdate,
     required this.onToggleMilestone,
@@ -173,11 +177,135 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
     );
   }
 
+  Future<void> _openBottleneckActionsSheet(BottleneckItem item) async {
+    final isPinned = widget.pinnedBottleneckId == item.id;
+    HapticFeedback.mediumImpact();
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) {
+        return Container(
+          decoration: BoxDecoration(
+            color: AppTheme.secondarySystemBackground,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 34,
+                      height: 3.5,
+                      decoration: BoxDecoration(
+                        color: AppTheme.quaternarySystemFill,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.title3.copyWith(fontSize: 17),
+                  ),
+                  const SizedBox(height: 14),
+                  if (widget.onTogglePin != null)
+                    InkWell(
+                      key: const Key('bottleneck_action_toggle_pin'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.of(ctx).pop('pin'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 13,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isPinned
+                                  ? CupertinoIcons.pin_slash
+                                  : CupertinoIcons.pin_fill,
+                              size: 18,
+                              color: isPinned
+                                  ? AppTheme.labelSecondary
+                                  : widget.accentColor,
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              isPinned
+                                  ? 'Unpin bottleneck'
+                                  : 'Pin bottleneck',
+                              style: AppTheme.body.copyWith(
+                                fontFamily: AppTheme.headingFont,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  InkWell(
+                    key: const Key('bottleneck_action_edit'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => Navigator.of(ctx).pop('edit'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 13,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.pencil,
+                            size: 18,
+                            color: AppTheme.labelSecondary,
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Edit bottleneck',
+                            style: AppTheme.body,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    if (action == 'pin' && widget.onTogglePin != null) {
+      HapticFeedback.selectionClick();
+      await widget.onTogglePin!(item, !isPinned);
+    } else if (action == 'edit') {
+      await _openPageEditor(existing: item);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     Theme.of(context);
     final active = widget.bottlenecks.where((b) => !b.isOvercome).toList();
+    final pinnedId = widget.pinnedBottleneckId;
+    if (pinnedId != null) {
+      final idx = active.indexWhere((b) => b.id == pinnedId);
+      if (idx > 0) {
+        final pinned = active.removeAt(idx);
+        active.insert(0, pinned);
+      }
+    }
 
     return ListView(
       physics: const BouncingScrollPhysics(
@@ -205,15 +333,19 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                 isExpanded: _expandedIds.contains(active[i].id),
                 isSelectedForTimer:
                     widget.selectedBottleneckId == active[i].id,
+                isPinned: pinnedId == active[i].id,
                 accentColor: widget.accentColor,
                 onTapItem: () {
                   HapticFeedback.selectionClick();
-                  if (_expandedIds.contains(active[i].id)) {
-                    _openPageEditor(existing: active[i]);
-                  } else {
-                    setState(() => _expandedIds.add(active[i].id));
-                  }
+                  setState(() {
+                    if (_expandedIds.contains(active[i].id)) {
+                      _expandedIds.remove(active[i].id);
+                    } else {
+                      _expandedIds.add(active[i].id);
+                    }
+                  });
                 },
+                onLongPressItem: () => _openBottleneckActionsSheet(active[i]),
                 onCollapse: () {
                   HapticFeedback.selectionClick();
                   setState(() => _expandedIds.remove(active[i].id));
@@ -256,8 +388,10 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
   final int minutes;
   final bool isExpanded;
   final bool isSelectedForTimer;
+  final bool isPinned;
   final Color accentColor;
   final VoidCallback onTapItem;
+  final VoidCallback onLongPressItem;
   final VoidCallback onCollapse;
   final ValueChanged<int> onToggleNoteCheckbox;
   final void Function(BottleneckMilestone m, bool done) onToggleMilestone;
@@ -271,8 +405,10 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
     required this.minutes,
     required this.isExpanded,
     required this.isSelectedForTimer,
+    required this.isPinned,
     required this.accentColor,
     required this.onTapItem,
+    required this.onLongPressItem,
     required this.onCollapse,
     required this.onToggleNoteCheckbox,
     required this.onToggleMilestone,
@@ -298,10 +434,11 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Tight compact Row 8 toggle row: solid black ▶/▼ triangle + crisp underlined title + dedicated time
+        // Tight compact Row 8 toggle row: solid triangle + crisp underlined title + pin + dedicated time
         InkWell(
           key: Key('bottleneck_toggle_${item.id}'),
           onTap: onTapItem,
+          onLongPress: onLongPressItem,
           splashColor: Colors.transparent,
           highlightColor: AppTheme.separator.withValues(alpha: 0.25),
           child: Padding(
@@ -320,7 +457,9 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
                       height: 12,
                       child: Center(
                         child: ZenToggleTriangle(
-                          color: AppTheme.labelPrimary,
+                          color: isPinned
+                              ? accentColor
+                              : AppTheme.labelPrimary,
                           expanded: isExpanded,
                           size: 8.5,
                         ),
@@ -335,22 +474,25 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
                         ? AppTheme.editorialItalic.copyWith(
                             fontSize: 24,
                             height: 1.2,
-                            decoration: TextDecoration.underline,
-                            decorationColor: AppTheme.labelPrimary,
-                            decorationThickness: 1.2,
                           )
                         : AppTheme.headline.copyWith(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w500,
                             letterSpacing: -0.22,
                             height: 1.45,
-                            decoration: TextDecoration.underline,
-                            decorationColor: AppTheme.labelPrimary,
-                            decorationThickness: 1.2,
                           ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                if (isPinned) ...[
+                  const SizedBox(width: 8),
+                  Icon(
+                    CupertinoIcons.pin_fill,
+                    key: Key('bottleneck_pin_icon_${item.id}'),
+                    size: 13,
+                    color: accentColor,
+                  ),
+                ],
+                const SizedBox(width: 10),
                 Text(
                   dedicatedLabel,
                   key: Key('bottleneck_time_${item.id}'),
@@ -375,8 +517,8 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
           alignment: Alignment.topCenter,
           child: isExpanded
               ? Padding(
-                  // Indented cleanly under title; exact Screen 04 note structure & pure whitespace separation
-                  padding: const EdgeInsets.fromLTRB(23, 14, 0, 22),
+                  // Indented cleanly under title; pure whitespace separation
+                  padding: const EdgeInsets.fromLTRB(23, 10, 0, 22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -387,14 +529,6 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Notes',
-                              style: AppTheme.caption1.copyWith(
-                                fontSize: 12.5,
-                                color: AppTheme.labelSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
                             if (item.solutionNotes.trim().isNotEmpty)
                               _InteractiveNotesBlock(
                                 notes: item.solutionNotes,
@@ -402,7 +536,7 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
                               )
                             else
                               Text(
-                                'Tap again to write notes or add deadlines.',
+                                'Tap here to write notes or add deadlines.',
                                 style: AppTheme.body.copyWith(
                                   fontSize: 15,
                                   height: 1.4,

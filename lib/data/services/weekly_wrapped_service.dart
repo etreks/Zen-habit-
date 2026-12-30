@@ -239,8 +239,7 @@ class WeeklyWrappedService {
     if (local.weekday == DateTime.sunday && local.hour >= 20) {
       return thisWeek;
     }
-    final prevRef = DateTime(local.year, local.month, local.day)
-        .subtract(const Duration(days: 7));
+    final prevRef = DateTime(local.year, local.month, local.day - 7);
     return HabitDateUtils.currentWeekDateKeys(referenceDate: prevRef);
   }
 
@@ -274,7 +273,11 @@ class WeeklyWrappedService {
 
   static DateTime _mondayOf(DateTime date) {
     final clean = DateTime(date.year, date.month, date.day);
-    return clean.subtract(Duration(days: clean.weekday - DateTime.monday));
+    return DateTime(
+      clean.year,
+      clean.month,
+      clean.day - (clean.weekday - DateTime.monday),
+    );
   }
 
   static String _formatWeekRange(DateTime mon, DateTime sun) {
@@ -303,7 +306,8 @@ class WeeklyWrappedService {
     final localNow = (now ?? DateTime.now()).toLocal();
     final todayKey = HabitDateUtils.toLocalDateKey(localNow);
     final currentMonday = _mondayOf(localNow);
-    final lastMonday = currentMonday.subtract(const Duration(days: 7));
+    final lastMonday =
+        DateTime(currentMonday.year, currentMonday.month, currentMonday.day - 7);
     final latestCompletedKey = latestCompletedWeekKeys(now: localNow).first;
 
     final topHabits = (await db.getTopLevelHabits())
@@ -379,7 +383,7 @@ class WeeklyWrappedService {
 
     while (!cursor.isAfter(currentMonday)) {
       final mon = cursor;
-      final sun = mon.add(const Duration(days: 6));
+      final sun = DateTime(mon.year, mon.month, mon.day + 6);
       final weekStartKey = HabitDateUtils.toLocalDateKey(mon);
       final weekEndKey = HabitDateUtils.toLocalDateKey(sun);
       final isCurrentWeek =
@@ -414,7 +418,7 @@ class WeeklyWrappedService {
       final dailyBars = <WrappedDayBar>[];
       int weekTotalMinutes = 0;
       for (int i = 0; i < 7; i++) {
-        final d = mon.add(Duration(days: i));
+        final d = DateTime(mon.year, mon.month, mon.day + i);
         final dk = HabitDateUtils.toLocalDateKey(d);
         final byChat = dayMinutesByDate[dk] ?? const <String, int>{};
         final slices = byChat.entries
@@ -666,12 +670,16 @@ class WeeklyWrappedService {
               ? weekTotalMinutes - prevWeekMinutes
               : null;
 
-      // 4. Obsession Dissection (starred Obsession chat, or #1 chat of the week)
+      // 4. Obsession Dissection (starred Obsession chat if active that week, else #1 chat of that week)
       WrappedObsessionDissection? obsessionReport;
       String? obsHabitId;
       bool isStarred = false;
+      final starredMinutesInWeek = starredObsessionId != null
+          ? (chatMinutesInWeek[starredObsessionId] ?? 0)
+          : 0;
       if (starredObsessionId != null &&
-          habitById.containsKey(starredObsessionId)) {
+          habitById.containsKey(starredObsessionId) &&
+          (starredMinutesInWeek > 0 || chatBreakdown.isEmpty)) {
         obsHabitId = starredObsessionId;
         isStarred = true;
       } else if (chatBreakdown.isNotEmpty) {
@@ -703,7 +711,8 @@ class WeeklyWrappedService {
           bnMins[key] = (bnMins[key] ?? 0) + s.totalMinutes;
           try {
             final d = HabitDateUtils.parseLocalDateKey(s.localDate);
-            final idx = d.difference(mon).inDays;
+            final monUtc = DateTime.utc(mon.year, mon.month, mon.day);
+            final idx = d.difference(monUtc).inDays;
             if (idx >= 0 && idx < 7) dayMins[idx] += s.totalMinutes;
           } catch (_) {}
         }
@@ -714,9 +723,8 @@ class WeeklyWrappedService {
 
         // Count milestones completed during this week inside the obsession chat
         final weekStartMs = mon.millisecondsSinceEpoch;
-        final weekEndMs = sun
-            .add(const Duration(days: 1))
-            .millisecondsSinceEpoch;
+        final weekEndMs =
+            DateTime(sun.year, sun.month, sun.day + 1).millisecondsSinceEpoch;
         int completedMilestones = 0;
         for (final b in bottleneckById.values) {
           if (b.habitId != obsHabitId) continue;
@@ -775,7 +783,7 @@ class WeeklyWrappedService {
       );
 
       prevWeekMinutes = weekTotalMinutes;
-      cursor = cursor.add(const Duration(days: 7));
+      cursor = DateTime(mon.year, mon.month, mon.day + 7);
       weekNum++;
     }
 

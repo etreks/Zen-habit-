@@ -56,10 +56,12 @@ class BottleneckMilestone {
 
   int daysUntilDue({DateTime? now}) {
     final localNow = (now ?? DateTime.now()).toLocal();
-    final today = DateTime(localNow.year, localNow.month, localNow.day);
+    final todayUtc = DateTime.utc(localNow.year, localNow.month, localNow.day);
     try {
       final due = HabitDateUtils.parseLocalDateKey(dueDateKey);
-      return DateTime(due.year, due.month, due.day).difference(today).inDays;
+      return DateTime.utc(due.year, due.month, due.day)
+          .difference(todayUtc)
+          .inDays;
     } catch (_) {
       return 9999;
     }

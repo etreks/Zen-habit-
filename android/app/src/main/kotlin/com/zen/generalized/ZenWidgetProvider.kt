@@ -11,7 +11,9 @@ import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
-import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class WidgetChatSnapshot(
     val id: String,
@@ -19,9 +21,11 @@ data class WidgetChatSnapshot(
     val colorHex: String,
     val presets: List<Int>,
     val todayMinutes: Int,
+    val dateKey: String?,
     val defaultBottleneckTitle: String?,
     val isRunning: Boolean,
-    val runningTitle: String?
+    val runningTitle: String?,
+    val activeBlockEndAtMs: Long
 )
 
 class ZenWidgetProvider : AppWidgetProvider() {
@@ -72,16 +76,20 @@ class ZenWidgetProvider : AppWidgetProvider() {
                         }
                         val defaultBn = obj.optString("defaultBottleneckTitle", "").ifBlank { null }
                         val runningTitle = obj.optString("runningTitle", "").ifBlank { null }
+                        val dateKey = obj.optString("dateKey", "").ifBlank { null }
+                        val activeEndMs = obj.optLong("activeBlockEndAtMs", 0L)
                         parsed.add(
                             WidgetChatSnapshot(
-                                id = obj.optString("id", "study"),
-                                name = obj.optString("name", "Study"),
-                                colorHex = obj.optString("colorHex", "#3F51B5"),
+                                id = obj.optString("id", "deep_work"),
+                                name = obj.optString("name", "Deep Work"),
+                                colorHex = obj.optString("colorHex", "#6B6EB5"),
                                 presets = if (presets.isEmpty()) listOf(10, 20, 30, 40, -1) else presets,
                                 todayMinutes = obj.optInt("todayMinutes", 0),
+                                dateKey = dateKey,
                                 defaultBottleneckTitle = defaultBn,
                                 isRunning = obj.optBoolean("isRunning", false),
-                                runningTitle = runningTitle
+                                runningTitle = runningTitle,
+                                activeBlockEndAtMs = activeEndMs
                             )
                         )
                     }
@@ -93,44 +101,52 @@ class ZenWidgetProvider : AppWidgetProvider() {
 
             return listOf(
                 WidgetChatSnapshot(
-                    id = "study",
-                    name = "Study",
-                    colorHex = "#3F51B5",
+                    id = "deep_work",
+                    name = "Deep Work",
+                    colorHex = "#6B6EB5",
                     presets = listOf(10, 20, 30, 40, -1),
                     todayMinutes = 0,
+                    dateKey = null,
                     defaultBottleneckTitle = null,
                     isRunning = false,
-                    runningTitle = null
+                    runningTitle = null,
+                    activeBlockEndAtMs = 0L
                 ),
                 WidgetChatSnapshot(
-                    id = "gym",
-                    name = "Gym",
-                    colorHex = "#0B8043",
-                    presets = listOf(90),
+                    id = "workout",
+                    name = "Workout",
+                    colorHex = "#2D9861",
+                    presets = listOf(15, 30, 45, 60, -1),
                     todayMinutes = 0,
+                    dateKey = null,
                     defaultBottleneckTitle = null,
                     isRunning = false,
-                    runningTitle = null
+                    runningTitle = null,
+                    activeBlockEndAtMs = 0L
                 ),
                 WidgetChatSnapshot(
-                    id = "make_beautiful_things",
-                    name = "Make Beautiful things",
-                    colorHex = "#8E24AA",
+                    id = "build",
+                    name = "Build",
+                    colorHex = "#9D59AF",
                     presets = listOf(10, 20, 30, 40, -1),
                     todayMinutes = 0,
+                    dateKey = null,
                     defaultBottleneckTitle = null,
                     isRunning = false,
-                    runningTitle = null
+                    runningTitle = null,
+                    activeBlockEndAtMs = 0L
                 ),
                 WidgetChatSnapshot(
                     id = "reading",
                     name = "Reading",
-                    colorHex = "#F6BF26",
+                    colorHex = "#EFCF5C",
                     presets = listOf(10, 20, 30, 40, -1),
                     todayMinutes = 0,
+                    dateKey = null,
                     defaultBottleneckTitle = null,
                     isRunning = false,
-                    runningTitle = null
+                    runningTitle = null,
+                    activeBlockEndAtMs = 0L
                 )
             )
         }
@@ -176,8 +192,14 @@ class ZenWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.zen_widget_title, chat.name)
             views.setTextColor(R.id.zen_widget_title, primaryInk)
 
+            val currentDateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val effectiveTodayMinutes =
+                if (chat.dateKey != null && chat.dateKey != currentDateKey) 0 else chat.todayMinutes
+            val effectiveRunning = chat.isRunning &&
+                (chat.activeBlockEndAtMs <= 0L || System.currentTimeMillis() < chat.activeBlockEndAtMs)
+
             val subtitleText = when {
-                chat.isRunning -> {
+                effectiveRunning -> {
                     val activeTitle = chat.runningTitle ?: chat.defaultBottleneckTitle ?: chat.name
                     "Running · $activeTitle"
                 }
@@ -187,15 +209,15 @@ class ZenWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.zen_widget_subtitle, subtitleText)
             views.setTextColor(
                 R.id.zen_widget_subtitle,
-                if (chat.isRunning) greenInk else secondaryInk
+                if (effectiveRunning) greenInk else secondaryInk
             )
 
-            views.setTextViewText(R.id.zen_widget_today, formatCompactMinutes(chat.todayMinutes))
+            views.setTextViewText(R.id.zen_widget_today, formatCompactMinutes(effectiveTodayMinutes))
             views.setTextColor(
                 R.id.zen_widget_today,
                 when {
-                    chat.isRunning -> greenInk
-                    chat.todayMinutes > 0 -> primaryInk
+                    effectiveRunning -> greenInk
+                    effectiveTodayMinutes > 0 -> primaryInk
                     else -> tertiaryInk
                 }
             )
@@ -235,7 +257,7 @@ class ZenWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.zen_widget_switch, switchPending)
 
-            // Preset buttons (Gym 1h 30m single button vs 10m/20m/30m/40m/Stopwatch)
+            // Preset buttons bound dynamically to chat.presets (single fixed button vs up to 5 slots)
             if (chat.presets.size == 1 && chat.presets[0] > 0) {
                 val mins = chat.presets[0]
                 views.setViewVisibility(R.id.zen_widget_presets_row, View.GONE)
@@ -248,17 +270,33 @@ class ZenWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.zen_widget_presets_row, View.VISIBLE)
                 views.setViewVisibility(R.id.zen_widget_single_row, View.GONE)
 
-                val buttonSpecs = listOf(
-                    Triple(R.id.btn_zen_10, 10, 11),
-                    Triple(R.id.btn_zen_20, 20, 12),
-                    Triple(R.id.btn_zen_30, 30, 13),
-                    Triple(R.id.btn_zen_40, 40, 14),
-                    Triple(R.id.btn_zen_stopwatch, -1, 15)
+                val slotViewIds = listOf(
+                    R.id.btn_zen_10,
+                    R.id.btn_zen_20,
+                    R.id.btn_zen_30,
+                    R.id.btn_zen_40,
+                    R.id.btn_zen_stopwatch
                 )
-                for ((viewId, mins, slot) in buttonSpecs) {
-                    views.setInt(viewId, "setBackgroundResource", pillRes)
-                    views.setTextColor(viewId, primaryInk)
-                    bindStartButton(context, views, viewId, widgetId, chat.id, mins, slot)
+                val effectivePresets = if (chat.presets.isNotEmpty()) {
+                    chat.presets.take(slotViewIds.size)
+                } else {
+                    listOf(10, 20, 30, 40, -1)
+                }
+                for (index in slotViewIds.indices) {
+                    val viewId = slotViewIds[index]
+                    if (index < effectivePresets.size) {
+                        val mins = effectivePresets[index]
+                        views.setViewVisibility(viewId, View.VISIBLE)
+                        views.setInt(viewId, "setBackgroundResource", pillRes)
+                        views.setTextColor(viewId, primaryInk)
+                        views.setTextViewText(
+                            viewId,
+                            if (mins < 0) "⏱" else "${mins}m"
+                        )
+                        bindStartButton(context, views, viewId, widgetId, chat.id, mins, 11 + index)
+                    } else {
+                        views.setViewVisibility(viewId, View.GONE)
+                    }
                 }
             }
 

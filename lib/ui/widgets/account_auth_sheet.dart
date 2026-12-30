@@ -41,6 +41,7 @@ class _ZenAccountAuthBodyState extends State<_ZenAccountAuthBody> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     final email = _emailCtrl.text.trim();
     if (email.isEmpty || !email.contains('@')) {
       setState(() => _error = 'Enter a valid email address.');

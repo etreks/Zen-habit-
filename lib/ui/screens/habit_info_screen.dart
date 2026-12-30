@@ -46,6 +46,8 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
   _ProgressionViewMode _progressionMode = _ProgressionViewMode.monthly;
   bool _loading = true;
 
+  int _loadSeq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -55,7 +57,14 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
     _loadData();
   }
 
+  bool get _canGoNextMonth {
+    final now = DateTime.now();
+    return _selectedYear < now.year ||
+        (_selectedYear == now.year && _selectedMonth < now.month);
+  }
+
   Future<void> _loadData() async {
+    final seq = ++_loadSeq;
     final habit = await widget.db.getHabitById(widget.habitId);
     if (habit == null) return;
     final subs = habit.isGroup
@@ -73,7 +82,7 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
     final dedicatedMinutes =
         await widget.db.getBottleneckMinutesForHabit(widget.habitId);
 
-    if (mounted) {
+    if (mounted && seq == _loadSeq) {
       setState(() {
         _habit = habit;
         _subHabits = subs;
@@ -140,6 +149,11 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
 
   void _changeMonth(int delta) {
     final next = DateTime(_selectedYear, _selectedMonth + delta, 1);
+    final now = DateTime.now();
+    if (next.year > now.year ||
+        (next.year == now.year && next.month > now.month)) {
+      return;
+    }
     setState(() {
       _selectedYear = next.year;
       _selectedMonth = next.month;
@@ -255,7 +269,7 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
         surfaceTintColor: Colors.transparent,
         iconTheme: IconThemeData(color: AppTheme.labelPrimary),
         title: Text(
-          '${habit.name} Info & Stats',
+          'Info & Stats',
           style: AppTheme.headline,
         ),
         actions: [
@@ -299,24 +313,9 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: accent,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          habit.name,
-                          style: AppTheme.title2,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    habit.name,
+                    style: AppTheme.title2,
                   ),
                   if (habit.purpose.isNotEmpty) ...[
                     const SizedBox(height: 6),
@@ -373,8 +372,8 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                           '${(todayProgress * 100).round()}%',
                           style: AppTheme.footnote.copyWith(
                             fontFamily: AppTheme.headingFont,
-                            color: todayProgress >= 1.0
-                                ? AppTheme.systemGreen
+                            color: todayProgress > 0
+                                ? accent
                                 : AppTheme.labelTertiary,
                             fontWeight: FontWeight.w500,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -390,11 +389,7 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                         child: LinearProgressIndicator(
                           value: todayProgress,
                           backgroundColor: AppTheme.tertiarySystemBackground,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            todayProgress >= 1.0
-                                ? AppTheme.systemGreen
-                                : AppTheme.labelPrimary,
-                          ),
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
                         ),
                       ),
                     ),
@@ -410,8 +405,8 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                 header: 'Exercises in this group',
                 children: _subHabits.map((sub) {
                   return InkWell(
-                    onTap: () {
-                      Navigator.of(context).push(
+                    onTap: () async {
+                      await Navigator.of(context).push(
                         CupertinoPageRoute(
                           builder: (_) => HabitInfoScreen(
                             db: widget.db,
@@ -419,6 +414,7 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                           ),
                         ),
                       );
+                      if (mounted) await _loadData();
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -528,6 +524,7 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                   child: _WeeklyBarChart(
                     weeklyTotals: stats.weeklyTotalsByDate,
                     unitLabel: unitLabel,
+                    accentColor: accent,
                   ),
                 ),
               ],
@@ -561,7 +558,8 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                           _buildNavButton(
                             key: const Key('next_month_button'),
                             icon: CupertinoIcons.chevron_right,
-                            onPressed: () => _changeMonth(1),
+                            onPressed:
+                                _canGoNextMonth ? () => _changeMonth(1) : null,
                           ),
                         ],
                       ),
@@ -616,6 +614,7 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                     year: _selectedYear,
                     month: _selectedMonth,
                     showedUpDates: stats.showedUpDates,
+                    accentColor: accent,
                   ),
                 ),
               ],
@@ -740,32 +739,21 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                     children: [
                       Flexible(
                         child: Text(
-                          _progressionMode == _ProgressionViewMode.monthly
-                              ? 'Monthly daily avg ($unitLabel/day)'
-                              : 'Each week avg ($unitLabel/day)',
+                          '($unitLabel/day)',
                           overflow: TextOverflow.ellipsis,
                           style: AppTheme.caption1.copyWith(
                             color: AppTheme.labelTertiary,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      if (_progressionMode == _ProgressionViewMode.allTime)
-                        Text(
-                          'All-time: ${_formatAverage(stats.allTimeAverage)} $unitLabel/day',
-                          key: const Key('all_time_average_badge'),
-                          style: AppTheme.caption1.copyWith(
-                            fontFamily: AppTheme.headingFont,
-                            color: AppTheme.labelPrimary,
-                            fontWeight: FontWeight.w500,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        )
-                      else if (stats.monthlyProgression.length >= 2)
+                      if (_progressionMode == _ProgressionViewMode.monthly &&
+                          stats.monthlyProgression.length >= 2) ...[
+                        const SizedBox(width: 8),
                         _buildProgressionTrendText(
                           stats.monthlyProgression,
                           unitLabel,
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -1081,10 +1069,12 @@ class _MinimalStatCell extends StatelessWidget {
 class _WeeklyBarChart extends StatelessWidget {
   final Map<String, int> weeklyTotals;
   final String unitLabel;
+  final Color accentColor;
 
   const _WeeklyBarChart({
     required this.weeklyTotals,
     required this.unitLabel,
+    required this.accentColor,
   });
 
   @override
@@ -1097,7 +1087,7 @@ class _WeeklyBarChart extends StatelessWidget {
     final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
 
     return SizedBox(
-      height: 136,
+      height: 148,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: entries.map((entry) {
@@ -1111,20 +1101,28 @@ class _WeeklyBarChart extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 SizedBox(
-                  height: 15,
+                  height: 16,
                   child: val > 0
-                      ? Text(
-                          '$val',
-                          style: AppTheme.caption2.copyWith(
-                            fontFamily: isToday
-                                ? AppTheme.headingFont
-                                : AppTheme.bodyFont,
-                            fontWeight:
-                                isToday ? FontWeight.w500 : FontWeight.w400,
-                            color: isToday
-                                ? AppTheme.labelPrimary
-                                : AppTheme.labelSecondary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                      ? Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '$val',
+                              maxLines: 1,
+                              style: AppTheme.caption2.copyWith(
+                                fontFamily: isToday
+                                    ? AppTheme.headingFont
+                                    : AppTheme.bodyFont,
+                                fontWeight:
+                                    isToday ? FontWeight.w500 : FontWeight.w400,
+                                color: isToday
+                                    ? AppTheme.labelPrimary
+                                    : AppTheme.labelSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                           ),
                         )
                       : null,
@@ -1132,26 +1130,30 @@ class _WeeklyBarChart extends StatelessWidget {
                 const SizedBox(height: 6),
                 Container(
                   width: 18,
-                  height: val > 0 ? (82 * heightRatio + 6) : 3,
+                  height: val > 0 ? (78 * heightRatio + 6) : 3,
                   decoration: BoxDecoration(
                     color: val > 0
                         ? (isToday
-                            ? AppTheme.labelPrimary
-                            : AppTheme.labelPrimary.withValues(alpha: 0.36))
+                            ? accentColor
+                            : accentColor.withValues(alpha: 0.80))
                         : AppTheme.tertiarySystemBackground,
                     borderRadius: BorderRadius.circular(4.5),
                   ),
                 ),
-                const SizedBox(height: 9),
-                Text(
-                  HabitDateUtils.weekdayShortLabel(dateKey),
-                  style: AppTheme.caption2.copyWith(
-                    fontFamily:
-                        isToday ? AppTheme.headingFont : AppTheme.bodyFont,
-                    fontWeight: isToday ? FontWeight.w500 : FontWeight.w400,
-                    color: isToday
-                        ? AppTheme.labelPrimary
-                        : AppTheme.labelTertiary,
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    HabitDateUtils.weekdayShortLabel(dateKey),
+                    maxLines: 1,
+                    style: AppTheme.caption2.copyWith(
+                      fontFamily:
+                          isToday ? AppTheme.headingFont : AppTheme.bodyFont,
+                      fontWeight: isToday ? FontWeight.w500 : FontWeight.w400,
+                      color: isToday
+                          ? AppTheme.labelPrimary
+                          : AppTheme.labelTertiary,
+                    ),
                   ),
                 ),
               ],
@@ -1167,11 +1169,13 @@ class _MonthlyShowedUpGrid extends StatelessWidget {
   final int year;
   final int month;
   final Set<String> showedUpDates;
+  final Color accentColor;
 
   const _MonthlyShowedUpGrid({
     required this.year,
     required this.month,
     required this.showedUpDates,
+    required this.accentColor,
   });
 
   @override
@@ -1181,6 +1185,8 @@ class _MonthlyShowedUpGrid extends StatelessWidget {
     final leadingEmpty = firstDayWeekday - 1;
     const dayHeaders = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
+    final onAccent =
+        accentColor.computeLuminance() > 0.52 ? Colors.black : Colors.white;
 
     return Column(
       children: [
@@ -1225,11 +1231,14 @@ class _MonthlyShowedUpGrid extends StatelessWidget {
               key: Key('month_day_$dateKey'),
               decoration: BoxDecoration(
                 color: showedUp
-                    ? AppTheme.labelPrimary
+                    ? accentColor
                     : AppTheme.tertiarySystemBackground,
                 borderRadius: BorderRadius.circular(8),
                 border: isToday && !showedUp
-                    ? Border.all(color: AppTheme.labelSecondary, width: 1)
+                    ? Border.all(
+                        color: accentColor.withValues(alpha: 0.7),
+                        width: 1.2,
+                      )
                     : null,
               ),
               alignment: Alignment.center,
@@ -1242,7 +1251,7 @@ class _MonthlyShowedUpGrid extends StatelessWidget {
                   fontWeight:
                       showedUp || isToday ? FontWeight.w500 : FontWeight.w400,
                   color: showedUp
-                      ? AppTheme.systemBackground
+                      ? onAccent
                       : (isToday
                           ? AppTheme.labelPrimary
                           : AppTheme.labelTertiary),

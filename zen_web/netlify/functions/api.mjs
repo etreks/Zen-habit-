@@ -142,6 +142,14 @@ function mergeSyncData(existing, incoming) {
     ...(Array.isArray(base.deletedHabitIds) ? base.deletedHabitIds : []),
     ...(Array.isArray(inc.deletedHabitIds) ? inc.deletedHabitIds : []),
   ]);
+  const deletedBnSet = new Set([
+    ...(Array.isArray(base.deletedBottleneckIds) ? base.deletedBottleneckIds : []),
+    ...(Array.isArray(inc.deletedBottleneckIds) ? inc.deletedBottleneckIds : []),
+  ]);
+  const deletedSessionSet = new Set([
+    ...(Array.isArray(base.deletedSessionIds) ? base.deletedSessionIds : []),
+    ...(Array.isArray(inc.deletedSessionIds) ? inc.deletedSessionIds : []),
+  ]);
 
   // Merge habits by id (incoming overrides fields for same id; preserve remote-only habits)
   const habitsMap = new Map();
@@ -152,17 +160,30 @@ function mergeSyncData(existing, incoming) {
     if (h && h.id && !deletedSet.has(h.id)) habitsMap.set(h.id, h);
   }
 
-  // Merge sessions by id (prefer higher totalMinutes / endedAt / completed status)
+  // Merge sessions by id:
+  // - completed beats running/awaiting_keep_going (so early-stopped sessions never revert to running)
+  // - otherwise higher blockCount / totalMinutes wins
+  const statusRank = (st) =>
+    st === "completed" ? 3 : st === "awaiting_keep_going" ? 2 : 1;
   const sessionsMap = new Map();
   const putSession = (s) => {
-    if (!s || !s.id || deletedSet.has(s.habitId)) return;
+    if (!s || !s.id || deletedSet.has(s.habitId) || deletedSessionSet.has(s.id)) {
+      return;
+    }
     const prev = sessionsMap.get(s.id);
     if (!prev) {
       sessionsMap.set(s.id, s);
       return;
     }
-    const prevScore = (prev.totalMinutes || 0) * 10 + (prev.status === "completed" ? 5 : 0);
-    const nextScore = (s.totalMinutes || 0) * 10 + (s.status === "completed" ? 5 : 0);
+    const prevRank = statusRank(prev.status);
+    const nextRank = statusRank(s.status);
+    if (nextRank > prevRank) {
+      sessionsMap.set(s.id, s);
+      return;
+    }
+    if (nextRank < prevRank) return;
+    const prevScore = (prev.blockCount || 1) * 10000 + (prev.totalMinutes || 0);
+    const nextScore = (s.blockCount || 1) * 10000 + (s.totalMinutes || 0);
     if (nextScore >= prevScore) sessionsMap.set(s.id, s);
   };
   for (const s of Array.isArray(base.sessions) ? base.sessions : []) putSession(s);
@@ -171,16 +192,20 @@ function mergeSyncData(existing, incoming) {
   // Merge sessionBlocks by id
   const blocksMap = new Map();
   for (const b of Array.isArray(base.sessionBlocks) ? base.sessionBlocks : []) {
-    if (b && b.id && !deletedSet.has(b.habitId)) blocksMap.set(b.id, b);
+    if (b && b.id && !deletedSet.has(b.habitId) && !deletedSessionSet.has(b.sessionId)) {
+      blocksMap.set(b.id, b);
+    }
   }
   for (const b of Array.isArray(inc.sessionBlocks) ? inc.sessionBlocks : []) {
-    if (b && b.id && !deletedSet.has(b.habitId)) blocksMap.set(b.id, b);
+    if (b && b.id && !deletedSet.has(b.habitId) && !deletedSessionSet.has(b.sessionId)) {
+      blocksMap.set(b.id, b);
+    }
   }
 
-  // Merge bottlenecks by id (newer updatedAtMs wins)
+  // Merge bottlenecks by id (newer updatedAtMs wins; honor deletedBottleneckIds tombstones)
   const bnsMap = new Map();
   const putBn = (bn) => {
-    if (!bn || !bn.id || deletedSet.has(bn.habitId)) return;
+    if (!bn || !bn.id || deletedSet.has(bn.habitId) || deletedBnSet.has(bn.id)) return;
     const prev = bnsMap.get(bn.id);
     if (!prev || (bn.updatedAtMs || 0) >= (prev.updatedAtMs || 0)) {
       bnsMap.set(bn.id, bn);
@@ -204,6 +229,23 @@ function mergeSyncData(existing, incoming) {
     ...(inc.lastBottlenecks || {}),
   };
 
+  const pinnedBottlenecks = {
+    ...(base.pinnedBottlenecks || {}),
+    ...(inc.pinnedBottlenecks || {}),
+  };
+
+  const obsessionHabitId =
+    inc.obsessionHabitId !== undefined
+      ? inc.obsessionHabitId
+      : base.obsessionHabitId || "";
+
+  const dailyZenTargetMinutes =
+    typeof inc.dailyZenTargetMinutes === "number"
+      ? inc.dailyZenTargetMinutes
+      : typeof base.dailyZenTargetMinutes === "number"
+        ? base.dailyZenTargetMinutes
+        : undefined;
+
   const habits = Array.from(habitsMap.values()).sort(
     (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
   );
@@ -211,6 +253,8 @@ function mergeSyncData(existing, incoming) {
   return {
     updatedAtMs: Date.now(),
     deletedHabitIds: Array.from(deletedSet),
+    deletedBottleneckIds: Array.from(deletedBnSet),
+    deletedSessionIds: Array.from(deletedSessionSet),
     habits,
     sessions: Array.from(sessionsMap.values()).sort(
       (a, b) => (a.startedAt || 0) - (b.startedAt || 0)
@@ -220,6 +264,9 @@ function mergeSyncData(existing, incoming) {
     sessionBottlenecks,
     sessionBottleneckNotes,
     lastBottlenecks,
+    pinnedBottlenecks,
+    obsessionHabitId,
+    ...(dailyZenTargetMinutes !== undefined ? { dailyZenTargetMinutes } : {}),
   };
 }
 
@@ -263,39 +310,21 @@ export default async (req, context) => {
 
     const releasesStore = getStore("zen-releases");
 
-    // Latest Android release manifest (?channel=personal | generalized)
+    // Latest Android release manifest (?channel=personal | generalized | now)
     if (path === "/api/release" && req.method === "GET") {
+      const rawChannel = (url.searchParams.get("channel") || "generalized").toLowerCase();
       const channel =
-        (url.searchParams.get("channel") || "generalized").toLowerCase() ===
-        "personal"
+        rawChannel === "personal"
           ? "personal"
-          : "generalized";
+          : rawChannel === "now"
+            ? "now"
+            : "generalized";
 
       const stored = await releasesStore.get(`channel:${channel}`, {
         type: "json",
       });
 
-      if (channel === "personal") {
-        if (stored && stored.version) {
-          return json({
-            version: String(stored.version).replace(/^[vV]/, ""),
-            notes: stored.notes || "Latest Personal Zen update.",
-            downloadUrl: stored.downloadUrl || "",
-            channel: "personal",
-            updatedAt: stored.updatedAt || null,
-            source: "netlify",
-          });
-        }
-        return json({
-          version: "2.4.0",
-          notes: "Zen 2.4.0 — Direct in-app updates enabled.",
-          downloadUrl: "",
-          channel: "personal",
-          source: "netlify",
-        });
-      }
-
-      // Generalized channel: compare GitHub latest release vs stored Netlify release
+      // Compare GitHub latest release vs stored Netlify release for the requested flavor
       let ghRelease = null;
       try {
         const ghRes = await fetch(
@@ -310,20 +339,25 @@ export default async (req, context) => {
         if (ghRes.ok) {
           const rel = await ghRes.json();
           const assets = rel.assets || [];
-          const apk =
-            assets.find((a) =>
-              String(a.name || "").toLowerCase().includes("generalized")
-            ) ||
-            assets.find((a) => {
-              const n = String(a.name || "").toLowerCase();
-              return n.endsWith(".apk") && n !== "zen.apk";
-            });
+          const apk = assets.find((a) => {
+            const n = String(a.name || "").toLowerCase();
+            if (!n.endsWith(".apk")) return false;
+            if (channel === "now") return n === "now.apk" || n.includes("now");
+            if (channel === "personal") {
+              return n === "zen-personal.apk" || n.includes("personal");
+            }
+            return (
+              n === "zen.apk" ||
+              n.includes("generalized") ||
+              (n.includes("zen") && !n.includes("personal") && !n.includes("now"))
+            );
+          });
           if (rel.tag_name && apk?.browser_download_url) {
             ghRelease = {
               version: String(rel.tag_name).replace(/^[vV]/, ""),
               notes: rel.body || "Latest Zen update.",
               downloadUrl: apk.browser_download_url,
-              channel: "generalized",
+              channel,
               source: "github",
             };
           }
@@ -342,7 +376,7 @@ export default async (req, context) => {
           version: String(stored.version).replace(/^[vV]/, ""),
           notes: stored.notes || "Latest Zen update.",
           downloadUrl: stored.downloadUrl,
-          channel: "generalized",
+          channel,
           updatedAt: stored.updatedAt || null,
           source: "netlify",
         });
@@ -351,10 +385,10 @@ export default async (req, context) => {
       if (ghRelease) return json(ghRelease);
 
       return json({
-        version: "1.1.0",
-        notes: "Zen 1.1.0 — Auto-updater, Cross-device Sync, Direct Feedback & Weekly Wrap-Up.",
+        version: "4.1.0",
+        notes: "Zen 4.1.0",
         downloadUrl: "",
-        channel: "generalized",
+        channel,
         source: "netlify",
       });
     }

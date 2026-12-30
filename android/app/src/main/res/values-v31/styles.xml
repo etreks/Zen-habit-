@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
-        <item name="android:windowSplashScreenBackground">#FFFFFFFF</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_zen_logo_fg</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#FFFFFFFF</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowSplashScreenBackground">#FF000000</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_zen_logo_fg_white</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FF000000</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
-        <item name="android:windowBackground">?android:colorBackground</item>
+        <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

@@ -100,16 +100,19 @@ class ZenWidgetService {
         final colorHex =
             '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
+        final isRunning = active != null && active.status == 'running';
         chatSnapshots.add({
           'id': habit.id,
           'name': habit.name,
           'colorHex': colorHex,
           'presets': _parsePresets(habit.presetsJson),
           'todayMinutes': todayTotal,
+          'dateKey': todayKey,
           'defaultBottleneckTitle': defaultBottleneck?.title,
-          'isRunning': active != null && active.status == 'running',
-          'runningTitle':
-              active != null && active.status == 'running' ? active.title : null,
+          'isRunning': isRunning,
+          'runningTitle': isRunning ? active.title : null,
+          'activeBlockEndAtMs':
+              isRunning && !active.isStopwatch ? active.activeBlockEndAt : null,
         });
       }
 

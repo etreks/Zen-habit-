@@ -68,6 +68,9 @@ class ZenAccountService {
   static const String keyOwnerUserId = 'zen_account_owner_user_id';
   static const String keyLastSyncIso = 'zen_account_last_sync_iso';
   static const String keyDeletedChatIds = 'zen_account_deleted_chat_ids';
+  static const String keyDeletedBottleneckIds =
+      'zen_account_deleted_bottleneck_ids';
+  static const String keyDeletedSessionIds = 'zen_account_deleted_session_ids';
   static const Set<String> _starterHabitIds = {
     'deep_work',
     'workout',
@@ -126,7 +129,26 @@ class ZenAccountService {
   }
 
   Future<List<String>> _getDeletedChatIds() async {
-    final raw = await db.getSetting(keyDeletedChatIds);
+    return _readStringSetSetting(keyDeletedChatIds);
+  }
+
+  Future<void> recordDeletedBottleneckId(String bottleneckId) async {
+    await _addStringSetSetting(keyDeletedBottleneckIds, bottleneckId);
+  }
+
+  Future<void> recordDeletedSessionId(String sessionId) async {
+    await _addStringSetSetting(keyDeletedSessionIds, sessionId);
+  }
+
+  Future<void> _addStringSetSetting(String key, String value) async {
+    if (value.trim().isEmpty) return;
+    final set = (await _readStringSetSetting(key)).toSet();
+    set.add(value.trim());
+    await db.setSetting(key, jsonEncode(set.toList()));
+  }
+
+  Future<List<String>> _readStringSetSetting(String key) async {
+    final raw = await db.getSetting(key);
     if (raw == null || raw.isEmpty) return const [];
     try {
       return (jsonDecode(raw) as List<dynamic>).map((e) => e.toString()).toList();
@@ -329,8 +351,18 @@ class ZenAccountService {
     }
 
     try {
+      final ownerUserId = (await db.getSetting(keyOwnerUserId))?.trim() ?? '';
+      final switchedAccount = ownerUserId.isNotEmpty &&
+          session.userId.isNotEmpty &&
+          ownerUserId != session.userId;
+      if (switchedAccount) {
+        await db.deleteSetting(keyDeletedChatIds);
+        await db.deleteSetting(keyDeletedBottleneckIds);
+        await db.deleteSetting(keyDeletedSessionIds);
+      }
+
       final isUntouchedStarter = await _isLocalUntouchedStarterState();
-      final shouldPullFirst = isUntouchedStarter;
+      final shouldPullFirst = isUntouchedStarter || switchedAccount;
 
       if (shouldPullFirst) {
         final pullRes = await _client
@@ -352,7 +384,9 @@ class ZenAccountService {
           final remoteSessions =
               remote?['sessions'] as List<dynamic>? ?? const [];
           if (remote != null &&
-              (remoteHabits.isNotEmpty || remoteSessions.isNotEmpty)) {
+              (switchedAccount ||
+                  remoteHabits.isNotEmpty ||
+                  remoteSessions.isNotEmpty)) {
             final counts = await _applyMergedPayload(
               remote,
               replaceLocal: true,
@@ -369,6 +403,12 @@ class ZenAccountService {
               mergedChats: counts.chats,
               mergedSessions: counts.sessions,
             );
+          } else if (switchedAccount) {
+            // Brand-new account with empty cloud data: reset local DB instead of
+            // leaking the previous account's private chats into the new account.
+            await _applyMergedPayload(const {}, replaceLocal: true);
+            await db.deleteSetting('seed_completed_v1');
+            await db.seedDefaultHabitsIfNeeded();
           }
         }
       }
@@ -425,6 +465,8 @@ class ZenAccountService {
   Future<Map<String, dynamic>> _buildLocalSyncPayload() async {
     final habits = await db.getTopLevelHabits();
     final deletedIds = await _getDeletedChatIds();
+    final deletedBnIds = await _readStringSetSetting(keyDeletedBottleneckIds);
+    final deletedSessionIds = await _readStringSetSetting(keyDeletedSessionIds);
 
     final habitsJson = <Map<String, dynamic>>[];
     final sessionsJson = <Map<String, dynamic>>[];
@@ -433,6 +475,7 @@ class ZenAccountService {
     final sessionBottlenecks = <String, String>{};
     final sessionBottleneckNotes = <String, String>{};
     final lastBottlenecks = <String, String>{};
+    final pinnedBottlenecks = <String, String>{};
 
     for (final h in habits) {
       habitsJson.add({
@@ -469,9 +512,9 @@ class ZenAccountService {
         if (bnId != null && bnId.isNotEmpty) {
           sessionBottlenecks[s.id] = bnId;
         }
-        final bnNote = await db.getSessionBottleneckNote(s.id);
-        if (bnNote != null && bnNote.isNotEmpty) {
-          sessionBottleneckNotes[s.id] = bnNote;
+        final rawNote = await db.getSetting('session_bn_note:${s.id}');
+        if (rawNote != null) {
+          sessionBottleneckNotes[s.id] = rawNote.trim();
         }
       }
 
@@ -499,9 +542,10 @@ class ZenAccountService {
       }
 
       final lastBn = await db.getLastSelectedBottleneckId(h.id);
-      if (lastBn != null && lastBn.isNotEmpty) {
-        lastBottlenecks[h.id] = lastBn;
-      }
+      lastBottlenecks[h.id] = lastBn ?? '';
+
+      final pinnedBn = await db.getPinnedBottleneckId(h.id);
+      pinnedBottlenecks[h.id] = pinnedBn ?? '';
     }
 
     final obsessionHabitId = await db.getObsessionHabitId();
@@ -510,6 +554,8 @@ class ZenAccountService {
     return {
       'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       'deletedHabitIds': deletedIds,
+      'deletedBottleneckIds': deletedBnIds,
+      'deletedSessionIds': deletedSessionIds,
       'habits': habitsJson,
       'sessions': sessionsJson,
       'sessionBlocks': blocksJson,
@@ -517,8 +563,8 @@ class ZenAccountService {
       'sessionBottlenecks': sessionBottlenecks,
       'sessionBottleneckNotes': sessionBottleneckNotes,
       'lastBottlenecks': lastBottlenecks,
-      if (obsessionHabitId != null && obsessionHabitId.isNotEmpty)
-        'obsessionHabitId': obsessionHabitId,
+      'pinnedBottlenecks': pinnedBottlenecks,
+      'obsessionHabitId': obsessionHabitId ?? '',
       'dailyZenTargetMinutes': dailyZenTargetMinutes,
     };
   }
@@ -535,15 +581,26 @@ class ZenAccountService {
     final sessionBnNotes =
         data['sessionBottleneckNotes'] as Map<String, dynamic>? ?? const {};
     final lastBns = data['lastBottlenecks'] as Map<String, dynamic>? ?? const {};
+    final pinnedBns =
+        data['pinnedBottlenecks'] as Map<String, dynamic>? ?? const {};
     final deletedIds = (data['deletedHabitIds'] as List<dynamic>? ?? const [])
         .map((e) => e.toString())
         .toSet();
+    final deletedBnIds =
+        (data['deletedBottleneckIds'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toSet();
+    final deletedSessionIds =
+        (data['deletedSessionIds'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toSet();
 
     int chatsApplied = 0;
     int sessionsApplied = 0;
 
     await db.transaction(() async {
       if (replaceLocal) {
+        await db.delete(db.repLogs).go();
         await db.delete(db.sessionBlocks).go();
         await db.delete(db.sessions).go();
         await db.delete(db.habits).go();
@@ -553,18 +610,71 @@ class ZenAccountService {
                     s.key.like('bottleneck:%') |
                     s.key.like('session_bottleneck:%') |
                     s.key.like('session_bn_note:%') |
-                    s.key.like('last_bottleneck:%'),
+                    s.key.like('last_bottleneck:%') |
+                    s.key.like('pinned_bn:%') |
+                    s.key.equals('obsession_habit_id'),
               ))
             .go();
       }
+      // Delete dependent child rows BEFORE deleting habits to satisfy SQLite FK constraints.
       for (final delId in deletedIds) {
-        await (db.delete(db.habits)..where((h) => h.id.equals(delId))).go();
+        final delSessions = await db.getSessionsForHabit(delId);
+        for (final s in delSessions) {
+          await (db.delete(db.settings)
+                ..where(
+                  (st) =>
+                      st.key.equals('session_bottleneck:${s.id}') |
+                      st.key.equals('session_bn_note:${s.id}'),
+                ))
+              .go();
+        }
+        await (db.delete(db.settings)
+              ..where(
+                (st) =>
+                    st.key.like('bottleneck:$delId:%') |
+                    st.key.equals('last_bottleneck:$delId') |
+                    st.key.equals('pinned_bn:$delId'),
+              ))
+            .go();
+        await (db.delete(db.repLogs)..where((r) => r.habitId.equals(delId)))
+            .go();
+        await (db.delete(db.sessionBlocks)
+              ..where((b) => b.habitId.equals(delId)))
+            .go();
+        await (db.delete(db.sessions)..where((s) => s.habitId.equals(delId)))
+            .go();
+        await (db.delete(db.habits)
+              ..where((h) => h.id.equals(delId) | h.parentId.equals(delId)))
+            .go();
+      }
+
+      for (final delSid in deletedSessionIds) {
+        await (db.delete(db.sessionBlocks)
+              ..where((b) => b.sessionId.equals(delSid)))
+            .go();
+        await (db.delete(db.sessions)..where((s) => s.id.equals(delSid))).go();
+        await db.deleteSetting('session_bottleneck:$delSid');
+        await db.deleteSetting('session_bn_note:$delSid');
+      }
+
+      for (final delBnId in deletedBnIds) {
+        await (db.delete(db.settings)
+              ..where((st) => st.key.like('bottleneck:%:$delBnId')))
+            .go();
+      }
+
+      final validHabitIds = <String>{};
+      if (!replaceLocal) {
+        for (final h in await db.getAllHabits()) {
+          validHabitIds.add(h.id);
+        }
       }
 
       for (final raw in habitsList) {
         if (raw is! Map<String, dynamic>) continue;
         final id = raw['id']?.toString() ?? '';
         if (id.isEmpty || deletedIds.contains(id)) continue;
+        final createdAtRaw = (raw['createdAt'] as num?)?.toInt() ?? 0;
         await db.into(db.habits).insertOnConflictUpdate(
               HabitsCompanion.insert(
                 id: id,
@@ -585,19 +695,32 @@ class ZenAccountService {
                 ),
                 isGroup: const Value(false),
                 sortOrder: Value((raw['sortOrder'] as num?)?.toInt() ?? 1),
-                createdAt: (raw['createdAt'] as num?)?.toInt() ??
-                    DateTime.now().millisecondsSinceEpoch,
+                createdAt: createdAtRaw > 0
+                    ? createdAtRaw
+                    : DateTime.now().millisecondsSinceEpoch,
                 isArchived: Value(raw['isArchived'] == true),
               ),
             );
+        validHabitIds.add(id);
         chatsApplied++;
+      }
+
+      final validSessionIds = <String>{};
+      if (!replaceLocal) {
+        for (final s in await db.select(db.sessions).get()) {
+          validSessionIds.add(s.id);
+        }
       }
 
       for (final raw in sessionsList) {
         if (raw is! Map<String, dynamic>) continue;
         final id = raw['id']?.toString() ?? '';
         final habitId = raw['habitId']?.toString() ?? '';
-        if (id.isEmpty || habitId.isEmpty || deletedIds.contains(habitId)) {
+        if (id.isEmpty ||
+            habitId.isEmpty ||
+            deletedIds.contains(habitId) ||
+            deletedSessionIds.contains(id) ||
+            !validHabitIds.contains(habitId)) {
           continue;
         }
         await db.into(db.sessions).insertOnConflictUpdate(
@@ -616,6 +739,7 @@ class ZenAccountService {
                 localDate: raw['localDate']?.toString() ?? '',
               ),
             );
+        validSessionIds.add(id);
         sessionsApplied++;
       }
 
@@ -624,7 +748,12 @@ class ZenAccountService {
         final id = raw['id']?.toString() ?? '';
         final sessionId = raw['sessionId']?.toString() ?? '';
         final habitId = raw['habitId']?.toString() ?? '';
-        if (id.isEmpty || sessionId.isEmpty || deletedIds.contains(habitId)) {
+        if (id.isEmpty ||
+            sessionId.isEmpty ||
+            deletedIds.contains(habitId) ||
+            deletedSessionIds.contains(sessionId) ||
+            !validHabitIds.contains(habitId) ||
+            !validSessionIds.contains(sessionId)) {
           continue;
         }
         await db.into(db.sessionBlocks).insertOnConflictUpdate(
@@ -646,7 +775,12 @@ class ZenAccountService {
       for (final raw in bottlenecksList) {
         if (raw is! Map<String, dynamic>) continue;
         final item = BottleneckItem.tryParse(jsonEncode(raw));
-        if (item == null || deletedIds.contains(item.habitId)) continue;
+        if (item == null ||
+            deletedIds.contains(item.habitId) ||
+            deletedBnIds.contains(item.id) ||
+            !validHabitIds.contains(item.habitId)) {
+          continue;
+        }
         final existing = await db.getBottleneckById(item.habitId, item.id);
         if (existing == null || item.updatedAtMs >= existing.updatedAtMs) {
           await db.setSetting(
@@ -657,6 +791,7 @@ class ZenAccountService {
       }
 
       for (final entry in sessionBns.entries) {
+        if (deletedSessionIds.contains(entry.key)) continue;
         if (entry.value != null && entry.value.toString().isNotEmpty) {
           await db.setSetting(
             'session_bottleneck:${entry.key}',
@@ -666,7 +801,8 @@ class ZenAccountService {
       }
 
       for (final entry in sessionBnNotes.entries) {
-        if (entry.value != null && entry.value.toString().trim().isNotEmpty) {
+        if (deletedSessionIds.contains(entry.key)) continue;
+        if (entry.value != null) {
           await db.setSetting(
             'session_bn_note:${entry.key}',
             entry.value.toString().trim(),
@@ -675,17 +811,34 @@ class ZenAccountService {
       }
 
       for (final entry in lastBns.entries) {
-        if (entry.value != null && entry.value.toString().isNotEmpty) {
-          await db.setSetting(
-            'last_bottleneck:${entry.key}',
-            entry.value.toString(),
-          );
+        if (deletedIds.contains(entry.key)) continue;
+        final val = entry.value?.toString().trim() ?? '';
+        if (val.isEmpty || deletedBnIds.contains(val)) {
+          await db.deleteSetting('last_bottleneck:${entry.key}');
+        } else {
+          await db.setSetting('last_bottleneck:${entry.key}', val);
         }
       }
 
-      final obsessionId = data['obsessionHabitId']?.toString().trim() ?? '';
-      if (obsessionId.isNotEmpty && !deletedIds.contains(obsessionId)) {
-        await db.setObsessionHabitId(obsessionId);
+      for (final entry in pinnedBns.entries) {
+        if (deletedIds.contains(entry.key)) continue;
+        final val = entry.value?.toString().trim() ?? '';
+        if (val.isEmpty || deletedBnIds.contains(val)) {
+          await db.deleteSetting('pinned_bn:${entry.key}');
+        } else {
+          await db.setSetting('pinned_bn:${entry.key}', val);
+        }
+      }
+
+      if (data.containsKey('obsessionHabitId')) {
+        final obsessionId = data['obsessionHabitId']?.toString().trim() ?? '';
+        if (obsessionId.isNotEmpty &&
+            !deletedIds.contains(obsessionId) &&
+            validHabitIds.contains(obsessionId)) {
+          await db.setObsessionHabitId(obsessionId);
+        } else {
+          await db.setObsessionHabitId(null);
+        }
       }
 
       final dailyTargetRaw = data['dailyZenTargetMinutes'];

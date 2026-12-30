@@ -366,29 +366,60 @@ class AppDatabase extends _$AppDatabase {
   /// Permanently deletes a chat and all of its local sessions, blocks,
   /// bottlenecks, and calendar link metadata.
   Future<void> deleteCustomHabit(String habitId) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     await transaction(() async {
-      final habitSessions = await getSessionsForHabit(habitId);
-      final sessionIds = habitSessions.map((s) => s.id).toList();
-      for (final sid in sessionIds) {
+      final subHabits = await getSubHabits(habitId);
+      final allHabitIds = <String>[habitId, ...subHabits.map((h) => h.id)];
+
+      for (final hid in allHabitIds) {
+        final habitSessions = await getSessionsForHabit(hid);
+        for (final s in habitSessions) {
+          await (delete(settings)
+                ..where(
+                  (st) =>
+                      st.key.equals('$_sessionBottleneckPrefix${s.id}') |
+                      st.key.equals('$_sessionBottleneckNotePrefix${s.id}'),
+                ))
+              .go();
+        }
         await (delete(settings)
-              ..where((s) => s.key.equals('$_sessionBottleneckPrefix$sid')))
+              ..where(
+                (st) =>
+                    st.key.like('$_bottleneckPrefix$hid:%') |
+                    st.key.equals('$_lastBottleneckPrefix$hid') |
+                    st.key.equals('$_pinnedBottleneckPrefix$hid'),
+              ))
             .go();
+        await (delete(repLogs)..where((r) => r.habitId.equals(hid))).go();
+
+        // Queue deletion of any already-synced Calendar events instead of orphaning them.
+        final links = await (select(calendarLinks)
+              ..where((c) => c.habitId.equals(hid)))
+            .get();
+        for (final link in links) {
+          if (link.googleEventId != null && link.googleEventId!.isNotEmpty) {
+            await (update(calendarLinks)..where((c) => c.id.equals(link.id)))
+                .write(
+              CalendarLinksCompanion(
+                syncStatus: const Value('pending_delete'),
+                updatedAt: Value(nowMs),
+              ),
+            );
+          } else {
+            await (delete(calendarLinks)..where((c) => c.id.equals(link.id)))
+                .go();
+          }
+        }
+
+        await (delete(sessionBlocks)..where((b) => b.habitId.equals(hid))).go();
+        await (delete(sessions)..where((s) => s.habitId.equals(hid))).go();
       }
-      await (delete(settings)
-            ..where(
-              (s) =>
-                  s.key.like('$_bottleneckPrefix$habitId:%') |
-                  s.key.equals('$_lastBottleneckPrefix$habitId'),
-            ))
-          .go();
-      await (delete(repLogs)..where((r) => r.habitId.equals(habitId))).go();
-      await (delete(calendarLinks)
-            ..where((c) => c.habitId.equals(habitId)))
-          .go();
-      await (delete(sessionBlocks)
-            ..where((b) => b.habitId.equals(habitId)))
-          .go();
-      await (delete(sessions)..where((s) => s.habitId.equals(habitId))).go();
+
+      final currentObs = await getObsessionHabitId();
+      if (currentObs != null && allHabitIds.contains(currentObs)) {
+        await setObsessionHabitId(null);
+      }
+
       await (delete(habits)
             ..where((h) => h.id.equals(habitId) | h.parentId.equals(habitId)))
           .go();
@@ -643,12 +674,10 @@ class AppDatabase extends _$AppDatabase {
           linkedBottleneck.id,
         );
         final noteSnapshot = linkedBottleneck.solutionNotes.trim();
-        if (noteSnapshot.isNotEmpty) {
-          await setSetting(
-            '$_sessionBottleneckNotePrefix$sessionId',
-            noteSnapshot,
-          );
-        }
+        await setSetting(
+          '$_sessionBottleneckNotePrefix$sessionId',
+          noteSnapshot,
+        );
       }
 
       final todayTotal = await getTodayTotalMinutesForHabit(habitId, localDate);
@@ -704,21 +733,30 @@ class AppDatabase extends _$AppDatabase {
       final session = await (select(sessions)
             ..where((s) => s.id.equals(sessionId)))
           .getSingle();
+      // Prevent double-tap / stale finish from duplicating stopwatch minutes.
+      if (session.status != 'running' || !session.isStopwatch) {
+        return session;
+      }
       final habit = (await getHabitById(session.habitId))!;
       final blocks = await getBlocksForSession(sessionId);
-      final lastBlock = blocks.last;
+      final blockStartMs =
+          blocks.isNotEmpty ? blocks.last.startedAt : session.startedAt;
 
-      final elapsedSeconds = math.max(1, ((endMs - lastBlock.startedAt) / 1000).round());
-      final elapsedMinutes = math.max(1, (elapsedSeconds / 60).ceil());
+      final elapsedSeconds =
+          math.max(1, ((endMs - blockStartMs) / 1000).round());
+      final elapsedMinutes = math.max(1, (elapsedSeconds / 60).round());
 
-      await (update(sessionBlocks)..where((b) => b.id.equals(lastBlock.id)))
-          .write(
-        SessionBlocksCompanion(
-          durationMinutes: Value(elapsedMinutes),
-          targetEndAt: Value(endMs),
-          completedAt: Value(endMs),
-        ),
-      );
+      if (blocks.isNotEmpty) {
+        final lastBlock = blocks.last;
+        await (update(sessionBlocks)..where((b) => b.id.equals(lastBlock.id)))
+            .write(
+          SessionBlocksCompanion(
+            durationMinutes: Value(elapsedMinutes),
+            targetEndAt: Value(endMs),
+            completedAt: Value(endMs),
+          ),
+        );
+      }
 
       final newSessionTotal = session.totalMinutes + elapsedMinutes;
       await (update(sessions)..where((s) => s.id.equals(sessionId))).write(
@@ -805,25 +843,31 @@ class AppDatabase extends _$AppDatabase {
       final session = await (select(sessions)
             ..where((s) => s.id.equals(sessionId)))
           .getSingle();
+      if (session.status == 'completed') {
+        return session;
+      }
       final habit = (await getHabitById(session.habitId))!;
       final blocks = await getBlocksForSession(sessionId);
-      final lastBlock = blocks.last;
+      final lastBlock = blocks.isNotEmpty ? blocks.last : null;
 
-      final blockEndMs = session.endedAt ?? lastBlock.targetEndAt;
+      final blockEndMs =
+          session.endedAt ?? lastBlock?.targetEndAt ?? session.startedAt;
       final extraMs = math.max(0, doneMs - blockEndMs);
       final extraMinutes = (extraMs / 60000).round();
-      final finalBlockDuration = lastBlock.durationMinutes + extraMinutes;
       final finalSessionTotal = session.totalMinutes + extraMinutes;
       final finalEndMs = math.max(blockEndMs, doneMs);
 
-      await (update(sessionBlocks)..where((b) => b.id.equals(lastBlock.id)))
-          .write(
-        SessionBlocksCompanion(
-          durationMinutes: Value(finalBlockDuration),
-          targetEndAt: Value(finalEndMs),
-          completedAt: Value(finalEndMs),
-        ),
-      );
+      if (lastBlock != null) {
+        final finalBlockDuration = lastBlock.durationMinutes + extraMinutes;
+        await (update(sessionBlocks)..where((b) => b.id.equals(lastBlock.id)))
+            .write(
+          SessionBlocksCompanion(
+            durationMinutes: Value(finalBlockDuration),
+            targetEndAt: Value(finalEndMs),
+            completedAt: Value(finalEndMs),
+          ),
+        );
+      }
 
       await (update(sessions)..where((s) => s.id.equals(sessionId))).write(
         SessionsCompanion(
@@ -896,14 +940,20 @@ class AppDatabase extends _$AppDatabase {
       final session = await (select(sessions)
             ..where((s) => s.id.equals(sessionId)))
           .getSingle();
+      if (session.status != 'running') {
+        return session;
+      }
       final habit = (await getHabitById(session.habitId))!;
       final blocks = await getBlocksForSession(sessionId);
-      final lastBlock = blocks.last;
+      final lastBlock = blocks.isNotEmpty ? blocks.last : null;
 
-      final priorMinutes = blocks
-          .where((b) => b.id != lastBlock.id)
-          .fold<int>(0, (sum, b) => sum + b.durationMinutes);
-      final elapsedMs = math.max(0, stopMs - lastBlock.startedAt);
+      final priorMinutes = lastBlock == null
+          ? 0
+          : blocks
+              .where((b) => b.id != lastBlock.id)
+              .fold<int>(0, (sum, b) => sum + b.durationMinutes);
+      final blockStartMs = lastBlock?.startedAt ?? session.startedAt;
+      final elapsedMs = math.max(0, stopMs - blockStartMs);
       final actualBlockMinutes = math.max(1, (elapsedMs / 60000).round());
       final actualSessionTotal = priorMinutes + actualBlockMinutes;
       final effectiveEndMs = math.max(
@@ -911,14 +961,16 @@ class AppDatabase extends _$AppDatabase {
         stopMs,
       );
 
-      await (update(sessionBlocks)..where((b) => b.id.equals(lastBlock.id)))
-          .write(
-        SessionBlocksCompanion(
-          durationMinutes: Value(actualBlockMinutes),
-          targetEndAt: Value(effectiveEndMs),
-          completedAt: Value(effectiveEndMs),
-        ),
-      );
+      if (lastBlock != null) {
+        await (update(sessionBlocks)..where((b) => b.id.equals(lastBlock.id)))
+            .write(
+          SessionBlocksCompanion(
+            durationMinutes: Value(actualBlockMinutes),
+            targetEndAt: Value(effectiveEndMs),
+            completedAt: Value(effectiveEndMs),
+          ),
+        );
+      }
 
       await (update(sessions)..where((s) => s.id.equals(sessionId))).write(
         SessionsCompanion(
@@ -1004,6 +1056,7 @@ class AppDatabase extends _$AppDatabase {
           .go();
       await (delete(sessions)..where((s) => s.id.equals(sessionId))).go();
       await deleteSetting('$_sessionBottleneckPrefix$sessionId');
+      await deleteSetting('$_sessionBottleneckNotePrefix$sessionId');
 
       final linkId = 'session:$sessionId';
       final existingLink = await (select(calendarLinks)
@@ -1048,19 +1101,30 @@ class AppDatabase extends _$AppDatabase {
           ..where((s) => s.id.equals(sessionId)))
         .getSingle();
 
+    // Prevent double-tap from inserting overlapping blocks into an already-running session.
+    if (existingSession.status == 'running') {
+      return (session: existingSession, extendedExistingEvent: true);
+    }
+
     final prevEndMs =
         existingSession.endedAt ?? existingSession.activeBlockEndAt ?? tapMs;
     final elapsedAfterBlockEnd = tapMs - prevEndMs;
+    final tapLocalDate = HabitDateUtils.toLocalDateKey(tapDt);
+    final canExtend = existingSession.status == 'awaiting_keep_going' &&
+        elapsedAfterBlockEnd <= keepGoingWindowMs &&
+        tapLocalDate == existingSession.localDate;
 
-    if (elapsedAfterBlockEnd > keepGoingWindowMs) {
-      // More than 2 minutes passed after the previous block ended:
+    if (!canExtend) {
+      // More than 2 minutes passed, midnight rolled over, or session was already closed:
       // Close old session and create a brand-new session & calendar event.
-      await (update(sessions)..where((s) => s.id.equals(sessionId))).write(
-        const SessionsCompanion(
-          status: Value('completed'),
-          activeBlockEndAt: Value(null),
-        ),
-      );
+      if (existingSession.status != 'completed') {
+        await (update(sessions)..where((s) => s.id.equals(sessionId))).write(
+          const SessionsCompanion(
+            status: Value('completed'),
+            activeBlockEndAt: Value(null),
+          ),
+        );
+      }
       final prevBottleneckId = await getSessionBottleneckId(sessionId);
       final newSession = await startTimedSession(
         habitId: existingSession.habitId,
@@ -1119,7 +1183,10 @@ class AppDatabase extends _$AppDatabase {
       final linkedBottleneck = bId != null
           ? await getBottleneckById(existingSession.habitId, bId)
           : null;
-      if (linkedBottleneck != null &&
+      final existingNoteRow =
+          await getSetting('$_sessionBottleneckNotePrefix$sessionId');
+      if (existingNoteRow == null &&
+          linkedBottleneck != null &&
           linkedBottleneck.solutionNotes.trim().isNotEmpty) {
         await setSetting(
           '$_sessionBottleneckNotePrefix$sessionId',
@@ -1389,12 +1456,35 @@ class AppDatabase extends _$AppDatabase {
         await setLastSelectedBottleneckId(habitId, item.id);
       }
     } else {
-      final existingDefault = await getLastSelectedBottleneckId(habitId);
-      if (existingDefault == item.id) {
+      final rawDefault = await getSetting('$_lastBottleneckPrefix$habitId');
+      if (rawDefault == item.id) {
         await setLastSelectedBottleneckId(habitId, null);
+      }
+      final pinned = await getPinnedBottleneckId(habitId);
+      if (pinned == item.id) {
+        await setPinnedBottleneckId(habitId, null);
       }
     }
     return item;
+  }
+
+  static const String _pinnedBottleneckPrefix = 'pinned_bn:';
+
+  Future<String?> getPinnedBottleneckId(String habitId) async {
+    final id = await getSetting('$_pinnedBottleneckPrefix$habitId');
+    if (id == null || id.isEmpty) return null;
+    return id;
+  }
+
+  Future<void> setPinnedBottleneckId(
+    String habitId,
+    String? bottleneckId,
+  ) async {
+    if (bottleneckId == null || bottleneckId.isEmpty) {
+      await deleteSetting('$_pinnedBottleneckPrefix$habitId');
+    } else {
+      await setSetting('$_pinnedBottleneckPrefix$habitId', bottleneckId);
+    }
   }
 
   Future<BottleneckItem?> updateBottleneck({
@@ -1431,9 +1521,14 @@ class AppDatabase extends _$AppDatabase {
       updated.toJsonString(),
     );
     if (nextOvercome) {
-      final lastSelected = await getLastSelectedBottleneckId(habitId);
-      if (lastSelected == bottleneckId) {
+      final rawLastSelected =
+          await getSetting('$_lastBottleneckPrefix$habitId');
+      if (rawLastSelected == bottleneckId) {
         await setLastSelectedBottleneckId(habitId, null);
+      }
+      final pinned = await getPinnedBottleneckId(habitId);
+      if (pinned == bottleneckId) {
+        await setPinnedBottleneckId(habitId, null);
       }
     }
     return updated;
@@ -1444,9 +1539,13 @@ class AppDatabase extends _$AppDatabase {
     required String bottleneckId,
   }) async {
     await deleteSetting('$_bottleneckPrefix$habitId:$bottleneckId');
-    final lastSelected = await getLastSelectedBottleneckId(habitId);
-    if (lastSelected == bottleneckId) {
+    final rawLastSelected = await getSetting('$_lastBottleneckPrefix$habitId');
+    if (rawLastSelected == bottleneckId) {
       await setLastSelectedBottleneckId(habitId, null);
+    }
+    final pinned = await getPinnedBottleneckId(habitId);
+    if (pinned == bottleneckId) {
+      await setPinnedBottleneckId(habitId, null);
     }
   }
 
@@ -1523,6 +1622,11 @@ class AppDatabase extends _$AppDatabase {
     return note.trim();
   }
 
+  /// Saves (or clears, if empty) the note snapshot attached to a specific focus session.
+  Future<void> setSessionBottleneckNote(String sessionId, String note) async {
+    await setSetting('$_sessionBottleneckNotePrefix$sessionId', note.trim());
+  }
+
   /// Resolves the bottleneck note snapshot for each session in [habitId].
   /// Uses the exact note captured when the block was focused (`session_bn_note:`),
   /// falling back gracefully to the linked bottleneck's current `solutionNotes`
@@ -1541,8 +1645,10 @@ class AppDatabase extends _$AppDatabase {
           ..where((t) => t.key.like('$_sessionBottleneckNotePrefix%')))
         .get();
     final savedNotes = <String, String>{};
+    final explicitNoteSessionIds = <String>{};
     for (final row in noteRows) {
       final sid = row.key.substring(_sessionBottleneckNotePrefix.length);
+      explicitNoteSessionIds.add(sid);
       if (row.value.trim().isNotEmpty) {
         savedNotes[sid] = row.value.trim();
       }
@@ -1561,9 +1667,11 @@ class AppDatabase extends _$AppDatabase {
 
     final result = <String, String>{};
     for (final s in habitSessions) {
-      final direct = savedNotes[s.id];
-      if (direct != null && direct.isNotEmpty) {
-        result[s.id] = direct;
+      if (explicitNoteSessionIds.contains(s.id)) {
+        final direct = savedNotes[s.id];
+        if (direct != null && direct.isNotEmpty) {
+          result[s.id] = direct;
+        }
         continue;
       }
       final linkedId = linkMap[s.id];
@@ -1859,9 +1967,15 @@ class AppDatabase extends _$AppDatabase {
     DateTime? now,
   }) async {
     final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final existing = await getCalendarLinkById(linkId);
+    final nextRetries = (existing?.retryCount ?? 0) + 1;
     await (update(calendarLinks)..where((c) => c.id.equals(linkId))).write(
       CalendarLinksCompanion(
         lastError: Value(error),
+        retryCount: Value(nextRetries),
+        syncStatus: nextRetries >= 5
+            ? const Value('failed')
+            : const Value.absent(),
         updatedAt: Value(nowMs),
       ),
     );
@@ -1911,8 +2025,11 @@ class AppDatabase extends _$AppDatabase {
             ..where((s) => s.habitId.equals(habitId)))
           .get();
 
-      todaySessionsOrSets =
-          habitSessions.where((s) => s.localDate == todayKey).length;
+      todaySessionsOrSets = habitSessions
+          .where((s) =>
+              s.localDate == todayKey &&
+              (s.totalMinutes > 0 || !s.isStopwatch))
+          .length;
 
       for (final b in blocks) {
         if (b.durationMinutes > 0 || b.completedAt != null) {
@@ -1963,9 +2080,11 @@ class AppDatabase extends _$AppDatabase {
     // Effective start date for this habit: earliest of its creation date and any logged date.
     // Prevents days before the user started using the app (or before a new habit like Gym
     // was created) from diluting weekly or monthly averages.
-    String effectiveStartKey = HabitDateUtils.toLocalDateKey(
-      DateTime.fromMillisecondsSinceEpoch(habit.createdAt),
-    );
+    String effectiveStartKey = habit.createdAt > 0
+        ? HabitDateUtils.toLocalDateKey(
+            DateTime.fromMillisecondsSinceEpoch(habit.createdAt),
+          )
+        : todayKey;
     for (final dateKey in showedUpDates) {
       if (dateKey.compareTo(effectiveStartKey) < 0) {
         effectiveStartKey = dateKey;

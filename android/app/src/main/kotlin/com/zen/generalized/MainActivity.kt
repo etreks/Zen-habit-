@@ -33,16 +33,29 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         // Clear any leftover notifications from the removed legacy sleep tracker
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(9401)
         nm.cancel(9402)
 
-        extractWidgetAction(intent)?.let { payload ->
-            pendingWidgetAction = payload
-        }
-        extractTimerNotifAction(intent)?.let { payload ->
-            pendingTimerNotifAction = payload
+        // Never replay stale widget/notification actions when reopened from Android Recents.
+        val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !fromHistory) {
+            var consumed = false
+            extractWidgetAction(intent)?.let { payload ->
+                pendingWidgetAction = payload
+                consumed = true
+            }
+            extractTimerNotifAction(intent)?.let { payload ->
+                pendingTimerNotifAction = payload
+                consumed = true
+            }
+            if (consumed) {
+                setIntent(Intent(Intent.ACTION_MAIN))
+            }
         }
     }
 
@@ -93,7 +106,7 @@ class MainActivity : FlutterActivity() {
                     @Suppress("UNCHECKED_CAST")
                     val args = call.arguments as? Map<String, Any?>
                     val sessionId = args?.get("sessionId") as? String ?: ""
-                    val habitId = args?.get("habitId") as? String ?: "study"
+                    val habitId = args?.get("habitId") as? String ?: "deep_work"
                     val habitName = args?.get("habitName") as? String ?: "Habit"
                     val sessionTitle = args?.get("sessionTitle") as? String ?: habitName
                     val isCountDown = args?.get("isCountDown") as? Boolean ?: true
@@ -117,7 +130,7 @@ class MainActivity : FlutterActivity() {
                     @Suppress("UNCHECKED_CAST")
                     val args = call.arguments as? Map<String, Any?>
                     val sessionId = args?.get("sessionId") as? String ?: ""
-                    val habitId = args?.get("habitId") as? String ?: "study"
+                    val habitId = args?.get("habitId") as? String ?: "deep_work"
                     val habitName = args?.get("habitName") as? String ?: "Habit"
                     val sessionTitle = args?.get("sessionTitle") as? String ?: habitName
                     val targetEndAtMs = (args?.get("targetEndAtMs") as? Number)?.toLong() ?: 0L

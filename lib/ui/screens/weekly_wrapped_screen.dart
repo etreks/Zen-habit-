@@ -529,17 +529,18 @@ class _WeeklyZenScoreCard extends StatelessWidget {
 
           // 7-day stacked Mon–Sun bar chart with average dashed line
           SizedBox(
-            height: 174,
+            height: 162,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 const barMaxHeight = 114.0;
+                const bottomLabelHeight = 24.0; // 8px gap + 16px weekday label
                 return Stack(
                   children: [
                     if (week.dailyAvgMinutes > 0)
                       Positioned(
                         left: 0,
                         right: 0,
-                        top: 22 + barMaxHeight * (1.0 - avgRatio),
+                        bottom: bottomLabelHeight + barMaxHeight * avgRatio,
                         child: CustomPaint(
                           size: Size(constraints.maxWidth, 1),
                           painter: _DashedLinePainter(
@@ -741,19 +742,24 @@ class _DailyStackedBarColumn extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              bar.shortDay,
-              style: AppTheme.caption1.copyWith(
-                fontFamily: selected || bar.isToday
-                    ? AppTheme.headingFont
-                    : AppTheme.bodyFont,
-                fontWeight: selected || bar.isToday
-                    ? FontWeight.w500
-                    : FontWeight.w400,
-                fontSize: 12,
-                color: selected || bar.isToday
-                    ? AppTheme.labelPrimary
-                    : AppTheme.labelTertiary,
+            SizedBox(
+              height: 16,
+              child: Center(
+                child: Text(
+                  bar.shortDay,
+                  style: AppTheme.caption1.copyWith(
+                    fontFamily: selected || bar.isToday
+                        ? AppTheme.headingFont
+                        : AppTheme.bodyFont,
+                    fontWeight: selected || bar.isToday
+                        ? FontWeight.w500
+                        : FontWeight.w400,
+                    fontSize: 12,
+                    color: selected || bar.isToday
+                        ? AppTheme.labelPrimary
+                        : AppTheme.labelTertiary,
+                  ),
+                ),
               ),
             ),
           ],
@@ -785,10 +791,12 @@ class _AllWeeksTrendStrip extends StatelessWidget {
       height: 76,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        reverse: true,
         physics: const BouncingScrollPhysics(),
         itemCount: weeks.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, idx) {
+        itemBuilder: (context, revIdx) {
+          final idx = weeks.length - 1 - revIdx;
           final w = weeks[idx];
           final isSelected = idx == selectedIndex;
           final barH = w.totalMinutes <= 0
@@ -1202,7 +1210,7 @@ class _AverageDayCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: AppTheme.tertiarySystemBackground,
+                  color: AppTheme.quaternarySystemFill,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
@@ -1345,7 +1353,7 @@ class _DayPeriodRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(100),
           child: Container(
             height: 4.5,
-            color: AppTheme.tertiarySystemBackground,
+            color: AppTheme.quaternarySystemFill,
             alignment: Alignment.centerLeft,
             child: ratio > 0
                 ? FractionallySizedBox(
@@ -1553,7 +1561,9 @@ class _ObsessionDissectionView extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      obs.isParticleWeek ? 'Particle' : 'Wave',
+                      obs.totalMinutes <= 0
+                          ? 'No focus'
+                          : (obs.isParticleWeek ? 'Particle' : 'Wave'),
                       style: AppTheme.caption1.copyWith(
                         color: AppTheme.labelPrimary,
                       ),

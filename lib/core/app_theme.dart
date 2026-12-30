@@ -14,16 +14,21 @@ class AppTheme {
   static final ValueNotifier<ThemeMode> modeNotifier =
       ValueNotifier<ThemeMode>(ThemeMode.dark);
 
-  static bool get isDark => modeNotifier.value != ThemeMode.light;
+  static bool get isDark => !isNow || modeNotifier.value != ThemeMode.light;
   static bool get isNow => AppBrand.isNow;
 
   static void setThemeMode(ThemeMode mode) {
-    if (modeNotifier.value != mode) {
-      modeNotifier.value = mode;
+    final effective = isNow ? mode : ThemeMode.dark;
+    if (modeNotifier.value != effective) {
+      modeNotifier.value = effective;
     }
   }
 
   static void toggleThemeMode() {
+    if (!isNow) {
+      setThemeMode(ThemeMode.dark);
+      return;
+    }
     setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
   }
 
@@ -59,6 +64,7 @@ class AppTheme {
             statusBarBrightness: Brightness.dark,
             systemNavigationBarColor: bg,
             systemNavigationBarIconBrightness: Brightness.light,
+            systemNavigationBarContrastEnforced: false,
           )
         : SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
@@ -66,6 +72,7 @@ class AppTheme {
             statusBarBrightness: Brightness.light,
             systemNavigationBarColor: bg,
             systemNavigationBarIconBrightness: Brightness.dark,
+            systemNavigationBarContrastEnforced: false,
           );
   }
 
@@ -80,7 +87,7 @@ class AppTheme {
   static const Color _zenDarkSeparator = Color(0x14FFFFFF);
   static const Color _zenDarkLabelPrimary = Color(0xFFFFFFFF);
   static const Color _zenDarkLabelSecondary = Color(0xFF8A8A8A);
-  static const Color _zenDarkLabelTertiary = Color(0xFF8A8A8A);
+  static const Color _zenDarkLabelTertiary = Color(0xFF5A5A5A);
 
   static const Color _zenLightBg = Color(0xFFFFFFFF);
   static const Color _zenLightSurface = Color(0xFFFFFFFF);
@@ -439,7 +446,6 @@ class AppTheme {
       useMaterial3: true,
       brightness: brightness,
       fontFamily: bFont,
-      platform: TargetPlatform.iOS,
       scaffoldBackgroundColor: bg,
       primaryColor: primaryInk,
       textTheme: TextTheme(

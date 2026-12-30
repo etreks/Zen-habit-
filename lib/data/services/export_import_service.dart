@@ -295,7 +295,10 @@ class ExportImportService {
           ..orderBy([(r) => OrderingTerm.desc(r.loggedAt)]))
         .get();
     final calendarLinksList = await db.getAllCalendarLinks();
-    final settingsMap = await db.getAllSettingsMap();
+    final rawSettingsMap = await db.getAllSettingsMap();
+    // Never leak live bearer JWT auth tokens into exported JSON/clipboard backups.
+    final settingsMap = Map<String, String>.from(rawSettingsMap)
+      ..remove('zen_account_token');
 
     final allDates = <String>[
       for (final s in sessionsList)
@@ -456,7 +459,8 @@ class ExportImportService {
 
       final settingsMap = <String, String>{
         for (final row in rawSettings)
-          row['key'].toString(): row['value'].toString(),
+          if (row['key'].toString() != 'zen_account_token')
+            row['key'].toString(): row['value'].toString(),
       };
 
       final payload = <String, dynamic>{
@@ -696,6 +700,7 @@ class ExportImportService {
         if (raw is! Map<String, dynamic>) continue;
         final id = _asString(raw['id']).trim();
         if (id.isEmpty) continue;
+        final rawCreatedAt = _asInt(raw['createdAt']);
         await db.into(db.habits).insertOnConflictUpdate(
               HabitsCompanion.insert(
                 id: id,
@@ -716,7 +721,9 @@ class ExportImportService {
                 ),
                 isGroup: Value(_asBool(raw['isGroup'])),
                 sortOrder: Value(_asInt(raw['sortOrder'])),
-                createdAt: _asInt(raw['createdAt']),
+                createdAt: rawCreatedAt > 0
+                    ? rawCreatedAt
+                    : DateTime.now().millisecondsSinceEpoch,
                 isArchived: Value(_asBool(raw['isArchived'])),
               ),
             );
@@ -818,30 +825,33 @@ class ExportImportService {
         }
       }
 
-      for (final raw in linksList) {
-        if (raw is! Map<String, dynamic>) continue;
-        final id = _asString(raw['id']).trim();
-        if (id.isEmpty) continue;
-        await db.into(db.calendarLinks).insertOnConflictUpdate(
-              CalendarLinksCompanion.insert(
-                id: id,
-                entityType: _asString(raw['entityType']),
-                entityId: _asString(raw['entityId']),
-                habitId: _asString(raw['habitId']),
-                localDate: _asString(raw['localDate']),
-                googleEventId: Value(raw['googleEventId']?.toString()),
-                calendarId: Value(raw['calendarId']?.toString()),
-                syncStatus: _asString(raw['syncStatus'], fallback: 'pending_create'),
-                payloadJson: _asString(raw['payloadJson'], fallback: '{}'),
-                lastSyncedAt: Value(_asNullableInt(raw['lastSyncedAt'])),
-                lastError: Value(raw['lastError']?.toString()),
-                updatedAt: _asInt(raw['updatedAt']),
-                retryCount: db.schemaVersion >= 3
-                    ? Value(_asInt(raw['retryCount']))
-                    : const Value.absent(),
-              ),
-            );
-        insertedLinks++;
+      if (!stripPersonalSyncSettings) {
+        for (final raw in linksList) {
+          if (raw is! Map<String, dynamic>) continue;
+          final id = _asString(raw['id']).trim();
+          if (id.isEmpty) continue;
+          await db.into(db.calendarLinks).insertOnConflictUpdate(
+                CalendarLinksCompanion.insert(
+                  id: id,
+                  entityType: _asString(raw['entityType']),
+                  entityId: _asString(raw['entityId']),
+                  habitId: _asString(raw['habitId']),
+                  localDate: _asString(raw['localDate']),
+                  googleEventId: Value(raw['googleEventId']?.toString()),
+                  calendarId: Value(raw['calendarId']?.toString()),
+                  syncStatus:
+                      _asString(raw['syncStatus'], fallback: 'pending_create'),
+                  payloadJson: _asString(raw['payloadJson'], fallback: '{}'),
+                  lastSyncedAt: Value(_asNullableInt(raw['lastSyncedAt'])),
+                  lastError: Value(raw['lastError']?.toString()),
+                  updatedAt: _asInt(raw['updatedAt']),
+                  retryCount: db.schemaVersion >= 3
+                      ? Value(_asInt(raw['retryCount']))
+                      : const Value.absent(),
+                ),
+              );
+          insertedLinks++;
+        }
       }
 
       bool shouldSkipSetting(String key) {
