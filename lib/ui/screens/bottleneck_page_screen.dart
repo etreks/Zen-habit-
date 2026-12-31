@@ -521,16 +521,17 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                       // Notes section (lineless, tight intra-paragraph leading 1.4)
                       Text(
                         'Notes',
+                        key: const Key('bottleneck_notes_label'),
                         style: AppTheme.caption1.copyWith(
                           fontSize: 12.5,
                           color: AppTheme.labelSecondary,
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       TextField(
                         key: const Key('bottleneck_solution_input'),
                         controller: _notesCtrl,
-                        minLines: 5,
+                        minLines: 2,
                         maxLines: null,
                         textCapitalization: TextCapitalization.sentences,
                         style: AppTheme.body.copyWith(
@@ -593,9 +594,10 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                         ),
                       ],
 
-                      // Inline insert cues
-                      const SizedBox(height: 12),
+                      // Inline insert cues (optically aligned with the 22px left rail)
+                      const SizedBox(height: 14),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           ZenPressable(
                             key: const Key('bottleneck_insert_checkbox_button'),
@@ -603,28 +605,54 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                             pressedScale: 0.94,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Text(
-                                '+ Checklist',
-                                style: AppTheme.subheadline.copyWith(
-                                  fontSize: 14,
-                                  color: AppTheme.labelSecondary,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    CupertinoIcons.plus,
+                                    size: 13,
+                                    color: AppTheme.labelSecondary,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Checklist',
+                                    style: AppTheme.subheadline.copyWith(
+                                      fontSize: 13.5,
+                                      height: 1.2,
+                                      color: AppTheme.labelSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          const SizedBox(width: 22),
+                          const SizedBox(width: 24),
                           ZenPressable(
                             key: const Key('bottleneck_add_photo_button'),
                             onTap: _pickPhoto,
                             pressedScale: 0.94,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Text(
-                                '+ Photo',
-                                style: AppTheme.subheadline.copyWith(
-                                  fontSize: 14,
-                                  color: AppTheme.labelSecondary,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    CupertinoIcons.plus,
+                                    size: 13,
+                                    color: AppTheme.labelSecondary,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Photo',
+                                    style: AppTheme.subheadline.copyWith(
+                                      fontSize: 13.5,
+                                      height: 1.2,
+                                      color: AppTheme.labelSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

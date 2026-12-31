@@ -373,7 +373,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
               ),
             ),
           ],
-        // Row 8 inline "+ Add new bottleneck" row (no dark FAB circle!)
+        // Row 8 inline "+ Add new bottleneck" row (muted secondary matching Notes / Checklist / Photo)
         ZenPressable(
           key: const Key('add_bottleneck_fab'),
           onTap: () => _openPageEditor(),
@@ -382,10 +382,10 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
             padding: const EdgeInsets.symmetric(vertical: 18),
             child: Text(
               '+ Add new bottleneck',
-              style: AppTheme.headline.copyWith(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w500,
-                color: AppTheme.labelPrimary,
+              style: AppTheme.subheadline.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                color: AppTheme.labelSecondary,
               ),
             ),
           ),

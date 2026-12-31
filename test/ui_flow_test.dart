@@ -103,6 +103,9 @@ void main() {
       // Screen 3 (Bottlenecks): 1st tap expands note inline showing Focus only (no Edit note / Overcome)
       await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
       await tester.pumpAndSettle();
+      final addBottleneckText =
+          tester.widget<Text>(find.text('+ Add new bottleneck'));
+      expect(addBottleneckText.style?.color, AppTheme.labelSecondary);
       final bnToggle = find.byKey(Key('bottleneck_toggle_${bn.id}'));
       await tester.tap(bnToggle);
       await tester.pumpAndSettle();
@@ -127,6 +130,17 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const Key('bottleneck_add_photo_button')),
           findsOneWidget);
+      final notesLeft =
+          tester.getTopLeft(find.byKey(const Key('bottleneck_notes_label'))).dx;
+      final checklistBox = tester
+          .getRect(find.byKey(const Key('bottleneck_insert_checkbox_button')));
+      final photoBox =
+          tester.getRect(find.byKey(const Key('bottleneck_add_photo_button')));
+      expect((checklistBox.left - notesLeft).abs(), lessThanOrEqualTo(1.0));
+      expect(
+        (checklistBox.center.dy - photoBox.center.dy).abs(),
+        lessThanOrEqualTo(1.0),
+      );
       expect(find.byKey(const Key('bottleneck_overcome_button')),
           findsOneWidget);
       expect(find.byKey(const Key('bottleneck_delete_button')),
@@ -165,7 +179,7 @@ void main() {
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
-      // Screen 7 (Settings): Zen 4.1.2, no "active" count beside Chats
+      // Screen 7 (Settings): Zen 4.1.3, no "active" count beside Chats
       await tester.tap(find.byKey(const Key('home_settings_button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('active'), findsNothing);
@@ -174,7 +188,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 4.1.2'), findsOneWidget);
+      expect(find.text('Zen 4.1.3'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
