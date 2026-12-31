@@ -126,6 +126,10 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
       await widget.onDelete(existing);
       return;
     }
+    if (result.setOvercome != null && existing != null) {
+      await widget.onToggleOvercome(existing, result.setOvercome!);
+      return;
+    }
     if (result.title.trim().isNotEmpty && !result.discardChanges) {
       if (existing == null) {
         await widget.onCreate(
@@ -324,7 +328,16 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
             ),
           )
         else
-          for (int i = 0; i < active.length; i++)
+          for (int i = 0; i < active.length; i++) ...[
+            if (i > 0)
+              Divider(
+                key: Key('bottleneck_separator_$i'),
+                height: 1,
+                thickness: 0.5,
+                color: AppTheme.isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
             ZenFadeSlideIn(
               index: i,
               child: _BottleneckBrutalistToggle(
@@ -356,11 +369,10 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                     widget.onToggleMilestone(active[i], m, done),
                 onFocusNow: () => widget.onFocusNow(active[i]),
                 onEdit: () => _openPageEditor(existing: active[i]),
-                onToggleOvercome: () =>
-                    widget.onToggleOvercome(active[i], true),
                 onOpenPhoto: _openPhotoViewer,
               ),
             ),
+          ],
         // Row 8 inline "+ Add new bottleneck" row (no dark FAB circle!)
         ZenPressable(
           key: const Key('add_bottleneck_fab'),
@@ -397,7 +409,6 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
   final void Function(BottleneckMilestone m, bool done) onToggleMilestone;
   final VoidCallback onFocusNow;
   final VoidCallback onEdit;
-  final VoidCallback onToggleOvercome;
   final void Function(String path) onOpenPhoto;
 
   const _BottleneckBrutalistToggle({
@@ -414,7 +425,6 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
     required this.onToggleMilestone,
     required this.onFocusNow,
     required this.onEdit,
-    required this.onToggleOvercome,
     required this.onOpenPhoto,
   });
 
@@ -442,7 +452,7 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
           splashColor: Colors.transparent,
           highlightColor: AppTheme.separator.withValues(alpha: 0.25),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6.5),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -672,7 +682,7 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
                         ],
                       ],
 
-                      // Plain text actions
+                      // Plain text action: Focus only
                       const SizedBox(height: 20),
                       Row(
                         children: [
@@ -684,20 +694,6 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
                                 ? AppTheme.nowOrange
                                 : AppTheme.labelPrimary,
                             onTap: onFocusNow,
-                          ),
-                          const SizedBox(width: 22),
-                          _InlineActionLink(
-                            key: Key('bottleneck_edit_${item.id}'),
-                            label: 'Edit note',
-                            color: AppTheme.labelSecondary,
-                            onTap: onEdit,
-                          ),
-                          const SizedBox(width: 22),
-                          _InlineActionLink(
-                            key: Key('bottleneck_overcome_${item.id}'),
-                            label: 'Overcome',
-                            color: AppTheme.labelSecondary,
-                            onTap: onToggleOvercome,
                           ),
                         ],
                       ),

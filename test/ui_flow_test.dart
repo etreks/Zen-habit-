@@ -100,13 +100,16 @@ void main() {
       expect(find.textContaining('/ 1h goal'), findsNothing);
       expect(find.text('Today'), findsOneWidget);
 
-      // Screen 3 (Bottlenecks): 1st tap expands note inline, 2nd tap opens full Note Editor
+      // Screen 3 (Bottlenecks): 1st tap expands note inline showing Focus only (no Edit note / Overcome)
       await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
       await tester.pumpAndSettle();
       final bnToggle = find.byKey(Key('bottleneck_toggle_${bn.id}'));
       await tester.tap(bnToggle);
       await tester.pumpAndSettle();
       expect(find.text('Clean minimalist layout'), findsOneWidget);
+      expect(find.byKey(Key('bottleneck_focus_${bn.id}')), findsOneWidget);
+      expect(find.text('Edit note'), findsNothing);
+      expect(find.text('Overcome'), findsNothing);
 
       // Tapping the title while expanded closes the toggle; re-expand and tap notes to open editor
       await tester.tap(bnToggle);
@@ -124,6 +127,12 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const Key('bottleneck_add_photo_button')),
           findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_overcome_button')),
+          findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_delete_button')),
+          findsOneWidget);
+      final deleteText = tester.widget<Text>(find.text('Delete bottleneck'));
+      expect(deleteText.style?.color, AppTheme.systemRed);
       expect(find.text('Deep Work'), findsOneWidget);
       expect(find.text('Deadlines'), findsNothing);
       expect(find.text('+ Add deadline'), findsOneWidget);
@@ -156,7 +165,7 @@ void main() {
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
-      // Screen 7 (Settings): Zen 4.1.1, no "active" count beside Chats
+      // Screen 7 (Settings): Zen 4.1.2, no "active" count beside Chats
       await tester.tap(find.byKey(const Key('home_settings_button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('active'), findsNothing);
@@ -165,7 +174,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 4.1.1'), findsOneWidget);
+      expect(find.text('Zen 4.1.2'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -348,6 +357,72 @@ void main() {
       expect(find.text('No Deadline'), findsNothing);
       expect(find.text('Undated Bottleneck'), findsNothing);
       expect(find.text('Add date'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'Bottlenecks list renders subtle separator between items and Note Editor Overcome marks item overcome',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.dark);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      final bn1 = await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'First bottleneck',
+        solutionNotes: 'First note text',
+      );
+      await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'Second bottleneck',
+        solutionNotes: 'Second note text',
+      );
+      final gateway = FakeCalendarGateway();
+
+      final initResult = DatabaseInitResult(
+        status: DatabaseStatus.ready,
+        database: db,
+        dbFilePath: ':memory:',
+        targetSchemaVersion: 1,
+      );
+
+      await tester.pumpWidget(
+        HabitChatsApp(
+          initialResult: initResult,
+          calendarGateway: gateway,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Deep Work'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
+      await tester.pumpAndSettle();
+
+      // Subtle hairline separator rendered between bottlenecks
+      expect(find.byKey(const Key('bottleneck_separator_1')), findsOneWidget);
+
+      // Expand first bottleneck, tap its note to open Note Editor, tap Overcome
+      await tester.tap(find.byKey(Key('bottleneck_toggle_${bn1.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('First note text'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+          find.byKey(const Key('bottleneck_overcome_button')));
+      await tester.tap(find.byKey(const Key('bottleneck_overcome_button')));
+      await tester.pumpAndSettle();
+
+      // First bottleneck is now overcome and removed from active list
+      expect(find.text('First bottleneck'), findsNothing);
+      expect(find.text('Second bottleneck'), findsOneWidget);
+      final persisted = (await db.getBottlenecksForHabit('deep_work'))
+          .firstWhere((b) => b.id == bn1.id);
+      expect(persisted.isOvercome, isTrue);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();

@@ -18,6 +18,7 @@ class BottleneckPageResult {
   final List<String> photoPaths;
   final List<BottleneckMilestone> milestones;
   final bool deleted;
+  final bool? setOvercome;
   final bool navigateToHome;
   final bool switchToTracker;
   final bool discardChanges;
@@ -28,6 +29,7 @@ class BottleneckPageResult {
     this.photoPaths = const [],
     this.milestones = const [],
     this.deleted = false,
+    this.setOvercome,
     this.navigateToHome = false,
     this.switchToTracker = false,
     this.discardChanges = false,
@@ -277,6 +279,15 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
         solutionNotes: _notesCtrl.text.trim(),
         photoPaths: _photoPaths,
         milestones: _milestones,
+      ),
+    );
+  }
+
+  void _confirmOvercome() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).pop(
+      BottleneckPageResult(
+        setOvercome: !(widget.existing?.isOvercome ?? false),
       ),
     );
   }
@@ -676,17 +687,40 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                         child: Align(
                           alignment: Alignment.bottomCenter,
                           child: Padding(
-                            padding: const EdgeInsets.only(top: 24, bottom: 20),
-                            child: TextButton(
-                              key: const Key('bottleneck_delete_button'),
-                              onPressed: _confirmDelete,
-                              child: Text(
-                                'Delete bottleneck',
-                                style: AppTheme.caption1.copyWith(
-                                  fontSize: 13,
-                                  color: AppTheme.labelSecondary,
+                            padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                TextButton(
+                                  key: const Key('bottleneck_overcome_button'),
+                                  onPressed: _confirmOvercome,
+                                  child: Text(
+                                    (widget.existing?.isOvercome ?? false)
+                                        ? 'Reopen'
+                                        : 'Overcome',
+                                    style: AppTheme.caption1.copyWith(
+                                      fontFamily: AppTheme.headingFont,
+                                      fontWeight: FontWeight.w500,
+                                      fontSize: 13.5,
+                                      color: AppTheme.labelPrimary,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: 24),
+                                TextButton(
+                                  key: const Key('bottleneck_delete_button'),
+                                  onPressed: _confirmDelete,
+                                  child: Text(
+                                    'Delete bottleneck',
+                                    style: AppTheme.caption1.copyWith(
+                                      fontFamily: AppTheme.headingFont,
+                                      fontWeight: FontWeight.w500,
+                                      fontSize: 13.5,
+                                      color: AppTheme.systemRed,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

@@ -165,6 +165,12 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
         );
         await ZenAccountService(db: widget.db)
             .recordDeletedBottleneckId(bottleneck.id);
+      } else if (res.setOvercome != null) {
+        await widget.db.updateBottleneck(
+          habitId: habit.id,
+          bottleneckId: bottleneck.id,
+          isOvercome: res.setOvercome!,
+        );
       } else if (res.title.trim().isNotEmpty) {
         await widget.db.updateBottleneck(
           habitId: habit.id,
