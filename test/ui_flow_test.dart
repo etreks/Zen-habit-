@@ -7,7 +7,9 @@ import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/database_manager.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/main.dart';
+import 'package:habit_chats/ui/screens/deadlines_screen.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
 
 import 'acceptance_test.dart';
@@ -154,7 +156,7 @@ void main() {
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
-      // Screen 7 (Settings): Zen 4.1.0, no "active" count beside Chats
+      // Screen 7 (Settings): Zen 4.1.1, no "active" count beside Chats
       await tester.tap(find.byKey(const Key('home_settings_button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('active'), findsNothing);
@@ -163,7 +165,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 4.1.0'), findsOneWidget);
+      expect(find.text('Zen 4.1.1'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -298,6 +300,54 @@ void main() {
       expect(chess.goal, 75);
       expect(await db.getObsessionHabitId(), chess.id);
       expect(chess.calendarColorId, isNot(occupiedColorId));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'DeadlinesScreen shows dated deadlines only and hides undated No Deadline items',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.dark);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'Dated Bottleneck',
+        milestones: [
+          BottleneckMilestone(
+            id: 'ms_dated',
+            dueDateKey: '2027-01-05',
+            note: 'Ship deadline item',
+          ),
+        ],
+      );
+      await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'Undated Bottleneck',
+      );
+      final calendarService = GoogleCalendarService(
+        db: db,
+        gateway: FakeCalendarGateway(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeadlinesScreen(
+            db: db,
+            calendarService: calendarService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ship deadline item'), findsOneWidget);
+      expect(find.text('No Deadline'), findsNothing);
+      expect(find.text('Undated Bottleneck'), findsNothing);
+      expect(find.text('Add date'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();

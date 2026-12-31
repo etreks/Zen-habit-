@@ -16,16 +16,6 @@ import 'package:habit_chats/ui/screens/habit_chat_screen.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 import 'package:intl/intl.dart';
 
-class _UndatedBottleneckEntry {
-  final Habit habit;
-  final BottleneckItem bottleneck;
-
-  const _UndatedBottleneckEntry({
-    required this.habit,
-    required this.bottleneck,
-  });
-}
-
 class _DeadlineSection {
   final String title;
   final String? subtitle;
@@ -42,7 +32,7 @@ class _DeadlineSection {
 
 /// Full-page chronological Deadlines screen for Zen (pure dark mode).
 /// Lists all pending bottleneck deadlines ordered from Overdue -> Today ->
-/// Tomorrow -> This Week -> Later, plus any active undated bottlenecks below.
+/// Tomorrow -> This Week -> Upcoming.
 class DeadlinesScreen extends StatefulWidget {
   final AppDatabase db;
   final GoogleCalendarService calendarService;
@@ -61,7 +51,6 @@ class DeadlinesScreen extends StatefulWidget {
 
 class _DeadlinesScreenState extends State<DeadlinesScreen> {
   List<UpcomingMilestoneEntry> _upcoming = const [];
-  List<_UndatedBottleneckEntry> _undated = const [];
   bool _loading = true;
 
   @override
@@ -73,26 +62,10 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
   Future<void> _load() async {
     final now = DateTime.now();
     final upcoming = await widget.db.getUpcomingMilestones(now: now);
-    final topHabits = await widget.db.getTopLevelHabits();
-
-    final undated = <_UndatedBottleneckEntry>[];
-    for (final habit in topHabits) {
-      final bottlenecks = await widget.db.getBottlenecksForHabit(habit.id);
-      for (final bn in bottlenecks) {
-        if (bn.isOvercome) continue;
-        final hasPendingMilestone = bn.milestones.any(
-          (m) => !m.isCompleted && m.dueDateKey.trim().isNotEmpty,
-        );
-        if (!hasPendingMilestone) {
-          undated.add(_UndatedBottleneckEntry(habit: habit, bottleneck: bn));
-        }
-      }
-    }
 
     if (mounted) {
       setState(() {
         _upcoming = upcoming;
-        _undated = undated;
         _loading = false;
       });
     }
@@ -329,7 +302,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                     ),
                   ),
 
-                  if (sections.isEmpty && _undated.isEmpty)
+                  if (sections.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: Center(
@@ -360,27 +333,6 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                       ),
                     )
                   else ...[
-                    if (sections.isEmpty)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 16,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.secondarySystemBackground,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Text(
-                              'No dated deadlines yet. Tap any bottleneck below to set a due date.',
-                              style: AppTheme.subheadline,
-                            ),
-                          ),
-                        ),
-                      ),
-
                     // Dated sections: Overdue -> Today -> Tomorrow -> This Week -> Upcoming
                     for (final section in sections)
                       SliverToBoxAdapter(
@@ -435,56 +387,6 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                                     onTap: () => _openBottleneck(
                                       entry.habit,
                                       entry.bottleneck,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                    // Undated active bottlenecks (so nothing falls through the cracks)
-                    if (_undated.isNotEmpty)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-                                child: Row(
-                                  children: [
-                                    Text(
-                                      'No Deadline',
-                                      style: AppTheme.footnote.copyWith(
-                                        fontFamily: AppTheme.headingFont,
-                                        fontWeight: FontWeight.w500,
-                                        fontSize: 13,
-                                        color: AppTheme.labelSecondary,
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Text(
-                                      '${_undated.length}',
-                                      style: AppTheme.caption1.copyWith(
-                                        color: AppTheme.labelSecondary,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              for (final item in _undated)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 10),
-                                  child: _UndatedBottleneckCard(
-                                    entry: item,
-                                    onTap: () => _openBottleneck(
-                                      item.habit,
-                                      item.bottleneck,
                                     ),
                                   ),
                                 ),
@@ -607,77 +509,6 @@ class _DeadlineCard extends StatelessWidget {
                           : AppTheme.labelSecondary),
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _UndatedBottleneckCard extends StatelessWidget {
-  final _UndatedBottleneckEntry entry;
-  final VoidCallback onTap;
-
-  const _UndatedBottleneckCard({
-    required this.entry,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = GoogleCalendarColors.byId(entry.habit.calendarColorId).color;
-
-    return ZenPressable(
-      onTap: onTap,
-      pressedScale: 0.985,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppTheme.secondarySystemBackground,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        padding: const EdgeInsets.fromLTRB(15, 13, 15, 13),
-        child: Row(
-          children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: accent,
-              ),
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    entry.bottleneck.title,
-                    style: AppTheme.headline.copyWith(
-                      fontSize: 14.5,
-                      height: 1.35,
-                      color: AppTheme.labelPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    entry.habit.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.caption1.copyWith(
-                      color: AppTheme.labelSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'Add date',
-              style: AppTheme.caption1.copyWith(
-                color: AppTheme.labelSecondary,
               ),
             ),
           ],
