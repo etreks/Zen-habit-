@@ -593,7 +593,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     for (final habit in topHabits) {
       final bottlenecks = await widget.db.getBottlenecksForHabit(habit.id);
       final activeBottlenecks =
-          bottlenecks.where((b) => !b.isOvercome).toList();
+          bottlenecks.where((b) => b.isActive).toList();
 
       if (habit.type == 'timed') {
         final sessions = await widget.db.getSessionsForHabit(habit.id);
@@ -1501,105 +1501,42 @@ class _ZenColorBlockCard extends StatelessWidget {
     final progress = (row.todayTotal / goal).clamp(0.0, 1.0);
     final useDarkInk = blockColor.computeLuminance() > 0.44;
     final ink = useDarkInk ? const Color(0xFF111111) : Colors.white;
-    final mutedInk = ink.withValues(alpha: useDarkInk ? 0.68 : 0.78);
-    final topLift = Color.lerp(blockColor, Colors.white, 0.11)!;
-    final bottomShade = Color.lerp(blockColor, Colors.black, 0.15)!;
+    final mutedInk = ink.withValues(alpha: useDarkInk ? 0.66 : 0.76);
+    // True matte frosted look: rich untouched pigment with whisper-subtle
+    // diffused depth (no glossy sheen, no white wash, no glowing rim).
+    final topDiffused = Color.lerp(blockColor, Colors.white, 0.03)!;
+    final bottomDiffused = Color.lerp(blockColor, Colors.black, 0.07)!;
 
     return ZenPressable(
       onTap: onTap,
       onLongPress: onLongPress,
       pressedScale: 0.982,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: blockColor.withValues(alpha: 0.22),
-              blurRadius: 18,
-              spreadRadius: -4,
-              offset: const Offset(0, 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [topDiffused, blockColor, bottomDiffused],
+              stops: const [0.0, 0.42, 1.0],
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [topLift, blockColor, bottomShade],
-                stops: const [0.0, 0.45, 1.0],
-              ),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: useDarkInk ? 0.40 : 0.24),
-                width: 1,
-              ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: useDarkInk ? 0.14 : 0.10),
+              width: 0.65,
             ),
-            child: Stack(
-              children: [
-                // Top glass specular sheen (glossy liquid-glass reflection)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white.withValues(alpha: 0.18),
-                            Colors.white.withValues(alpha: 0.05),
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.09),
-                          ],
-                          stops: const [0.0, 0.26, 0.54, 1.0],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Soft top-left specular bloom
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(-0.78, -1.15),
-                          radius: 1.35,
-                          colors: [
-                            Colors.white.withValues(alpha: 0.14),
-                            Colors.white.withValues(alpha: 0.0),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Crisp inner top-edge specular hairline
-                Positioned(
-                  top: 0,
-                  left: 16,
-                  right: 16,
-                  height: 1,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.white.withValues(alpha: 0.0),
-                            Colors.white.withValues(alpha: 0.48),
-                            Colors.white.withValues(alpha: 0.0),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+          ),
+          child: Stack(
+            children: [
+              // Ultra-fine matte frosted micro-grain texture
+              const Positioned.fill(
+                child: ZenFrostedGrainOverlay(opacity: 0.95),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
               child: Column(
@@ -1738,10 +1675,10 @@ class _ZenColorBlockCard extends StatelessWidget {
             ),
             // Subtle bottom progress thread
             SizedBox(
-              height: 2.5,
+              height: 2.0,
               width: double.infinity,
               child: ColoredBox(
-                color: ink.withValues(alpha: 0.14),
+                color: ink.withValues(alpha: 0.12),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: TweenAnimationBuilder<double>(
@@ -1752,17 +1689,16 @@ class _ZenColorBlockCard extends StatelessWidget {
                       return FractionallySizedBox(
                         widthFactor: val,
                         heightFactor: 1.0,
-                        child: ColoredBox(color: ink),
+                        child: ColoredBox(color: ink.withValues(alpha: 0.68)),
                       );
                     },
                   ),
                 ),
               ),
             ),
-                  ],
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

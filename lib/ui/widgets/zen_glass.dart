@@ -1,7 +1,114 @@
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:habit_chats/core/app_theme.dart';
+
+/// Subtle etched frosted-matte micro-grain overlay painted via a cached GPU
+/// tile shader. Gives solid color cards a velvety frosted texture without any
+/// glossy white wash, specular streaks, or color dilution.
+class ZenFrostedGrainOverlay extends StatelessWidget {
+  final double opacity;
+
+  const ZenFrostedGrainOverlay({
+    super.key,
+    this.opacity = 1.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: CustomPaint(
+        painter: _ZenFrostedGrainPainter(opacity: opacity),
+        isComplex: true,
+        willChange: false,
+      ),
+    );
+  }
+}
+
+class _ZenFrostedGrainPainter extends CustomPainter {
+  static ImageShader? _cachedShader;
+  final double opacity;
+
+  const _ZenFrostedGrainPainter({required this.opacity});
+
+  static ImageShader _getShader() {
+    final existing = _cachedShader;
+    if (existing != null) return existing;
+
+    const int tileSize = 96;
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    // Deterministic fine frosted grain (equal bright/dark micro-specks so
+    // overall pigment hue and luminance remain 100% unchanged).
+    int state = 0x5EED1234;
+    int nextRand() {
+      state = (state * 1664525 + 1013904223) & 0x7FFFFFFF;
+      return state;
+    }
+
+    final lightPoints = <Offset>[];
+    final darkPoints = <Offset>[];
+    for (int i = 0; i < 1600; i++) {
+      final x = (nextRand() % tileSize).toDouble();
+      final y = (nextRand() % tileSize).toDouble();
+      if ((i & 1) == 0) {
+        lightPoints.add(Offset(x, y));
+      } else {
+        darkPoints.add(Offset(x, y));
+      }
+    }
+
+    canvas.drawPoints(
+      PointMode.points,
+      lightPoints,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.06)
+        ..strokeWidth = 1.0,
+    );
+    canvas.drawPoints(
+      PointMode.points,
+      darkPoints,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.05)
+        ..strokeWidth = 1.0,
+    );
+
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(tileSize, tileSize);
+    picture.dispose();
+
+    // Scale tile to 0.5x logical px so frost grain stays razor-fine on HiDPI displays.
+    final matrix = Float64List.fromList(<double>[
+      0.5, 0, 0, 0,
+      0, 0.5, 0, 0,
+      0, 0, 1, 0,
+      0, 0, 0, 1,
+    ]);
+    final shader = ImageShader(
+      image,
+      TileMode.repeated,
+      TileMode.repeated,
+      matrix,
+    );
+    _cachedShader = shader;
+    return shader;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..shader = _getShader()
+      ..color = Colors.white.withValues(alpha: opacity.clamp(0.0, 1.0));
+    canvas.drawRect(Offset.zero & size, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ZenFrostedGrainPainter oldDelegate) =>
+      oldDelegate.opacity != opacity;
+}
 
 /// Subtle Apple Liquid Glass translucent surface:
 /// Crisp frosted blur, whisper-thin luminous specular highlight, and gentle ambient elevation.

@@ -43,7 +43,7 @@ class BottlenecksTabView extends StatefulWidget {
   ) onToggleMilestone;
   final Future<void> Function(BottleneckItem item, bool overcome)
       onToggleOvercome;
-  final Future<void> Function(BottleneckItem item) onDelete;
+  final Future<void> Function(BottleneckItem item) onArchive;
   final void Function(BottleneckItem item) onFocusNow;
   final VoidCallback? onReturnHome;
   final VoidCallback? onSwitchToTracker;
@@ -61,7 +61,7 @@ class BottlenecksTabView extends StatefulWidget {
     required this.onUpdate,
     required this.onToggleMilestone,
     required this.onToggleOvercome,
-    required this.onDelete,
+    required this.onArchive,
     required this.onFocusNow,
     this.onReturnHome,
     this.onSwitchToTracker,
@@ -122,8 +122,8 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
       ),
     );
     if (result == null) return;
-    if (result.deleted && existing != null) {
-      await widget.onDelete(existing);
+    if (result.archived && existing != null) {
+      await widget.onArchive(existing);
       return;
     }
     if (result.setOvercome != null && existing != null) {
@@ -301,7 +301,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
   Widget build(BuildContext context) {
     super.build(context);
     Theme.of(context);
-    final active = widget.bottlenecks.where((b) => !b.isOvercome).toList();
+    final active = widget.bottlenecks.where((b) => b.isActive).toList();
     final pinnedId = widget.pinnedBottleneckId;
     if (pinnedId != null) {
       final idx = active.indexWhere((b) => b.id == pinnedId);

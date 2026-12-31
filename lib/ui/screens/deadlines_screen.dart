@@ -158,13 +158,12 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
     if (res == null) return;
 
     if (!res.discardChanges) {
-      if (res.deleted) {
-        await widget.db.deleteBottleneck(
+      if (res.archived) {
+        await widget.db.updateBottleneck(
           habitId: habit.id,
           bottleneckId: bottleneck.id,
+          isArchived: true,
         );
-        await ZenAccountService(db: widget.db)
-            .recordDeletedBottleneckId(bottleneck.id);
       } else if (res.setOvercome != null) {
         await widget.db.updateBottleneck(
           habitId: habit.id,

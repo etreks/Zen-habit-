@@ -17,7 +17,7 @@ class BottleneckPageResult {
   final String solutionNotes;
   final List<String> photoPaths;
   final List<BottleneckMilestone> milestones;
-  final bool deleted;
+  final bool archived;
   final bool? setOvercome;
   final bool navigateToHome;
   final bool switchToTracker;
@@ -28,7 +28,7 @@ class BottleneckPageResult {
     this.solutionNotes = '',
     this.photoPaths = const [],
     this.milestones = const [],
-    this.deleted = false,
+    this.archived = false,
     this.setOvercome,
     this.navigateToHome = false,
     this.switchToTracker = false,
@@ -292,8 +292,9 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     );
   }
 
-  void _confirmDelete() {
-    Navigator.of(context).pop(const BottleneckPageResult(deleted: true));
+  void _confirmArchive() {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).pop(const BottleneckPageResult(archived: true));
   }
 
   String _formatDateShort(String dateKey) {
@@ -736,15 +737,15 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                 ),
                                 const SizedBox(width: 24),
                                 TextButton(
-                                  key: const Key('bottleneck_delete_button'),
-                                  onPressed: _confirmDelete,
+                                  key: const Key('bottleneck_archive_button'),
+                                  onPressed: _confirmArchive,
                                   child: Text(
-                                    'Delete bottleneck',
+                                    'Archive',
                                     style: AppTheme.caption1.copyWith(
                                       fontFamily: AppTheme.headingFont,
                                       fontWeight: FontWeight.w500,
                                       fontSize: 13.5,
-                                      color: AppTheme.systemRed,
+                                      color: AppTheme.labelSecondary,
                                     ),
                                   ),
                                 ),

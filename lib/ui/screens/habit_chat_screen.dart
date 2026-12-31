@@ -123,7 +123,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     final id = _selectedBottleneckId;
     if (id == null) return null;
     for (final b in _bottlenecks) {
-      if (b.id == id && !b.isOvercome) return b;
+      if (b.id == id && b.isActive) return b;
     }
     return null;
   }
@@ -245,12 +245,12 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         await widget.db.getLastSelectedBottleneckId(habit.id);
     String? validSelectedId = persistedDefaultId;
     if (validSelectedId != null &&
-        !bottlenecks.any((b) => b.id == validSelectedId && !b.isOvercome)) {
+        !bottlenecks.any((b) => b.id == validSelectedId && b.isActive)) {
       validSelectedId = null;
     }
     var validPinnedId = await widget.db.getPinnedBottleneckId(habit.id);
     if (validPinnedId != null &&
-        !bottlenecks.any((b) => b.id == validPinnedId && !b.isOvercome)) {
+        !bottlenecks.any((b) => b.id == validPinnedId && b.isActive)) {
       validPinnedId = null;
     }
 
@@ -327,7 +327,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   }
 
   Future<void> _openBottleneckPickerSheet(Color habitColor) async {
-    final active = _bottlenecks.where((b) => !b.isOvercome).toList();
+    final active = _bottlenecks.where((b) => b.isActive).toList();
     final chosen = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -935,12 +935,12 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
     unawaited(_accountService.syncNow());
                                   },
-                  onDelete: (item) async {
-                    await widget.db.deleteBottleneck(
+                  onArchive: (item) async {
+                    await widget.db.updateBottleneck(
                       habitId: habit.id,
                       bottleneckId: item.id,
+                      isArchived: true,
                     );
-                    await _accountService.recordDeletedBottleneckId(item.id);
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
                     unawaited(_accountService.syncNow());
@@ -1764,7 +1764,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     // 3. Idle state: minimal Zen dock with Bottleneck picker + presets + Start
     final presets = _parsePresets(habit.presetsJson);
     final selectedBottleneck = _selectedBottleneck;
-    final activeBottlenecks = _bottlenecks.where((b) => !b.isOvercome).toList();
+    final activeBottlenecks = _bottlenecks.where((b) => b.isActive).toList();
 
     return _buildFloatingMinimalDock(
       child: Column(

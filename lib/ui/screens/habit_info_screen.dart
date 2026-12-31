@@ -78,7 +78,9 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
     );
     final allBottlenecks =
         await widget.db.getBottlenecksForHabit(widget.habitId);
-    final overcome = allBottlenecks.where((b) => b.isOvercome).toList();
+    final overcome = allBottlenecks
+        .where((b) => b.isOvercome && !b.isArchived)
+        .toList();
     final dedicatedMinutes =
         await widget.db.getBottleneckMinutesForHabit(widget.habitId);
 

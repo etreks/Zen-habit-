@@ -16,6 +16,7 @@ import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/notification_service.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/data/services/zen_widget_service.dart';
+import 'package:habit_chats/ui/screens/archived_bottlenecks_screen.dart';
 import 'package:habit_chats/ui/widgets/account_auth_sheet.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
@@ -50,6 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _calendarName;
   int _pendingSyncCount = 0;
   int _dailyTargetMinutes = 240;
+  int _archivedBottleneckCount = 0;
   bool _busy = false;
   String? _statusMessage;
   String _installedVersion = AppUpdateService.currentVersionFallback;
@@ -83,6 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await widget.calendarService.getPersistedLedgerCalendarName();
     final pending = await widget.db.getPendingCalendarLinks();
     final dailyTarget = await widget.db.getDailyZenTargetMinutes();
+    final archived = await widget.db.getArchivedBottlenecks();
 
     if (mounted) {
       setState(() {
@@ -94,6 +97,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _calendarName = calName;
         _pendingSyncCount = pending.length;
         _dailyTargetMinutes = dailyTarget;
+        _archivedBottleneckCount = archived.length;
       });
     }
   }
@@ -1311,7 +1315,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 const SizedBox(height: 36),
 
-                // 4. Backup & restore
+                // 4. Archive
+                _M3SettingsGroup(
+                  title: 'Archive',
+                  footer:
+                      'View archived bottlenecks to restore them or delete them permanently.',
+                  children: [
+                    _M3SettingsTile(
+                      key: const Key('settings_archive_button'),
+                      title: 'Archived bottlenecks',
+                      subtitle: _archivedBottleneckCount == 0
+                          ? 'No archived bottlenecks'
+                          : '$_archivedBottleneckCount archived ${_archivedBottleneckCount == 1 ? 'bottleneck' : 'bottlenecks'}',
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          CupertinoPageRoute(
+                            builder: (_) => ArchivedBottlenecksScreen(
+                              db: widget.db,
+                            ),
+                          ),
+                        );
+                        await _loadState();
+                      },
+                      trailing: Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 15,
+                        color: AppTheme.labelSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 36),
+
+                // 5. Backup & restore
                 _M3SettingsGroup(
                   title: 'Backup',
                   footer:

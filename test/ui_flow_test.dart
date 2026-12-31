@@ -143,10 +143,11 @@ void main() {
       );
       expect(find.byKey(const Key('bottleneck_overcome_button')),
           findsOneWidget);
-      expect(find.byKey(const Key('bottleneck_delete_button')),
+      expect(find.byKey(const Key('bottleneck_archive_button')),
           findsOneWidget);
-      final deleteText = tester.widget<Text>(find.text('Delete bottleneck'));
-      expect(deleteText.style?.color, AppTheme.systemRed);
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Delete bottleneck'), findsNothing);
+      expect(find.byKey(const Key('bottleneck_delete_button')), findsNothing);
       expect(find.text('Deep Work'), findsOneWidget);
       expect(find.text('Deadlines'), findsNothing);
       expect(find.text('+ Add deadline'), findsOneWidget);
@@ -179,7 +180,7 @@ void main() {
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
-      // Screen 7 (Settings): Zen 4.1.3, no "active" count beside Chats
+      // Screen 7 (Settings): Zen 4.1.4, no "active" count beside Chats
       await tester.tap(find.byKey(const Key('home_settings_button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('active'), findsNothing);
@@ -188,7 +189,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 4.1.3'), findsOneWidget);
+      expect(find.text('Zen 4.1.4'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -437,6 +438,98 @@ void main() {
       final persisted = (await db.getBottlenecksForHabit('deep_work'))
           .firstWhere((b) => b.id == bn1.id);
       expect(persisted.isOvercome, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'Archiving a bottleneck moves it out of chat and into Settings -> Archive where it can be restored or permanently deleted',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.dark);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      final bn = await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'Archive me bottleneck',
+        solutionNotes: 'Keep this safe in archive',
+        milestones: [
+          BottleneckMilestone(
+            id: 'ms_arch',
+            dueDateKey: '2027-02-01',
+            note: 'Archived milestone',
+          ),
+        ],
+      );
+      final gateway = FakeCalendarGateway();
+
+      final initResult = DatabaseInitResult(
+        status: DatabaseStatus.ready,
+        database: db,
+        dbFilePath: ':memory:',
+        targetSchemaVersion: 1,
+      );
+
+      await tester.pumpWidget(
+        HabitChatsApp(
+          initialResult: initResult,
+          calendarGateway: gateway,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open chat -> Bottlenecks -> expand -> open Note Editor -> tap Archive
+      await tester.tap(find.text('Deep Work'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('bottleneck_toggle_${bn.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep this safe in archive'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete bottleneck'), findsNothing);
+      await tester.ensureVisible(
+          find.byKey(const Key('bottleneck_archive_button')));
+      await tester.tap(find.byKey(const Key('bottleneck_archive_button')));
+      await tester.pumpAndSettle();
+
+      // Removed from active list and excluded from upcoming deadlines, still stored in DB as archived
+      expect(find.text('Archive me bottleneck'), findsNothing);
+      final stored = await db.getBottleneckById('deep_work', bn.id);
+      expect(stored, isNotNull);
+      expect(stored!.isArchived, isTrue);
+      expect(await db.getUpcomingMilestones(), isEmpty);
+
+      // Return to Home -> Settings -> Archive -> verify archived item and permanent red Delete
+      await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('home_settings_button')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings_archive_button')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('1 archived bottleneck'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('settings_archive_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('archive_screen_title')), findsOneWidget);
+      expect(find.text('Archive me bottleneck'), findsOneWidget);
+      expect(find.byKey(Key('archive_restore_${bn.id}')), findsOneWidget);
+      expect(find.byKey(Key('archive_delete_${bn.id}')), findsOneWidget);
+      final archiveDeleteText = tester.widget<Text>(find.text('Delete'));
+      expect(archiveDeleteText.style?.color, AppTheme.systemRed);
+
+      // Permanently delete from Archive
+      await tester.tap(find.byKey(Key('archive_delete_${bn.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('No archived bottlenecks'), findsOneWidget);
+      expect(await db.getBottleneckById('deep_work', bn.id), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();

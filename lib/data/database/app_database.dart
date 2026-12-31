@@ -1422,6 +1422,7 @@ class AppDatabase extends _$AppDatabase {
     required String title,
     String solutionNotes = '',
     bool isOvercome = false,
+    bool isArchived = false,
     bool setAsDefault = false,
     int? createdAtMs,
   }) async {
@@ -1432,9 +1433,12 @@ class AppDatabase extends _$AppDatabase {
             title: title.trim().isEmpty ? existing.title : title.trim(),
             solutionNotes: solutionNotes.trim(),
             isOvercome: isOvercome,
+            isArchived: isArchived,
             updatedAtMs: nowMs,
             overcomeAtMs: isOvercome ? (existing.overcomeAtMs ?? nowMs) : null,
+            archivedAtMs: isArchived ? (existing.archivedAtMs ?? nowMs) : null,
             clearOvercomeAt: !isOvercome,
+            clearArchivedAt: !isArchived,
           )
         : BottleneckItem(
             id: id,
@@ -1442,15 +1446,17 @@ class AppDatabase extends _$AppDatabase {
             title: title.trim(),
             solutionNotes: solutionNotes.trim(),
             isOvercome: isOvercome,
+            isArchived: isArchived,
             createdAtMs: nowMs,
             updatedAtMs: nowMs,
             overcomeAtMs: isOvercome ? nowMs : null,
+            archivedAtMs: isArchived ? nowMs : null,
           );
     await setSetting(
       '$_bottleneckPrefix$habitId:${item.id}',
       item.toJsonString(),
     );
-    if (!item.isOvercome) {
+    if (item.isActive) {
       final existingDefault = await getLastSelectedBottleneckId(habitId);
       if (setAsDefault || existingDefault == null) {
         await setLastSelectedBottleneckId(habitId, item.id);
@@ -1495,12 +1501,14 @@ class AppDatabase extends _$AppDatabase {
     List<String>? photoPaths,
     List<BottleneckMilestone>? milestones,
     bool? isOvercome,
+    bool? isArchived,
     DateTime? now,
   }) async {
     final existing = await getBottleneckById(habitId, bottleneckId);
     if (existing == null) return null;
     final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
     final nextOvercome = isOvercome ?? existing.isOvercome;
+    final nextArchived = isArchived ?? existing.isArchived;
     final nextMilestones = milestones != null
         ? (List<BottleneckMilestone>.from(milestones)
           ..sort((a, b) => a.dueDateKey.compareTo(b.dueDateKey)))
@@ -1512,15 +1520,18 @@ class AppDatabase extends _$AppDatabase {
       photoPaths: photoPaths ?? existing.photoPaths,
       milestones: nextMilestones,
       isOvercome: nextOvercome,
+      isArchived: nextArchived,
       updatedAtMs: nowMs,
       overcomeAtMs: nextOvercome ? (existing.overcomeAtMs ?? nowMs) : null,
+      archivedAtMs: nextArchived ? (existing.archivedAtMs ?? nowMs) : null,
       clearOvercomeAt: !nextOvercome,
+      clearArchivedAt: !nextArchived,
     );
     await setSetting(
       '$_bottleneckPrefix$habitId:$bottleneckId',
       updated.toJsonString(),
     );
-    if (nextOvercome) {
+    if (nextOvercome || nextArchived) {
       final rawLastSelected =
           await getSetting('$_lastBottleneckPrefix$habitId');
       if (rawLastSelected == bottleneckId) {
@@ -1532,6 +1543,33 @@ class AppDatabase extends _$AppDatabase {
       }
     }
     return updated;
+  }
+
+  /// Returns all archived bottlenecks across every chat ordered newest-archived first.
+  Future<List<ArchivedBottleneckEntry>> getArchivedBottlenecks() async {
+    final topHabits = await getTopLevelHabits();
+    final entries = <ArchivedBottleneckEntry>[];
+    for (final habit in topHabits) {
+      final bottlenecks = await getBottlenecksForHabit(habit.id);
+      final archived = bottlenecks.where((b) => b.isArchived).toList();
+      if (archived.isEmpty) continue;
+      final minutesById = await getBottleneckMinutesForHabit(habit.id);
+      for (final bn in archived) {
+        entries.add(
+          ArchivedBottleneckEntry(
+            habit: habit,
+            bottleneck: bn,
+            dedicatedMinutes: minutesById[bn.id] ?? 0,
+          ),
+        );
+      }
+    }
+    entries.sort((a, b) {
+      final ta = a.bottleneck.archivedAtMs ?? a.bottleneck.updatedAtMs;
+      final tb = b.bottleneck.archivedAtMs ?? b.bottleneck.updatedAtMs;
+      return tb.compareTo(ta);
+    });
+    return entries;
   }
 
   Future<void> deleteBottleneck({
@@ -1587,7 +1625,7 @@ class AppDatabase extends _$AppDatabase {
     for (final habit in topHabits) {
       final bottlenecks = await getBottlenecksForHabit(habit.id);
       for (final bn in bottlenecks) {
-        if (bn.isOvercome) continue;
+        if (!bn.isActive) continue;
         for (final m in bn.milestones) {
           if (m.isCompleted || m.dueDateKey.trim().isEmpty) continue;
           entries.add(
@@ -1690,7 +1728,7 @@ class AppDatabase extends _$AppDatabase {
     if (id == null || id.isEmpty) return null;
     // Validate that the bottleneck still exists and is active
     final b = await getBottleneckById(habitId, id);
-    if (b == null || b.isOvercome) return null;
+    if (b == null || !b.isActive) return null;
     return b.id;
   }
 
@@ -2323,5 +2361,17 @@ class UpcomingMilestoneEntry {
     required this.bottleneck,
     required this.milestone,
     required this.daysUntilDue,
+  });
+}
+
+class ArchivedBottleneckEntry {
+  final Habit habit;
+  final BottleneckItem bottleneck;
+  final int dedicatedMinutes;
+
+  const ArchivedBottleneckEntry({
+    required this.habit,
+    required this.bottleneck,
+    required this.dedicatedMinutes,
   });
 }
