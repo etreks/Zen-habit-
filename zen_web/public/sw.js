@@ -1,4 +1,4 @@
-const CACHE_NAME = "zen-pwa-v9";
+const CACHE_NAME = "zen-pwa-v10";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -30,7 +30,11 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/api/") || event.request.method !== "GET") {
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/.well-known/") ||
+    event.request.method !== "GET"
+  ) {
     return;
   }
   event.respondWith(

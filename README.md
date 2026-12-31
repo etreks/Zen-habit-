@@ -1,18 +1,23 @@
 # Zen
 
-A calm, local-first conscious-time tracker built around Swiss minimalism, deliberate focus blocks, per-topic bottlenecks, native Google Calendar mirroring, and cross-device sync across Android, Web, and iOS PWA.
+A calm, local-first conscious-time tracker built around Swiss minimalism, deliberate focus blocks, per-topic bottlenecks, shared one-time invitation chats, native Google Calendar mirroring, and cross-device sync across Android and Web.
 
-## Features (`v1.1.0`)
-- **Conscious Time Header**: Organic `ZEN` wordmark + today's accumulated `HH:MM hr` conscious time across all chats.
-- **Customizable Focus Chats**: Create, edit, recolor (11 Google Calendar colors), add bios, set daily goals, and choose Short (`10–40m`) or Deep (`25–90m`) timer blocks + Stopwatch.
-- **Bottlenecks**: Per-chat collapsible toggles with Solution & Approach notes, photos, cumulative dedicated hours, default pinning across sessions/widgets, and an Overcome archive in Stats.
-- **Flow-Protecting Timers**: Timestamp-anchored countdowns, haptic completion cues, minimalistic notifications with 1-tap `+10m / +20m / +30m` Keep Going, and native Android Home Screen widgets.
-- **1-Tap Google Calendar Sync (Android)**: Native Android `CalendarContract` integration that writes and extends color-matched blocks directly in the user's Google Calendar.
-- **Cross-Device Account & Sync**: Zero-OAuth login synced live with the Zen Web & iOS PWA (`https://zen-focus-app.netlify.app`).
-- **Generalized Weekly Wrap-Up**: 8 scrollable Swiss editorial stories + Shareable Zen Poster supporting any number of custom chats (`1..N`), automatically updating at the end of every week.
-- **In-App Auto-Updater (Android)**: Checks GitHub Releases (`etreks/Zen-habit`) and installs updates in 1 tap without data loss.
-- **Direct In-App Feedback**: Sends feedback straight from Settings → About to the Zen team.
+## Download Zen
+
+- **Android APK (Latest — Share with Friends):** [Download Zen.apk](https://github.com/etreks/Zen-habit-/releases/latest/download/Zen.apk)
+- **Android APK (Personal Edition):** [Download Zen-Personal.apk](https://github.com/etreks/Zen-habit-/releases/latest/download/Zen-Personal.apk)
+- **All GitHub Releases:** https://github.com/etreks/Zen-habit-/releases/latest
+- **Web App (Desktop / iOS / Browser):** https://zen-focus-app.netlify.app *(opens the installed Android app automatically when installed)*
+
+## Highlights (`v5.0.1`)
+- **One-Time Invitation Shared Chats**: Share selected bottlenecks via one-time links (`https://zen-focus-app.netlify.app/?invite=...`) while keeping each person's focus tracker and dedicated time strictly private.
+- **Verified Android App Links**: Opening Zen web or invite links on Android launches the installed Zen app directly instead of the browser.
+- **Frosted Minimalist Focus Chats**: 24 curated colors, daily goals, pinned priority chat, and flow-protecting countdown + stopwatch blocks.
+- **Structured Bottlenecks**: Collapsible notes, interactive checklists, multiple deadlines, cloud-synced photos, Overcome log, and Settings → Archive.
+- **Unified Mobile ↔ Web Sync**: Sign in with the same email on Android and Web with queued piece-level merge sync.
+- **Automatic Update Notifications (Android)**: Background + launch release checks notify you whenever a new update ships on GitHub Releases for 1-tap in-app installation.
+- **Weekly Wrap-Up**: Per-week Zen Score progression, `#1` bottleneck, daily rhythm, and Obsession deep-dive.
 
 ## Project Structure
-- `lib/` & `android/` — Flutter + Kotlin Android app (`com.zen.generalized`)
-- `zen_web/` — Unified Netlify Functions API (`/api/*`) + Synced Web App & Installable iOS PWA
+- `lib/` & `android/` — Flutter + Kotlin Android app (`com.zen.generalized` & `com.satyampanwar.habitchats`)
+- `zen_web/` — Unified Netlify Functions API (`/api/*`), Verified App Links (`/.well-known/assetlinks.json`), and Synced Web PWA

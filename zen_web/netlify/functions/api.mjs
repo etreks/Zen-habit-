@@ -619,7 +619,7 @@ export default async (req, context) => {
       return json({
         ok: true,
         service: "zen-focus-app",
-        version: "5.0.0",
+        version: "5.0.1",
         otpEnabled: Boolean(getEnv("RESEND_API_KEY")),
         sharedChatsEnabled: true,
       });
@@ -701,8 +701,8 @@ export default async (req, context) => {
       if (ghRelease) return json(ghRelease);
 
       return json({
-        version: "5.0.0",
-        notes: "Zen 5.0.0",
+        version: "5.0.1",
+        notes: "Zen 5.0.1",
         downloadUrl: "",
         channel,
         source: "netlify",

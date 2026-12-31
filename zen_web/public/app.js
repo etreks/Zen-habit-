@@ -4,6 +4,26 @@
   const THEME_KEY = "zen_web_theme_v1";
   const WRAPPED_VIEWED_KEY = "zen_web_last_wrapped_week_v1";
   const KEEP_GOING_MS = 2 * 60 * 1000;
+  const APK_DOWNLOAD_URL = "https://github.com/etreks/Zen-habit-/releases/latest/download/Zen.apk";
+  const GITHUB_RELEASES_URL = "https://github.com/etreks/Zen-habit-/releases/latest";
+
+  function isAndroidBrowser() {
+    const standalone = window.matchMedia?.("(display-mode: standalone)")?.matches || navigator.standalone;
+    return /Android/i.test(navigator.userAgent || "") && !standalone;
+  }
+
+  function buildAndroidAppIntentUrl(inviteToken = "") {
+    const fallback = new URL(window.location.href);
+    fallback.searchParams.set("web", "1");
+    if (inviteToken) {
+      fallback.searchParams.set("invite", inviteToken);
+      return `intent://invite/${encodeURIComponent(inviteToken)}#Intent;scheme=zen;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fallback.toString())};end`;
+    }
+    return `intent://open#Intent;scheme=zen;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fallback.toString())};end`;
+  }
+
+  let androidBannerDismissed = false;
+  let activeIncomingInviteToken = "";
 
   // Curated 24-color Zen palette (exact 1:1 match with Flutter mobile calendar_colors.dart)
   const CALENDAR_COLORS = [
@@ -1351,6 +1371,13 @@
                 ? `<button class="primary-pill" id="btn-check-inv" ${loading ? "disabled" : ""}>Check link</button>`
                 : `<button class="primary-pill" id="btn-accept-inv" ${joining ? "disabled" : ""}>${joining ? "Joining…" : (auth ? `Join ${esc(preview.chatName)}` : `Sign in & Join ${esc(preview.chatName)}`)}</button>`}
             </div>
+            ${isAndroidBrowser() ? `
+              <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin-top:14px;font-size:12.5px;">
+                <a href="${esc(buildAndroidAppIntentUrl(extractInviteToken(tokenInput) || preview?.token || ""))}" style="color:var(--ink);font-family:'ZenHeading',sans-serif;text-decoration:underline;">Open in Zen App</a>
+                <span style="color:var(--ink3);">·</span>
+                <a href="${APK_DOWNLOAD_URL}" download="Zen.apk" rel="noopener" style="color:var(--ink2);text-decoration:none;">Download APK</a>
+              </div>
+            ` : ""}
           </div>
         </div>
       `;
@@ -1863,6 +1890,13 @@
           <span class="daily-hours tabular">${formatHHMM(todayTotalMins)}</span>
         </div>
         <div class="header-actions">
+          <a class="apk-download-pill" id="btn-home-apk" href="${APK_DOWNLOAD_URL}" download="Zen.apk" rel="noopener" title="Download Zen Android APK">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 2.5v8.2"/><path d="M4.6 7.5 8 10.9l3.4-3.4"/><path d="M3 13.5h10"/>
+            </svg>
+            <span class="apk-label-short">APK</span>
+            <span class="apk-label-full">Download APK</span>
+          </a>
           ${!auth ? `<button class="mini-pill" id="btn-home-signin" style="padding:6px 12px;font-size:12.5px;">Sign in</button>` : ""}
           <button class="icon-btn" id="btn-wrapped" aria-label="Weekly Wrap-Up" style="border:none;background:transparent;">
             <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
@@ -1881,6 +1915,15 @@
           </button>
         </div>
       </header>
+      ${isAndroidBrowser() && !androidBannerDismissed ? `
+        <div class="android-app-bar">
+          <span style="color:var(--ink2);">Use Zen on Android</span>
+          <div class="android-app-bar-actions">
+            <a class="android-open-btn" href="${esc(buildAndroidAppIntentUrl(activeIncomingInviteToken))}">Open App</a>
+            <button type="button" class="android-bar-dismiss" id="btn-dismiss-android-bar" aria-label="Dismiss">✕</button>
+          </div>
+        </div>
+      ` : ""}
       <main class="frosted-cards-list">${cardsHtml}</main>
       <button class="fab" id="btn-add-chat" aria-label="New chat">+</button>
     `;
@@ -2319,7 +2362,7 @@
     return `
       <header class="sub-header">
         <button class="back-btn" id="btn-settings-back">‹</button>
-        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.0</span>
+        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.1</span>
       </header>
       <div class="settings-wrap">
         <div class="settings-title-lg">Settings</div>
@@ -2429,12 +2472,41 @@
         </div>
 
         <div class="m3-group">
+          <div class="m3-group-title">Android App</div>
+          <div class="m3-stack">
+            <a class="m3-tile" href="${APK_DOWNLOAD_URL}" download="Zen.apk" rel="noopener" style="text-decoration:none;color:inherit;">
+              <div class="m3-tile-text">
+                <div class="m3-tile-title">Download Android APK</div>
+                <div class="m3-tile-sub">Latest Zen.apk directly from GitHub Releases</div>
+              </div>
+              <span class="m3-status-pill">APK</span>
+            </a>
+            ${isAndroidBrowser() ? `
+              <a class="m3-tile" href="${esc(buildAndroidAppIntentUrl(""))}" style="text-decoration:none;color:inherit;">
+                <div class="m3-tile-text">
+                  <div class="m3-tile-title">Open in Zen App</div>
+                  <div class="m3-tile-sub">Switch directly to your installed Android app</div>
+                </div>
+                <span style="color:var(--ink3);">›</span>
+              </a>
+            ` : ""}
+            <a class="m3-tile" href="${GITHUB_RELEASES_URL}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
+              <div class="m3-tile-text">
+                <div class="m3-tile-title">GitHub Releases</div>
+                <div class="m3-tile-sub">View release notes and all APK downloads</div>
+              </div>
+              <span style="color:var(--ink3);">›</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="m3-group">
           <div class="m3-group-title">About</div>
           <div class="m3-stack">
             <div class="m3-tile" style="cursor:default;">
               <div class="m3-tile-text">
                 <div class="m3-tile-title">App version</div>
-                <div class="m3-tile-sub">Zen 5.0.0 (Web &amp; Desktop)</div>
+                <div class="m3-tile-sub">Zen 5.0.1 (Web &amp; Desktop)</div>
               </div>
             </div>
             <button class="m3-tile" id="btn-send-feedback">
@@ -2735,6 +2807,10 @@
   }
 
   function bindEvents() {
+    document.getElementById("btn-dismiss-android-bar")?.addEventListener("click", () => {
+      androidBannerDismissed = true;
+      render();
+    });
     document.getElementById("btn-home-signin")?.addEventListener("click", () => openAuthSheet());
     document.getElementById("btn-settings")?.addEventListener("click", () => { route = { name: "settings" }; render(); });
     document.getElementById("btn-wrapped")?.addEventListener("click", () => { route = { name: "wrapped" }; render(); });
@@ -3034,11 +3110,44 @@
   window.addEventListener("focus", maybeBackgroundSync);
   setInterval(maybeBackgroundSync, 20000);
 
+  // If opened in an Android browser, immediately hand off to the installed Zen app.
+  // If not installed, Chrome smoothly follows browser_fallback_url (?web=1) back here.
+  function tryAutoOpenAndroidApp() {
+    const params = new URLSearchParams(window.location.search);
+    const inviteToken = (params.get("invite") || "").trim();
+    if (inviteToken) activeIncomingInviteToken = inviteToken;
+
+    if (params.get("web") === "1") {
+      try {
+        sessionStorage.setItem("zen_stay_web", "1");
+        params.delete("web");
+        const nextQuery = params.toString();
+        const cleanUrl = window.location.pathname + (nextQuery ? `?${nextQuery}` : "") + window.location.hash;
+        window.history.replaceState({}, "", cleanUrl);
+      } catch {}
+      return false;
+    }
+
+    if (isAndroidBrowser()) {
+      let alreadyTried = false;
+      try {
+        alreadyTried =
+          sessionStorage.getItem("zen_stay_web") === "1" ||
+          sessionStorage.getItem("zen_app_handoff_tried") === "1";
+      } catch {}
+      if (!alreadyTried) {
+        try { sessionStorage.setItem("zen_app_handoff_tried", "1"); } catch {}
+        window.location.href = buildAndroidAppIntentUrl(inviteToken);
+      }
+    }
+  }
+
   // Auto-open one-time invitation modal if ?invite=... is in the URL
   function checkIncomingInviteUrl() {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("invite");
     if (token && token.trim()) {
+      activeIncomingInviteToken = token.trim();
       try {
         const cleanUrl = window.location.pathname + window.location.hash;
         window.history.replaceState({}, "", cleanUrl);
@@ -3047,8 +3156,9 @@
     }
   }
 
+  tryAutoOpenAndroidApp();
   reconcileTimers();
   render();
-  if (auth?.token) syncWithServer({ showFeedback: false, forcePullFirst: !localDirty });
+  if (auth?.token) syncWithServer({ showFeedback: false, forcePush: false, forcePullFirst: !localDirty });
   checkIncomingInviteUrl();
 })();

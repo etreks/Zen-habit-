@@ -1,0 +1,22 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.satyampanwar.habitchats",
+      "sha256_cert_fingerprints": [
+        "70:0D:E0:7E:F9:AF:0C:02:35:EB:9A:A8:19:46:CA:0F:20:78:4A:C2:AF:5C:26:79:C3:AB:23:21:01:E3:44:21"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.zen.generalized",
+      "sha256_cert_fingerprints": [
+        "F7:76:7F:E2:D8:9E:76:67:DA:91:2C:2A:7D:7E:EC:53:2D:71:A9:1D:47:8B:53:E5:F1:14:43:3F:A3:42:DD:DC"
+      ]
+    }
+  }
+]
