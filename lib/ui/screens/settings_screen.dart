@@ -19,6 +19,7 @@ import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/archived_bottlenecks_screen.dart';
 import 'package:habit_chats/ui/widgets/account_auth_sheet.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
+import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 import 'package:path/path.dart' as p;
@@ -1308,6 +1309,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         CupertinoIcons.plus,
                         size: 16,
                         color: AppTheme.labelPrimary,
+                      ),
+                    ),
+                    _M3SettingsTile(
+                      key: const Key('settings_join_shared_button'),
+                      title: 'Join shared chat',
+                      subtitle: 'Paste a one-time invitation link',
+                      onTap: () async {
+                        final joinedHabitId = await showJoinSharedChatSheet(
+                          context: context,
+                          db: widget.db,
+                        );
+                        if (joinedHabitId != null && mounted) {
+                          await _loadState();
+                          setState(() {
+                            _statusMessage = 'Joined shared chat cleanly.';
+                          });
+                        }
+                      },
+                      trailing: Icon(
+                        CupertinoIcons.link,
+                        size: 15.5,
+                        color: AppTheme.labelSecondary,
                       ),
                     ),
                   ],

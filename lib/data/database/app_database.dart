@@ -7,6 +7,7 @@ import 'package:habit_chats/data/database/default_habits.dart';
 import 'package:habit_chats/data/database/schema_versions.dart';
 import 'package:habit_chats/data/database/tables.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:habit_chats/data/models/shared_chat.dart';
 import 'package:uuid/uuid.dart';
 
 part 'app_database.g.dart';
@@ -1507,21 +1508,50 @@ class AppDatabase extends _$AppDatabase {
     final existing = await getBottleneckById(habitId, bottleneckId);
     if (existing == null) return null;
     final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final nextTitle = title != null ? title.trim() : existing.title;
+    final nextNotes =
+        solutionNotes != null ? solutionNotes.trim() : existing.solutionNotes;
+    final nextPhotos = photoPaths ?? existing.photoPaths;
     final nextOvercome = isOvercome ?? existing.isOvercome;
     final nextArchived = isArchived ?? existing.isArchived;
     final nextMilestones = milestones != null
         ? (List<BottleneckMilestone>.from(milestones)
           ..sort((a, b) => a.dueDateKey.compareTo(b.dueDateKey)))
         : existing.milestones;
+    final deletedMs = Set<String>.from(existing.deletedMilestoneIds);
+    if (milestones != null) {
+      final keptIds = nextMilestones.map((m) => m.id).toSet();
+      for (final oldM in existing.milestones) {
+        if (!keptIds.contains(oldM.id)) {
+          deletedMs.add(oldM.id);
+        }
+      }
+      for (final id in keptIds) {
+        deletedMs.remove(id);
+      }
+    }
+    final titleChanged = nextTitle != existing.title;
+    final notesChanged = nextNotes != existing.solutionNotes;
+    final photosChanged = photoPaths != null &&
+        (nextPhotos.length != existing.photoPaths.length ||
+            !nextPhotos.asMap().entries.every(
+                  (e) => existing.photoPaths[e.key] == e.value,
+                ));
+    final statusChanged =
+        nextOvercome != existing.isOvercome || nextArchived != existing.isArchived;
     final updated = existing.copyWith(
-      title: title != null ? title.trim() : existing.title,
-      solutionNotes:
-          solutionNotes != null ? solutionNotes.trim() : existing.solutionNotes,
-      photoPaths: photoPaths ?? existing.photoPaths,
+      title: nextTitle,
+      solutionNotes: nextNotes,
+      photoPaths: nextPhotos,
       milestones: nextMilestones,
+      deletedMilestoneIds: deletedMs.toList(),
       isOvercome: nextOvercome,
       isArchived: nextArchived,
       updatedAtMs: nowMs,
+      titleUpdatedAtMs: titleChanged ? nowMs : existing.titleUpdatedAtMs,
+      notesUpdatedAtMs: notesChanged ? nowMs : existing.notesUpdatedAtMs,
+      photosUpdatedAtMs: photosChanged ? nowMs : existing.photosUpdatedAtMs,
+      statusUpdatedAtMs: statusChanged ? nowMs : existing.statusUpdatedAtMs,
       overcomeAtMs: nextOvercome ? (existing.overcomeAtMs ?? nowMs) : null,
       archivedAtMs: nextArchived ? (existing.archivedAtMs ?? nowMs) : null,
       clearOvercomeAt: !nextOvercome,
@@ -1572,6 +1602,51 @@ class AppDatabase extends _$AppDatabase {
     return entries;
   }
 
+  static const String _sharedChatPrefix = 'shared_chat:';
+
+  Future<SharedChatLink?> getSharedChatLink(String habitId) async {
+    final raw = await getSetting('$_sharedChatPrefix$habitId');
+    return SharedChatLink.tryParse(raw);
+  }
+
+  Future<Map<String, SharedChatLink>> getAllSharedChatLinks() async {
+    final rows = await (select(settings)
+          ..where((t) => t.key.like('$_sharedChatPrefix%')))
+        .get();
+    final map = <String, SharedChatLink>{};
+    for (final row in rows) {
+      final habitId = row.key.substring(_sharedChatPrefix.length);
+      final parsed = SharedChatLink.tryParse(row.value);
+      if (habitId.isNotEmpty && parsed != null) {
+        map[habitId] = parsed;
+      }
+    }
+    return map;
+  }
+
+  Future<void> saveSharedChatLink(String habitId, SharedChatLink link) async {
+    await setSetting('$_sharedChatPrefix$habitId', link.toJsonString());
+  }
+
+  Future<void> deleteSharedChatLink(String habitId) async {
+    await deleteSetting('$_sharedChatPrefix$habitId');
+  }
+
+  Future<String?> findLocalHabitIdForSharedSpace(String spaceId) async {
+    final links = await getAllSharedChatLinks();
+    for (final entry in links.entries) {
+      if (entry.value.spaceId == spaceId) return entry.key;
+    }
+    return null;
+  }
+
+  Future<void> saveBottleneckRaw(BottleneckItem item) async {
+    await setSetting(
+      '$_bottleneckPrefix${item.habitId}:${item.id}',
+      item.toJsonString(),
+    );
+  }
+
   Future<void> deleteBottleneck({
     required String habitId,
     required String bottleneckId,
@@ -1602,6 +1677,7 @@ class AppDatabase extends _$AppDatabase {
       return m.copyWith(
         isCompleted: completed,
         completedAtMs: completed ? nowMs : null,
+        updatedAtMs: nowMs,
         clearCompletedAt: !completed,
       );
     }).toList();

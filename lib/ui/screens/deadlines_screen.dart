@@ -146,38 +146,51 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
 
   Future<void> _openBottleneck(Habit habit, BottleneckItem bottleneck) async {
     final accent = GoogleCalendarColors.byId(habit.calendarColorId).color;
+    final sharedLink = await widget.db.getSharedChatLink(habit.id);
+    if (!mounted) return;
     final res = await Navigator.of(context).push<BottleneckPageResult>(
       CupertinoPageRoute(
         builder: (_) => BottleneckPageScreen(
           habitName: habit.name,
           accentColor: accent,
           existing: bottleneck,
+          canArchive: !(sharedLink?.isMember ?? false),
         ),
       ),
     );
     if (res == null) return;
 
     if (!res.discardChanges) {
+      BottleneckItem? updated;
       if (res.archived) {
-        await widget.db.updateBottleneck(
+        updated = await widget.db.updateBottleneck(
           habitId: habit.id,
           bottleneckId: bottleneck.id,
           isArchived: true,
         );
       } else if (res.setOvercome != null) {
-        await widget.db.updateBottleneck(
+        updated = await widget.db.updateBottleneck(
           habitId: habit.id,
           bottleneckId: bottleneck.id,
           isOvercome: res.setOvercome!,
         );
       } else if (res.title.trim().isNotEmpty) {
-        await widget.db.updateBottleneck(
+        updated = await widget.db.updateBottleneck(
           habitId: habit.id,
           bottleneckId: bottleneck.id,
           title: res.title.trim(),
           solutionNotes: res.solutionNotes,
           photoPaths: res.photoPaths,
           milestones: res.milestones,
+        );
+      }
+
+      if (updated != null && sharedLink != null) {
+        unawaited(
+          ZenAccountService(db: widget.db).pushSharedBottleneckEdit(
+            habitId: habit.id,
+            bottleneck: updated,
+          ),
         );
       }
 

@@ -25,6 +25,7 @@ import 'package:habit_chats/ui/screens/weekly_wrapped_screen.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
 import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
 import 'package:habit_chats/ui/widgets/particle_wave_glyph.dart';
+import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
@@ -38,6 +39,7 @@ class HabitChatRowPreview {
   final bool hasRunningTimer;
   final bool isObsession;
   final bool isMaintenanceMet;
+  final bool isShared;
   final Session? activeSession;
 
   const HabitChatRowPreview({
@@ -50,6 +52,7 @@ class HabitChatRowPreview {
     required this.hasRunningTimer,
     this.isObsession = false,
     this.isMaintenanceMet = false,
+    this.isShared = false,
     this.activeSession,
   });
 }
@@ -95,8 +98,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     NotificationService.instance.setOnTimerNotificationAction(
       _handleTimerNotificationAction,
     );
+    NotificationService.instance.setOnAppLaunchEvent(_handleAppLaunchEvent);
+    unawaited(NotificationService.instance.scheduleBackgroundUpdateChecks());
     unawaited(_checkPendingWidgetLaunch());
     unawaited(_checkPendingTimerNotificationLaunch());
+    unawaited(_checkPendingAppLaunchEvent());
 
     _periodicTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       _onPeriodicCheck();
@@ -119,10 +125,56 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     ZenWidgetService.setOnWidgetAction(null);
     NotificationService.instance.setOnTimerNotificationAction(null);
+    NotificationService.instance.setOnAppLaunchEvent(null);
     WidgetsBinding.instance.removeObserver(this);
     _periodicTimer?.cancel();
     _connectivitySub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _checkPendingAppLaunchEvent() async {
+    final ev =
+        await NotificationService.instance.consumePendingAppLaunchEvent();
+    if (ev != null && mounted) {
+      await _handleAppLaunchEvent(ev);
+    }
+  }
+
+  Future<void> _handleAppLaunchEvent(AppLaunchEvent event) async {
+    if (!mounted) return;
+    if (event.type == 'open_update') {
+      final info = _availableUpdate ?? await _updateService.checkForUpdate();
+      if (info != null && mounted) {
+        setState(() => _availableUpdate = info);
+        await showAppUpdateSheet(
+          context: context,
+          info: info,
+          updateService: _updateService,
+        );
+      }
+      return;
+    }
+    if (event.type == 'open_invite') {
+      final joinedHabitId = await showJoinSharedChatSheet(
+        context: context,
+        db: widget.db,
+        initialTokenOrUrl: event.value,
+      );
+      if (joinedHabitId != null && mounted) {
+        await _loadChatRows();
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          CupertinoPageRoute(
+            builder: (_) => HabitChatScreen(
+              db: widget.db,
+              calendarService: widget.calendarService,
+              habitId: joinedHabitId,
+            ),
+          ),
+        );
+        await _loadChatRows();
+      }
+    }
   }
 
   Future<void> _checkPendingTimerNotificationLaunch() async {
@@ -301,6 +353,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refreshAndSync();
+      unawaited(_checkForUpdatesSilently());
     }
   }
 
@@ -315,7 +368,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _syncAccountSilently() async {
     final res = await _accountService.syncNow();
-    if (res.synced && (res.mergedChats > 0 || res.mergedSessions > 0) && mounted) {
+    if (res.synced && mounted) {
       await _loadChatRows();
     }
   }
@@ -324,6 +377,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final info = await _updateService.checkForUpdate();
     if (info != null && mounted) {
       setState(() => _availableUpdate = info);
+      final lastNotified =
+          await widget.db.getSetting('last_notified_update_version');
+      if (lastNotified == null ||
+          AppUpdateService.compareVersions(info.version, lastNotified) > 0) {
+        await widget.db.setSetting('last_notified_update_version', info.version);
+        await NotificationService.instance.showAppUpdateNotification(
+          version: info.version,
+          notes: info.releaseNotes,
+        );
+      }
     }
   }
 
@@ -583,6 +646,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadChatRows() async {
     final topHabits = await widget.db.getTopLevelHabits();
     final allHabits = await widget.db.getAllHabits();
+    final sharedLinks = await widget.db.getAllSharedChatLinks();
     final obsessionId = await widget.db.getObsessionHabitId();
     final habitsById = {for (final h in allHabits) h.id: h};
     final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
@@ -636,6 +700,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             hasRunningTimer: active != null && active.status == 'running',
             isObsession: isObs,
             isMaintenanceMet: !isObs && habit.goal > 0 && todayTotal >= habit.goal,
+            isShared: sharedLinks.containsKey(habit.id),
             activeSession: active,
           ),
         );
@@ -1502,41 +1567,18 @@ class _ZenColorBlockCard extends StatelessWidget {
     final useDarkInk = blockColor.computeLuminance() > 0.44;
     final ink = useDarkInk ? const Color(0xFF111111) : Colors.white;
     final mutedInk = ink.withValues(alpha: useDarkInk ? 0.66 : 0.76);
-    // True matte frosted look: rich untouched pigment with whisper-subtle
-    // diffused depth (no glossy sheen, no white wash, no glowing rim).
-    final topDiffused = Color.lerp(blockColor, Colors.white, 0.03)!;
-    final bottomDiffused = Color.lerp(blockColor, Colors.black, 0.07)!;
 
     return ZenPressable(
       onTap: onTap,
       onLongPress: onLongPress,
       pressedScale: 0.982,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [topDiffused, blockColor, bottomDiffused],
-              stops: const [0.0, 0.42, 1.0],
-            ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: useDarkInk ? 0.14 : 0.10),
-              width: 0.65,
-            ),
-          ),
-          child: Stack(
-            children: [
-              // Ultra-fine matte frosted micro-grain texture
-              const Positioned.fill(
-                child: ZenFrostedGrainOverlay(opacity: 0.95),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
+      child: ZenFrostedCardSurface(
+        color: blockColor,
+        borderRadius: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
               child: Column(
@@ -1560,7 +1602,9 @@ class _ZenColorBlockCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (row.hasRunningTimer || row.isObsession) ...[
+                      if (row.hasRunningTimer ||
+                          row.isObsession ||
+                          row.isShared) ...[
                         const SizedBox(width: 10),
                         Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1570,7 +1614,9 @@ class _ZenColorBlockCard extends StatelessWidget {
                                 width: 9,
                                 height: 9,
                                 margin: EdgeInsets.only(
-                                  right: row.isObsession ? 8 : 0,
+                                  right: (row.isObsession || row.isShared)
+                                      ? 8
+                                      : 0,
                                   top: 6,
                                 ),
                                 decoration: BoxDecoration(
@@ -1580,6 +1626,18 @@ class _ZenColorBlockCard extends StatelessWidget {
                                     color: ink,
                                     width: 1.6,
                                   ),
+                                ),
+                              ),
+                            if (row.isShared)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  top: 3,
+                                  right: row.isObsession ? 8 : 0,
+                                ),
+                                child: Icon(
+                                  CupertinoIcons.person_2_fill,
+                                  size: 14.5,
+                                  color: ink.withValues(alpha: 0.80),
                                 ),
                               ),
                             if (row.isObsession)
@@ -1696,10 +1754,7 @@ class _ZenColorBlockCard extends StatelessWidget {
                 ),
               ),
             ),
-                ],
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );

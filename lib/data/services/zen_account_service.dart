@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:habit_chats/data/models/shared_chat.dart';
 import 'package:http/http.dart' as http;
 
 class ZenAccountSession {
@@ -82,6 +84,7 @@ class ZenAccountService {
   final String baseUrl;
   final http.Client _client;
   Future<ZenSyncResult>? _inFlightSync;
+  bool _syncQueued = false;
 
   ZenAccountService({
     required this.db,
@@ -315,11 +318,15 @@ class ZenAccountService {
     }
   }
 
-  /// Two-way lossless sync with the Zen backend (Android <-> Web <-> iOS PWA).
+  /// Two-way lossless sync with the Zen backend (Android <-> Web <-> iOS PWA),
+  /// queuing an immediate follow-up pass if new local edits arrive mid-sync.
   Future<ZenSyncResult> syncNow() {
     final existing = _inFlightSync;
-    if (existing != null) return existing;
-    final fut = _doSyncNow();
+    if (existing != null) {
+      _syncQueued = true;
+      return existing;
+    }
+    final fut = _runSyncLoop();
     _inFlightSync = fut;
     fut.whenComplete(() {
       if (identical(_inFlightSync, fut)) {
@@ -327,6 +334,15 @@ class ZenAccountService {
       }
     });
     return fut;
+  }
+
+  Future<ZenSyncResult> _runSyncLoop() async {
+    ZenSyncResult last = await _doSyncNow();
+    while (_syncQueued) {
+      _syncQueued = false;
+      last = await _doSyncNow();
+    }
+    return last;
   }
 
   Future<bool> _isLocalUntouchedStarterState() async {
@@ -380,6 +396,7 @@ class ZenAccountService {
         if (pullRes.statusCode >= 200 && pullRes.statusCode < 300) {
           final pullBody = _tryDecodeMap(pullRes.body);
           final remote = pullBody?['data'] as Map<String, dynamic>?;
+          final remoteSpaces = pullBody?['sharedSpaces'] as List<dynamic>?;
           final remoteHabits = remote?['habits'] as List<dynamic>? ?? const [];
           final remoteSessions =
               remote?['sessions'] as List<dynamic>? ?? const [];
@@ -391,6 +408,9 @@ class ZenAccountService {
               remote,
               replaceLocal: true,
             );
+            if (remoteSpaces != null) {
+              await _reconcileSharedSpaces(remoteSpaces);
+            }
             if (session.userId.isNotEmpty) {
               await db.setSetting(keyOwnerUserId, session.userId);
             }
@@ -409,6 +429,9 @@ class ZenAccountService {
             await _applyMergedPayload(const {}, replaceLocal: true);
             await db.deleteSetting('seed_completed_v1');
             await db.seedDefaultHabitsIfNeeded();
+            if (remoteSpaces != null) {
+              await _reconcileSharedSpaces(remoteSpaces);
+            }
           }
         }
       }
@@ -440,12 +463,16 @@ class ZenAccountService {
 
       final body = _tryDecodeMap(res.body);
       final merged = body?['data'] as Map<String, dynamic>?;
+      final remoteSpaces = body?['sharedSpaces'] as List<dynamic>?;
       int mergedChats = 0;
       int mergedSessions = 0;
       if (merged != null) {
         final counts = await _applyMergedPayload(merged);
         mergedChats = counts.chats;
         mergedSessions = counts.sessions;
+      }
+      if (remoteSpaces != null) {
+        await _reconcileSharedSpaces(remoteSpaces);
       }
 
       if (session.userId.isNotEmpty) {
@@ -464,6 +491,7 @@ class ZenAccountService {
 
   Future<Map<String, dynamic>> _buildLocalSyncPayload() async {
     final habits = await db.getTopLevelHabits();
+    final sharedLinks = await db.getAllSharedChatLinks();
     final deletedIds = await _getDeletedChatIds();
     final deletedBnIds = await _readStringSetSetting(keyDeletedBottleneckIds);
     final deletedSessionIds = await _readStringSetSetting(keyDeletedSessionIds);
@@ -536,9 +564,12 @@ class ZenAccountService {
         });
       }
 
+      final sharedLink = sharedLinks[h.id];
       final bns = await db.getBottlenecksForHabit(h.id);
-      for (final bn in bns) {
-        bottlenecksJson.add(bn.toJson());
+      if (sharedLink == null || sharedLink.isAdmin) {
+        for (final bn in bns) {
+          bottlenecksJson.add(bn.toJson());
+        }
       }
 
       final lastBn = await db.getLastSelectedBottleneckId(h.id);
@@ -857,6 +888,543 @@ class ZenAccountService {
     });
 
     return (chats: chatsApplied, sessions: sessionsApplied);
+  }
+
+  // -------------------------------------------------------------------------
+  // Shared Invitation-Based Chats (v5.0.0 — One-Time Selective Links)
+  // -------------------------------------------------------------------------
+
+  static String extractInviteToken(String rawInput) {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return '';
+    try {
+      final uri = Uri.parse(trimmed);
+      final q = uri.queryParameters['invite']?.trim();
+      if (q != null && q.isNotEmpty) return q;
+      if (uri.scheme == 'zen' && uri.host == 'invite' && uri.pathSegments.isNotEmpty) {
+        return uri.pathSegments.first.trim();
+      }
+      if (uri.pathSegments.length >= 2 && uri.pathSegments.first == 'invite') {
+        return uri.pathSegments[1].trim();
+      }
+    } catch (_) {}
+    final match = RegExp(r'z5_[A-Za-z0-9_-]+').firstMatch(trimmed);
+    if (match != null) return match.group(0)!;
+    return trimmed;
+  }
+
+  /// Uploads a local photo file to Zen cloud media so it loads on Web, iOS,
+  /// and every member's device inside a shared bottleneck.
+  Future<String?> uploadMediaPhoto(String localFilePath) async {
+    if (localFilePath.startsWith('http://') ||
+        localFilePath.startsWith('https://')) {
+      return localFilePath;
+    }
+    final session = await getSession();
+    if (session == null) return null;
+    try {
+      final file = File(localFilePath);
+      if (!file.existsSync()) return null;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || bytes.length > 3500000) return null;
+      final lower = localFilePath.toLowerCase();
+      final contentType = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/media/upload'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({
+              'dataBase64': base64Encode(bytes),
+              'contentType': contentType,
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final map = _tryDecodeMap(res.body);
+        final url = map?['url']?.toString().trim();
+        if (url != null && url.isNotEmpty) return url;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<BottleneckItem> _ensureSharedPhotosUploaded(BottleneckItem bn) async {
+    if (bn.photoPaths.isEmpty) return bn;
+    final nextPaths = <String>[];
+    bool changed = false;
+    for (final p in bn.photoPaths) {
+      if (p.startsWith('http://') || p.startsWith('https://')) {
+        nextPaths.add(p);
+      } else {
+        final uploaded = await uploadMediaPhoto(p);
+        if (uploaded != null) {
+          nextPaths.add(uploaded);
+          changed = true;
+        } else {
+          nextPaths.add(p);
+        }
+      }
+    }
+    if (!changed) return bn;
+    final updated = bn.copyWith(
+      photoPaths: nextPaths,
+      photosUpdatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    await db.saveBottleneckRaw(updated);
+    return updated;
+  }
+
+  Future<({bool ok, SharedInviteCreated? invite, String? error})>
+      createSharedInvite({
+    required Habit habit,
+    required List<BottleneckItem> selectedBottlenecks,
+    required List<BottleneckItem> allHabitBottlenecks,
+  }) async {
+    final session = await getSession();
+    if (session == null) {
+      return (
+        ok: false,
+        invite: null,
+        error: 'Sign in to your Zen Account first to invite others.',
+      );
+    }
+    if (selectedBottlenecks.isEmpty) {
+      return (
+        ok: false,
+        invite: null,
+        error: 'Select at least one bottleneck to share.',
+      );
+    }
+    try {
+      final preparedAll = <BottleneckItem>[];
+      final selectedIds = selectedBottlenecks.map((b) => b.id).toSet();
+      for (final bn in allHabitBottlenecks) {
+        if (selectedIds.contains(bn.id)) {
+          preparedAll.add(await _ensureSharedPhotosUploaded(bn));
+        } else {
+          preparedAll.add(bn);
+        }
+      }
+
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/shared/invite'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({
+              'habitId': habit.id,
+              'chatName': habit.name,
+              'chatPurpose': habit.purpose,
+              'calendarColorId': habit.calendarColorId,
+              'bottleneckIds': selectedBottlenecks.map((b) => b.id).toList(),
+              'bottlenecks': preparedAll.map((b) => b.toJson()).toList(),
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      final body = _tryDecodeMap(res.body);
+      if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
+        final rawSpace = body['space'] as Map<String, dynamic>?;
+        final space = rawSpace != null ? SharedChatSpace.fromJson(rawSpace) : null;
+        if (space != null) {
+          await db.saveSharedChatLink(habit.id, SharedChatLink.fromSpace(space));
+        }
+        return (
+          ok: true,
+          invite: SharedInviteCreated(
+            spaceId: body['spaceId']?.toString() ?? '',
+            token: body['token']?.toString() ?? '',
+            inviteUrl: body['inviteUrl']?.toString() ?? '',
+            bottleneckCount: (body['bottleneckCount'] as num?)?.toInt() ??
+                selectedBottlenecks.length,
+            space: space,
+          ),
+          error: null,
+        );
+      }
+      return (
+        ok: false,
+        invite: null,
+        error: body?['error']?.toString() ?? 'Could not create invitation link.',
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        invite: null,
+        error: 'Offline — check your connection and try again.',
+      );
+    }
+  }
+
+  Future<SharedInvitePreview> previewSharedInvite(String tokenOrUrl) async {
+    final token = extractInviteToken(tokenOrUrl);
+    if (token.isEmpty) {
+      return const SharedInvitePreview(
+        ok: false,
+        error: 'Paste a valid Zen invitation link.',
+      );
+    }
+    try {
+      final res = await _client
+          .get(Uri.parse('$baseUrl/api/shared/invite/$token'))
+          .timeout(const Duration(seconds: 12));
+      final body = _tryDecodeMap(res.body);
+      if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
+        return SharedInvitePreview(
+          ok: true,
+          used: body['used'] == true,
+          token: body['token']?.toString() ?? token,
+          spaceId: body['spaceId']?.toString() ?? '',
+          chatName: body['chatName']?.toString() ?? 'Shared Chat',
+          ownerEmail: body['ownerEmail']?.toString() ?? '',
+          bottleneckCount: (body['bottleneckCount'] as num?)?.toInt() ?? 0,
+        );
+      }
+      return SharedInvitePreview(
+        ok: false,
+        used: body?['used'] == true || res.statusCode == 410,
+        chatName: body?['chatName']?.toString() ?? '',
+        error: body?['error']?.toString() ?? 'Invitation link is invalid or used.',
+      );
+    } catch (_) {
+      return const SharedInvitePreview(
+        ok: false,
+        error: 'Could not reach Zen servers. Check your connection.',
+      );
+    }
+  }
+
+  Future<({bool ok, String? localHabitId, String? chatName, String? error})>
+      acceptSharedInvite(String tokenOrUrl) async {
+    final session = await getSession();
+    if (session == null) {
+      return (
+        ok: false,
+        localHabitId: null,
+        chatName: null,
+        error: 'Sign in to join this shared chat.',
+      );
+    }
+    final token = extractInviteToken(tokenOrUrl);
+    if (token.isEmpty) {
+      return (
+        ok: false,
+        localHabitId: null,
+        chatName: null,
+        error: 'Invalid invitation link.',
+      );
+    }
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/shared/invite/$token/accept'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+      final body = _tryDecodeMap(res.body);
+      if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
+        final rawSpace = body['space'] as Map<String, dynamic>?;
+        if (rawSpace == null) {
+          return (
+            ok: false,
+            localHabitId: null,
+            chatName: null,
+            error: 'Unexpected response from server.',
+          );
+        }
+        final space = SharedChatSpace.fromJson(rawSpace);
+        final localHabitId = await _applySingleSharedSpace(space);
+        unawaited(syncNow());
+        return (
+          ok: true,
+          localHabitId: localHabitId,
+          chatName: space.chatName,
+          error: null,
+        );
+      }
+      return (
+        ok: false,
+        localHabitId: null,
+        chatName: null,
+        error: body?['error']?.toString() ?? 'Could not join shared chat.',
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        localHabitId: null,
+        chatName: null,
+        error: 'Offline — check your connection and try again.',
+      );
+    }
+  }
+
+  Future<({bool ok, String? error})> pushSharedBottleneckEdit({
+    required String habitId,
+    required BottleneckItem bottleneck,
+  }) async {
+    final link = await db.getSharedChatLink(habitId);
+    if (link == null) return (ok: true, error: null);
+    final session = await getSession();
+    if (session == null) return (ok: false, error: 'Not signed in.');
+
+    try {
+      final prepared = await _ensureSharedPhotosUploaded(bottleneck);
+      final res = await _client
+          .post(
+            Uri.parse(
+              '$baseUrl/api/shared/spaces/${link.spaceId}/bottlenecks/${prepared.id}',
+            ),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode(prepared.toJson()),
+          )
+          .timeout(const Duration(seconds: 15));
+      final body = _tryDecodeMap(res.body);
+      if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
+        final rawBn = body['bottleneck'] as Map<String, dynamic>?;
+        if (rawBn != null) {
+          final merged =
+              BottleneckItem.fromJson(rawBn).copyWith(habitId: habitId);
+          await db.saveBottleneckRaw(merged);
+        }
+        final rawSpace = body['space'] as Map<String, dynamic>?;
+        if (rawSpace != null) {
+          await db.saveSharedChatLink(
+            habitId,
+            SharedChatLink.fromSpace(SharedChatSpace.fromJson(rawSpace)),
+          );
+        }
+        return (ok: true, error: null);
+      }
+      return (
+        ok: false,
+        error: body?['error']?.toString() ?? 'Could not sync shared edit.',
+      );
+    } catch (_) {
+      return (ok: false, error: 'Offline — saved locally.');
+    }
+  }
+
+  Future<({bool ok, String? error})> deleteSharedBottleneck({
+    required String habitId,
+    required String bottleneckId,
+  }) async {
+    final link = await db.getSharedChatLink(habitId);
+    if (link == null || !link.isAdmin) return (ok: true, error: null);
+    final session = await getSession();
+    if (session == null) return (ok: false, error: 'Not signed in.');
+    try {
+      final res = await _client
+          .delete(
+            Uri.parse(
+              '$baseUrl/api/shared/spaces/${link.spaceId}/bottlenecks/$bottleneckId',
+            ),
+            headers: {'Authorization': 'Bearer ${session.token}'},
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = _tryDecodeMap(res.body);
+        final rawSpace = body?['space'] as Map<String, dynamic>?;
+        if (rawSpace != null) {
+          await db.saveSharedChatLink(
+            habitId,
+            SharedChatLink.fromSpace(SharedChatSpace.fromJson(rawSpace)),
+          );
+        }
+        return (ok: true, error: null);
+      }
+      return (ok: false, error: 'Could not delete from shared space.');
+    } catch (_) {
+      return (ok: false, error: 'Offline.');
+    }
+  }
+
+  Future<({bool ok, SharedChatSpace? space, String? error})> updateMemberAccess({
+    required String habitId,
+    required String spaceId,
+    required String memberUserId,
+    List<String>? allowedBottleneckIds,
+    bool remove = false,
+  }) async {
+    final session = await getSession();
+    if (session == null) {
+      return (ok: false, space: null, error: 'Not signed in.');
+    }
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/api/shared/spaces/$spaceId/members/$memberUserId'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({
+              if (remove) 'remove': true,
+              if (allowedBottleneckIds != null)
+                'allowedBottleneckIds': allowedBottleneckIds,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final body = _tryDecodeMap(res.body);
+      if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
+        final rawSpace = body['space'] as Map<String, dynamic>?;
+        final space = rawSpace != null ? SharedChatSpace.fromJson(rawSpace) : null;
+        if (space != null) {
+          await db.saveSharedChatLink(habitId, SharedChatLink.fromSpace(space));
+        }
+        return (ok: true, space: space, error: null);
+      }
+      return (
+        ok: false,
+        space: null,
+        error: body?['error']?.toString() ?? 'Could not update member access.',
+      );
+    } catch (_) {
+      return (ok: false, space: null, error: 'Offline — try again later.');
+    }
+  }
+
+  Future<({bool ok, String? error})> leaveSharedChat({
+    required String habitId,
+    required String spaceId,
+  }) async {
+    final session = await getSession();
+    if (session == null) return (ok: false, error: 'Not signed in.');
+    try {
+      await _client
+          .post(
+            Uri.parse('$baseUrl/api/shared/spaces/$spaceId/leave'),
+            headers: {'Authorization': 'Bearer ${session.token}'},
+          )
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {}
+    final bns = await db.getBottlenecksForHabit(habitId);
+    for (final bn in bns) {
+      await db.deleteBottleneck(habitId: habitId, bottleneckId: bn.id);
+    }
+    await db.deleteSharedChatLink(habitId);
+    await db.deleteCustomHabit(habitId);
+    await recordDeletedChatId(habitId);
+    unawaited(syncNow());
+    return (ok: true, error: null);
+  }
+
+  Future<String> _applySingleSharedSpace(SharedChatSpace space) async {
+    if (space.isAdmin) {
+      final localHabitId = space.ownerHabitId;
+      final existingHabit = await db.getHabitById(localHabitId);
+      if (existingHabit != null) {
+        await db.saveSharedChatLink(
+          localHabitId,
+          SharedChatLink.fromSpace(space),
+        );
+        for (final bn in space.bottlenecks) {
+          final localBn = await db.getBottleneckById(localHabitId, bn.id);
+          if (localBn == null || bn.updatedAtMs >= localBn.updatedAtMs) {
+            await db.saveBottleneckRaw(bn.copyWith(habitId: localHabitId));
+          }
+        }
+      }
+      return localHabitId;
+    }
+
+    // Member space: map to dedicated local habit (personal tracker, goal, color)
+    final existingLocalId = await db.findLocalHabitIdForSharedSpace(space.id);
+    final localHabitId = existingLocalId ?? 'shared_${space.id}';
+    final existingHabit = await db.getHabitById(localHabitId);
+
+    if (existingHabit == null) {
+      final topHabits = await db.getTopLevelHabits();
+      final nextOrder = topHabits.isEmpty
+          ? 1
+          : topHabits
+                  .map((h) => h.sortOrder)
+                  .reduce((a, b) => a > b ? a : b) +
+              1;
+      await db.into(db.habits).insertOnConflictUpdate(
+            HabitsCompanion.insert(
+              id: localHabitId,
+              parentId: const Value(null),
+              name: space.chatName,
+              type: 'timed',
+              purpose: space.chatPurpose,
+              goal: 60,
+              goalUnit: const Value('min'),
+              defaultSessionTitle: Value(space.chatName),
+              calendarColorId: Value(space.calendarColorId),
+              presetsJson: const Value('[10,20,30,40,-1]'),
+              isGroup: const Value(false),
+              sortOrder: Value(nextOrder),
+              createdAt: DateTime.now().millisecondsSinceEpoch,
+              isArchived: const Value(false),
+            ),
+          );
+      await db.setSetting('seed_completed_v1', 'true');
+    } else if (existingHabit.name != space.chatName) {
+      await (db.update(db.habits)..where((t) => t.id.equals(localHabitId)))
+          .write(
+        HabitsCompanion(
+          name: Value(space.chatName),
+          defaultSessionTitle: Value(space.chatName),
+        ),
+      );
+    }
+
+    await db.saveSharedChatLink(localHabitId, SharedChatLink.fromSpace(space));
+
+    // Synchronize ONLY assigned bottlenecks and remove any revoked ones locally.
+    final allowedIds = space.bottlenecks.map((b) => b.id).toSet();
+    final currentLocalBns = await db.getBottlenecksForHabit(localHabitId);
+    for (final old in currentLocalBns) {
+      if (!allowedIds.contains(old.id)) {
+        await db.deleteBottleneck(habitId: localHabitId, bottleneckId: old.id);
+      }
+    }
+    for (final bn in space.bottlenecks) {
+      await db.saveBottleneckRaw(bn.copyWith(habitId: localHabitId));
+    }
+    return localHabitId;
+  }
+
+  Future<void> _reconcileSharedSpaces(List<dynamic> rawSpaces) async {
+    final spaces = rawSpaces
+        .whereType<Map<String, dynamic>>()
+        .map(SharedChatSpace.fromJson)
+        .where((s) => s.id.isNotEmpty)
+        .toList();
+
+    final activeSpaceIds = <String>{};
+    for (final space in spaces) {
+      activeSpaceIds.add(space.id);
+      await _applySingleSharedSpace(space);
+    }
+
+    // Revoke any local member shared chats that are no longer accessible
+    final localLinks = await db.getAllSharedChatLinks();
+    for (final entry in localLinks.entries) {
+      if (!activeSpaceIds.contains(entry.value.spaceId)) {
+        if (entry.value.isMember) {
+          final bns = await db.getBottlenecksForHabit(entry.key);
+          for (final bn in bns) {
+            await db.deleteBottleneck(habitId: entry.key, bottleneckId: bn.id);
+          }
+        }
+        await db.deleteSharedChatLink(entry.key);
+      }
+    }
   }
 
   Map<String, dynamic>? _tryDecodeMap(String raw) {

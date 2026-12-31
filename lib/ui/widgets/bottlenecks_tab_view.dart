@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -47,6 +45,9 @@ class BottlenecksTabView extends StatefulWidget {
   final void Function(BottleneckItem item) onFocusNow;
   final VoidCallback? onReturnHome;
   final VoidCallback? onSwitchToTracker;
+  final bool canAddBottleneck;
+  final bool canArchive;
+  final VoidCallback? onInvite;
 
   const BottlenecksTabView({
     super.key,
@@ -65,6 +66,9 @@ class BottlenecksTabView extends StatefulWidget {
     required this.onFocusNow,
     this.onReturnHome,
     this.onSwitchToTracker,
+    this.canAddBottleneck = true,
+    this.canArchive = true,
+    this.onInvite,
   });
 
   @override
@@ -95,13 +99,9 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
               child: InteractiveViewer(
                 minScale: 0.7,
                 maxScale: 4.0,
-                child: Image.file(
-                  File(path),
+                child: ZenPhotoImage(
+                  pathOrUrl: path,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Text(
-                    'Photo unavailable',
-                    style: TextStyle(color: Colors.white70),
-                  ),
                 ),
               ),
             ),
@@ -118,6 +118,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
           habitName: widget.habitName,
           accentColor: widget.accentColor,
           existing: existing,
+          canArchive: widget.canArchive,
         ),
       ),
     );
@@ -373,23 +374,56 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
               ),
             ),
           ],
-        // Row 8 inline "+ Add new bottleneck" row (muted secondary matching Notes / Checklist / Photo)
-        ZenPressable(
-          key: const Key('add_bottleneck_fab'),
-          onTap: () => _openPageEditor(),
-          pressedScale: 0.97,
-          child: Padding(
+        // Row 8 inline actions: "+ Add new bottleneck" (admin only) + subtle "Invite" (owner/admin)
+        if (widget.canAddBottleneck || widget.onInvite != null)
+          Padding(
             padding: const EdgeInsets.symmetric(vertical: 18),
-            child: Text(
-              '+ Add new bottleneck',
-              style: AppTheme.subheadline.copyWith(
-                fontSize: 14,
-                fontWeight: FontWeight.w400,
-                color: AppTheme.labelSecondary,
-              ),
+            child: Row(
+              children: [
+                if (widget.canAddBottleneck)
+                  ZenPressable(
+                    key: const Key('add_bottleneck_fab'),
+                    onTap: () => _openPageEditor(),
+                    pressedScale: 0.97,
+                    child: Text(
+                      '+ Add new bottleneck',
+                      style: AppTheme.subheadline.copyWith(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        color: AppTheme.labelSecondary,
+                      ),
+                    ),
+                  ),
+                if (widget.canAddBottleneck && widget.onInvite != null)
+                  const Spacer(),
+                if (widget.onInvite != null)
+                  ZenPressable(
+                    key: const Key('bottlenecks_invite_button'),
+                    onTap: widget.onInvite,
+                    pressedScale: 0.95,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.person_badge_plus,
+                          size: 14.5,
+                          color: AppTheme.labelSecondary,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Invite',
+                          style: AppTheme.subheadline.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w400,
+                            color: AppTheme.labelSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
-        ),
       ],
     );
   }
@@ -572,22 +606,11 @@ class _BottleneckBrutalistToggle extends StatelessWidget {
                                 onTap: () => onOpenPhoto(path),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(12),
-                                  child: Image.file(
-                                    File(path),
+                                  child: ZenPhotoImage(
+                                    pathOrUrl: path,
                                     width: 90,
                                     height: 72,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      width: 90,
-                                      height: 72,
-                                      color: AppTheme.tertiarySystemBackground,
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        CupertinoIcons.photo,
-                                        size: 16,
-                                        color: AppTheme.labelSecondary,
-                                      ),
-                                    ),
                                   ),
                                 ),
                               );

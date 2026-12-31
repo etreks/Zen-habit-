@@ -486,46 +486,13 @@ class _ChatEditorSheetBodyState extends State<_ChatEditorSheetBody> {
                               child: AnimatedScale(
                                 duration: const Duration(milliseconds: 160),
                                 scale: selected && !occupied ? 1.06 : 1.0,
-                                child: ClipOval(
-                                  child: SizedBox(
-                                    width: 28,
-                                    height: 28,
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: [
-                                                Color.lerp(
-                                                  opt.color,
-                                                  Colors.white,
-                                                  0.03,
-                                                )!,
-                                                opt.color,
-                                                Color.lerp(
-                                                  opt.color,
-                                                  Colors.black,
-                                                  0.07,
-                                                )!,
-                                              ],
-                                              stops: const [0.0, 0.42, 1.0],
-                                            ),
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: Colors.white
-                                                  .withValues(alpha: 0.11),
-                                              width: 0.65,
-                                            ),
-                                          ),
-                                        ),
-                                        const ZenFrostedGrainOverlay(
-                                          opacity: 0.9,
-                                        ),
-                                      ],
-                                    ),
+                                child: SizedBox(
+                                  width: 28,
+                                  height: 28,
+                                  child: ZenFrostedCardSurface(
+                                    color: opt.color,
+                                    isCircle: true,
+                                    child: const SizedBox.expand(),
                                   ),
                                 ),
                               ),

@@ -1,12 +1,216 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:habit_chats/core/app_theme.dart';
 
-/// Subtle etched frosted-matte micro-grain overlay painted via a cached GPU
-/// tile shader. Gives solid color cards a velvety frosted texture without any
-/// glossy white wash, specular streaks, or color dilution.
+/// High-class minimalist frosted glass surface for solid colored chat blocks
+/// and swatches: deep velvety pigment, silky diffused ambient frost (no coarse
+/// noise speckles, no wet glossy streaks), and a razor-thin directional frosted
+/// glass bevel edge.
+class ZenFrostedCardSurface extends StatelessWidget {
+  final Color color;
+  final double borderRadius;
+  final Widget child;
+  final bool isCircle;
+
+  const ZenFrostedCardSurface({
+    super.key,
+    required this.color,
+    required this.child,
+    this.borderRadius = 16,
+    this.isCircle = false,
+  });
+
+  /// Slightly enriches the hue's velvet depth so it looks high-class and
+  /// grounded against pure OLED black without losing its true palette identity.
+  static Color _velvetize(Color base) {
+    final hsl = HSLColor.fromColor(base);
+    return hsl
+        .withSaturation((hsl.saturation * 1.04).clamp(0.0, 0.96))
+        .withLightness((hsl.lightness * 0.96).clamp(0.10, 0.86))
+        .toColor();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final velvet = _velvetize(color);
+    final useDarkInk = color.computeLuminance() > 0.44;
+    final topFrost = Color.lerp(velvet, Colors.white, useDarkInk ? 0.05 : 0.065)!;
+    final bottomDepth = Color.lerp(velvet, Colors.black, 0.14)!;
+    final radius = BorderRadius.circular(borderRadius);
+
+    final inner = Stack(
+      children: [
+        // 1. Silky diagonal frosted matte body (rich pigment, zero white wash)
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: const Alignment(-0.85, -1.0),
+                end: const Alignment(0.85, 1.0),
+                colors: [topFrost, velvet, bottomDepth],
+                stops: const [0.0, 0.44, 1.0],
+              ),
+            ),
+          ),
+        ),
+        // 2. Soft diffused frosted-glass mist across upper plane (not a glossy reflection!)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(-0.25, -1.3),
+                  radius: 1.55,
+                  colors: [
+                    Colors.white.withValues(alpha: useDarkInk ? 0.09 : 0.075),
+                    Colors.white.withValues(alpha: 0.02),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.45, 1.0],
+                ),
+              ),
+            ),
+          ),
+        ),
+        // 3. Whisper-soft velvety micro-frost (ultra-low opacity so you feel
+        //    sandblasted frosted glass, never see dots or digital static)
+        const Positioned.fill(
+          child: ZenFrostedGrainOverlay(opacity: 0.34),
+        ),
+        child,
+        // 4. Razor-sharp directional frosted glass bevel edge
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _FrostedBevelBorderPainter(
+                borderRadius: borderRadius,
+                isCircle: isCircle,
+                topAlpha: useDarkInk ? 0.28 : 0.22,
+                midAlpha: useDarkInk ? 0.09 : 0.08,
+                bottomAlpha: 0.03,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (isCircle) {
+      return ClipOval(child: inner);
+    }
+    return ClipRRect(borderRadius: radius, child: inner);
+  }
+}
+
+class _FrostedBevelBorderPainter extends CustomPainter {
+  final double borderRadius;
+  final bool isCircle;
+  final double topAlpha;
+  final double midAlpha;
+  final double bottomAlpha;
+
+  const _FrostedBevelBorderPainter({
+    required this.borderRadius,
+    required this.isCircle,
+    required this.topAlpha,
+    required this.midAlpha,
+    required this.bottomAlpha,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.85
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: topAlpha),
+          Colors.white.withValues(alpha: midAlpha),
+          Colors.white.withValues(alpha: bottomAlpha),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(rect);
+
+    if (isCircle) {
+      canvas.drawOval(rect.deflate(0.45), paint);
+    } else {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          rect.deflate(0.45),
+          Radius.circular(borderRadius),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FrostedBevelBorderPainter oldDelegate) =>
+      oldDelegate.borderRadius != borderRadius ||
+      oldDelegate.isCircle != isCircle ||
+      oldDelegate.topAlpha != topAlpha;
+}
+
+/// Renders either a local file path or a synced `https://` shared photo URL.
+class ZenPhotoImage extends StatelessWidget {
+  final String pathOrUrl;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+
+  const ZenPhotoImage({
+    super.key,
+    required this.pathOrUrl,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+  });
+
+  bool get _isNetwork =>
+      pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://');
+
+  Widget _fallback() => Container(
+        width: width ?? 96,
+        height: height ?? 76,
+        color: AppTheme.tertiarySystemBackground,
+        alignment: Alignment.center,
+        child: Icon(
+          CupertinoIcons.photo,
+          size: 16,
+          color: AppTheme.labelSecondary,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isNetwork) {
+      return Image.network(
+        pathOrUrl,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _fallback(),
+      );
+    }
+    return Image.file(
+      File(pathOrUrl),
+      width: width,
+      height: height,
+      fit: fit,
+      errorBuilder: (_, __, ___) => _fallback(),
+    );
+  }
+}
+
+/// Ultra-subtle velvety micro-frost tile shader (used at low opacity inside
+/// [ZenFrostedCardSurface]).
 class ZenFrostedGrainOverlay extends StatelessWidget {
   final double opacity;
 

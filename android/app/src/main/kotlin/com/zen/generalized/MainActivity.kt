@@ -22,13 +22,16 @@ class MainActivity : FlutterActivity() {
         private const val TIMER_NOTIF_CHANNEL = "com.zen.generalized/timer_notifications"
         private const val NATIVE_CALENDAR_CHANNEL = "com.zen.generalized/native_calendar"
         private const val APP_UPDATER_CHANNEL = "com.zen.generalized/app_updater"
+        private const val APP_EVENTS_CHANNEL = "com.zen.generalized/app_events"
         private const val CALENDAR_PERMISSION_REQUEST_CODE = 4401
     }
 
     private var widgetChannel: MethodChannel? = null
     private var timerNotifChannel: MethodChannel? = null
+    private var appEventsChannel: MethodChannel? = null
     private var pendingWidgetAction: Map<String, Any?>? = null
     private var pendingTimerNotifAction: Map<String, Any?>? = null
+    private var pendingAppEvent: Map<String, Any?>? = null
     private var pendingCalendarPermissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,6 +44,9 @@ class MainActivity : FlutterActivity() {
         nm.cancel(9401)
         nm.cancel(9402)
 
+        // Schedule lightweight background checks for new Zen releases
+        UpdateCheckReceiver.schedulePeriodicCheck(this)
+
         // Never replay stale widget/notification actions when reopened from Android Recents.
         val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (savedInstanceState == null && !fromHistory) {
@@ -51,6 +57,10 @@ class MainActivity : FlutterActivity() {
             }
             extractTimerNotifAction(intent)?.let { payload ->
                 pendingTimerNotifAction = payload
+                consumed = true
+            }
+            extractAppEvent(intent)?.let { payload ->
+                pendingAppEvent = payload
                 consumed = true
             }
             if (consumed) {
@@ -327,6 +337,36 @@ class MainActivity : FlutterActivity() {
                 result.error("UPDATER_ERROR", e.message, null)
             }
         }
+
+        val eChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            APP_EVENTS_CHANNEL
+        )
+        appEventsChannel = eChannel
+        eChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getPendingAppEvent" -> {
+                    val payload = pendingAppEvent
+                    pendingAppEvent = null
+                    result.success(payload)
+                }
+                "showUpdateNotification" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val args = call.arguments as? Map<String, Any?>
+                    val ver = args?.get("version") as? String ?: ""
+                    val notes = args?.get("notes") as? String
+                    if (ver.isNotEmpty()) {
+                        UpdateCheckReceiver.showUpdateNotification(this, ver, notes)
+                    }
+                    result.success(null)
+                }
+                "scheduleUpdateChecks" -> {
+                    UpdateCheckReceiver.schedulePeriodicCheck(this)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -365,7 +405,38 @@ class MainActivity : FlutterActivity() {
             } else {
                 pendingTimerNotifAction = payload
             }
+            return
         }
+
+        extractAppEvent(intent)?.let { payload ->
+            val channel = appEventsChannel
+            if (channel != null) {
+                channel.invokeMethod("appEvent", payload)
+            } else {
+                pendingAppEvent = payload
+            }
+        }
+    }
+
+    private fun extractAppEvent(intent: Intent?): Map<String, Any?>? {
+        if (intent == null) return null
+        if (intent.action == UpdateCheckReceiver.actionOpenUpdate(this)) {
+            return mapOf("type" to "open_update")
+        }
+        val data = intent.data
+        if (intent.action == Intent.ACTION_VIEW && data != null) {
+            val inviteQuery = data.getQueryParameter("invite")
+            if (!inviteQuery.isNullOrBlank()) {
+                return mapOf("type" to "open_invite", "value" to inviteQuery.trim())
+            }
+            if (data.scheme == "zen" && data.host == "invite") {
+                val token = data.pathSegments.firstOrNull()?.trim()
+                if (!token.isNullOrBlank()) {
+                    return mapOf("type" to "open_invite", "value" to token)
+                }
+            }
+        }
+        return null
     }
 
     private fun extractWidgetAction(intent: Intent?): Map<String, Any?>? {

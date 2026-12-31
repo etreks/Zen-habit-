@@ -61,15 +61,19 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
 
   Future<void> _deletePermanently(ArchivedBottleneckEntry entry) async {
     HapticFeedback.mediumImpact();
+    final account = ZenAccountService(db: widget.db);
+    await account.deleteSharedBottleneck(
+      habitId: entry.habit.id,
+      bottleneckId: entry.bottleneck.id,
+    );
     await widget.db.deleteBottleneck(
       habitId: entry.habit.id,
       bottleneckId: entry.bottleneck.id,
     );
-    await ZenAccountService(db: widget.db)
-        .recordDeletedBottleneckId(entry.bottleneck.id);
+    await account.recordDeletedBottleneckId(entry.bottleneck.id);
     await _load();
     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(ZenAccountService(db: widget.db).syncNow());
+    unawaited(account.syncNow());
   }
 
   @override

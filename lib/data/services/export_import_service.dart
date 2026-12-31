@@ -856,7 +856,9 @@ class ExportImportService {
 
       bool shouldSkipSetting(String key) {
         if (!stripPersonalSyncSettings) return false;
-        if (key.startsWith('zen_cloud_') || key.startsWith('zen_account_')) {
+        if (key.startsWith('zen_cloud_') ||
+            key.startsWith('zen_account_') ||
+            key.startsWith('shared_chat:')) {
           return true;
         }
         if (key == 'google_account_email' ||

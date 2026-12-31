@@ -7,7 +7,9 @@ import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/database_manager.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:habit_chats/data/models/shared_chat.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
+import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/main.dart';
 import 'package:habit_chats/ui/screens/deadlines_screen.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
@@ -180,7 +182,7 @@ void main() {
       await tester.tap(find.byKey(const Key('wrapped_close_button')));
       await tester.pumpAndSettle();
 
-      // Screen 7 (Settings): Zen 4.1.4, no "active" count beside Chats
+      // Screen 7 (Settings): Zen 5.0.0, no "active" count beside Chats
       await tester.tap(find.byKey(const Key('home_settings_button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('active'), findsNothing);
@@ -189,7 +191,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 4.1.4'), findsOneWidget);
+      expect(find.text('Zen 5.0.0'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -530,6 +532,115 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No archived bottlenecks'), findsOneWidget);
       expect(await db.getBottleneckById('deep_work', bn.id), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'v5.0.0 Shared chat member sees only assigned bottlenecks, cannot add or archive, and sees People in Info & Stats',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.dark);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      final bn = await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'Shared Milestone Task',
+        solutionNotes: 'Shared note text',
+      );
+      await db.saveSharedChatLink(
+        'deep_work',
+        SharedChatLink(
+          spaceId: 'sp_test_1',
+          role: 'member',
+          ownerUserId: 'admin_u',
+          ownerEmail: 'admin@zen.app',
+          chatName: 'Deep Work',
+          allowedBottleneckIds: [bn.id],
+          members: const [
+            SharedChatMember(
+              userId: 'admin_u',
+              email: 'admin@zen.app',
+              role: 'admin',
+              joinedAtMs: 1000,
+              bottleneckCount: 10,
+            ),
+            SharedChatMember(
+              userId: 'member_x',
+              email: 'personx@zen.app',
+              role: 'member',
+              joinedAtMs: 2000,
+              bottleneckCount: 1,
+            ),
+          ],
+        ),
+      );
+      final gateway = FakeCalendarGateway();
+
+      final initResult = DatabaseInitResult(
+        status: DatabaseStatus.ready,
+        database: db,
+        dbFilePath: ':memory:',
+        targetSchemaVersion: 1,
+      );
+
+      await tester.pumpWidget(
+        HabitChatsApp(
+          initialResult: initResult,
+          calendarGateway: gateway,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open shared chat -> Bottlenecks tab
+      await tester.tap(find.text('Deep Work'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
+      await tester.pumpAndSettle();
+
+      // Member sees shared bottleneck, but NO "+ Add new bottleneck" and NO "Invite"
+      expect(find.text('Shared Milestone Task'), findsOneWidget);
+      expect(find.byKey(const Key('add_bottleneck_fab')), findsNothing);
+      expect(find.byKey(const Key('bottlenecks_invite_button')), findsNothing);
+
+      // Member opens Note Editor -> can Overcome, CANNOT Archive
+      await tester.tap(find.byKey(Key('bottleneck_toggle_${bn.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Shared note text'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bottleneck_overcome_button')), findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_archive_button')), findsNothing);
+      await tester.tap(find.byKey(const Key('bottleneck_save_button')));
+      await tester.pumpAndSettle();
+
+      // Open Info & Stats -> verify People list shows both Admin & Member
+      await tester.tap(find.byKey(const Key('chat_info_button')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('info_people_section')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('People · 2'), findsOneWidget);
+      expect(find.text('admin@zen.app'), findsOneWidget);
+      expect(find.text('personx@zen.app'), findsOneWidget);
+      expect(find.byKey(const Key('info_invite_button')), findsNothing);
+      expect(find.byKey(const Key('info_leave_shared_button')), findsOneWidget);
+
+      // Invite token extraction handles full URL, custom scheme, and raw token
+      expect(
+        ZenAccountService.extractInviteToken(
+          'https://zen-focus-app.netlify.app/?invite=z5_abc123',
+        ),
+        'z5_abc123',
+      );
+      expect(
+        ZenAccountService.extractInviteToken('zen://invite/z5_xyz999'),
+        'z5_xyz999',
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();

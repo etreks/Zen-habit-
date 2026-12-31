@@ -33,6 +33,19 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Deep link support for one-time Zen shared chat invitation links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="zen-focus-app.netlify.app"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="zen" android:host="invite"/>
+            </intent-filter>
         </activity>
 
         <!-- Local notifications receivers for scheduled timer completion and 22:00 notifications -->
@@ -74,6 +87,16 @@
         <receiver
             android:name="com.zen.generalized.BlockEndReceiver"
             android:exported="false" />
+
+        <!-- Periodic background app-update checker + notification poster -->
+        <receiver
+            android:name="com.zen.generalized.UpdateCheckReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
 
         <!-- Secure FileProvider for 1-tap in-app APK updates -->
         <provider

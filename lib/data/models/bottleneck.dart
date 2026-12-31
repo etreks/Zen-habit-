@@ -10,6 +10,8 @@ class BottleneckMilestone {
   final String note;
   final bool isCompleted;
   final int? completedAtMs;
+  final int? updatedAtMs;
+  final String? completedBy;
 
   const BottleneckMilestone({
     required this.id,
@@ -17,6 +19,8 @@ class BottleneckMilestone {
     required this.note,
     this.isCompleted = false,
     this.completedAtMs,
+    this.updatedAtMs,
+    this.completedBy,
   });
 
   BottleneckMilestone copyWith({
@@ -24,6 +28,8 @@ class BottleneckMilestone {
     String? note,
     bool? isCompleted,
     int? completedAtMs,
+    int? updatedAtMs,
+    String? completedBy,
     bool clearCompletedAt = false,
   }) {
     return BottleneckMilestone(
@@ -33,6 +39,8 @@ class BottleneckMilestone {
       isCompleted: isCompleted ?? this.isCompleted,
       completedAtMs:
           clearCompletedAt ? null : (completedAtMs ?? this.completedAtMs),
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      completedBy: clearCompletedAt ? null : (completedBy ?? this.completedBy),
     );
   }
 
@@ -42,6 +50,9 @@ class BottleneckMilestone {
         'note': note,
         'isCompleted': isCompleted,
         if (completedAtMs != null) 'completedAtMs': completedAtMs,
+        if (updatedAtMs != null) 'updatedAtMs': updatedAtMs,
+        if (completedBy != null && completedBy!.isNotEmpty)
+          'completedBy': completedBy,
       };
 
   factory BottleneckMilestone.fromJson(Map<String, dynamic> json) {
@@ -51,6 +62,8 @@ class BottleneckMilestone {
       note: (json['note'] as String?) ?? '',
       isCompleted: json['isCompleted'] == true,
       completedAtMs: (json['completedAtMs'] as num?)?.toInt(),
+      updatedAtMs: (json['updatedAtMs'] as num?)?.toInt(),
+      completedBy: json['completedBy'] as String?,
     );
   }
 
@@ -82,12 +95,19 @@ class BottleneckItem {
   final String solutionNotes;
   final List<String> photoPaths;
   final List<BottleneckMilestone> milestones;
+  final List<String> deletedMilestoneIds;
   final bool isOvercome;
   final bool isArchived;
   final int createdAtMs;
   final int updatedAtMs;
+  final int? titleUpdatedAtMs;
+  final int? notesUpdatedAtMs;
+  final int? photosUpdatedAtMs;
+  final int? statusUpdatedAtMs;
   final int? overcomeAtMs;
   final int? archivedAtMs;
+  final String? lastEditedBy;
+  final int? lastEditedAtMs;
 
   const BottleneckItem({
     required this.id,
@@ -96,12 +116,19 @@ class BottleneckItem {
     required this.solutionNotes,
     this.photoPaths = const [],
     this.milestones = const [],
+    this.deletedMilestoneIds = const [],
     required this.isOvercome,
     this.isArchived = false,
     required this.createdAtMs,
     required this.updatedAtMs,
+    this.titleUpdatedAtMs,
+    this.notesUpdatedAtMs,
+    this.photosUpdatedAtMs,
+    this.statusUpdatedAtMs,
     this.overcomeAtMs,
     this.archivedAtMs,
+    this.lastEditedBy,
+    this.lastEditedAtMs,
   });
 
   /// True when the bottleneck is active (neither overcome nor archived).
@@ -117,33 +144,48 @@ class BottleneckItem {
   }
 
   BottleneckItem copyWith({
+    String? habitId,
     String? title,
     String? solutionNotes,
     List<String>? photoPaths,
     List<BottleneckMilestone>? milestones,
+    List<String>? deletedMilestoneIds,
     bool? isOvercome,
     bool? isArchived,
     int? updatedAtMs,
+    int? titleUpdatedAtMs,
+    int? notesUpdatedAtMs,
+    int? photosUpdatedAtMs,
+    int? statusUpdatedAtMs,
     int? overcomeAtMs,
     int? archivedAtMs,
+    String? lastEditedBy,
+    int? lastEditedAtMs,
     bool clearOvercomeAt = false,
     bool clearArchivedAt = false,
   }) {
     return BottleneckItem(
       id: id,
-      habitId: habitId,
+      habitId: habitId ?? this.habitId,
       title: title ?? this.title,
       solutionNotes: solutionNotes ?? this.solutionNotes,
       photoPaths: photoPaths ?? this.photoPaths,
       milestones: milestones ?? this.milestones,
+      deletedMilestoneIds: deletedMilestoneIds ?? this.deletedMilestoneIds,
       isOvercome: isOvercome ?? this.isOvercome,
       isArchived: isArchived ?? this.isArchived,
       createdAtMs: createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      titleUpdatedAtMs: titleUpdatedAtMs ?? this.titleUpdatedAtMs,
+      notesUpdatedAtMs: notesUpdatedAtMs ?? this.notesUpdatedAtMs,
+      photosUpdatedAtMs: photosUpdatedAtMs ?? this.photosUpdatedAtMs,
+      statusUpdatedAtMs: statusUpdatedAtMs ?? this.statusUpdatedAtMs,
       overcomeAtMs:
           clearOvercomeAt ? null : (overcomeAtMs ?? this.overcomeAtMs),
       archivedAtMs:
           clearArchivedAt ? null : (archivedAtMs ?? this.archivedAtMs),
+      lastEditedBy: lastEditedBy ?? this.lastEditedBy,
+      lastEditedAtMs: lastEditedAtMs ?? this.lastEditedAtMs,
     );
   }
 
@@ -155,12 +197,21 @@ class BottleneckItem {
         if (photoPaths.isNotEmpty) 'photoPaths': photoPaths,
         if (milestones.isNotEmpty)
           'milestones': milestones.map((m) => m.toJson()).toList(),
+        if (deletedMilestoneIds.isNotEmpty)
+          'deletedMilestoneIds': deletedMilestoneIds,
         'isOvercome': isOvercome,
         if (isArchived) 'isArchived': true,
         'createdAtMs': createdAtMs,
         'updatedAtMs': updatedAtMs,
+        if (titleUpdatedAtMs != null) 'titleUpdatedAtMs': titleUpdatedAtMs,
+        if (notesUpdatedAtMs != null) 'notesUpdatedAtMs': notesUpdatedAtMs,
+        if (photosUpdatedAtMs != null) 'photosUpdatedAtMs': photosUpdatedAtMs,
+        if (statusUpdatedAtMs != null) 'statusUpdatedAtMs': statusUpdatedAtMs,
         if (overcomeAtMs != null) 'overcomeAtMs': overcomeAtMs,
         if (archivedAtMs != null) 'archivedAtMs': archivedAtMs,
+        if (lastEditedBy != null && lastEditedBy!.isNotEmpty)
+          'lastEditedBy': lastEditedBy,
+        if (lastEditedAtMs != null) 'lastEditedAtMs': lastEditedAtMs,
       };
 
   String toJsonString() => jsonEncode(toJson());
@@ -191,6 +242,14 @@ class BottleneckItem {
       parsedMilestones.sort((a, b) => a.dueDateKey.compareTo(b.dueDateKey));
     }
 
+    final rawDeletedMs = json['deletedMilestoneIds'];
+    final parsedDeletedMs = rawDeletedMs is List
+        ? rawDeletedMs
+            .map((e) => e.toString().trim())
+            .where((s) => s.isNotEmpty)
+            .toList()
+        : const <String>[];
+
     return BottleneckItem(
       id: (json['id'] as String?) ?? '',
       habitId: (json['habitId'] as String?) ?? '',
@@ -198,12 +257,19 @@ class BottleneckItem {
       solutionNotes: (json['solutionNotes'] as String?) ?? '',
       photoPaths: parsedPhotos,
       milestones: parsedMilestones,
+      deletedMilestoneIds: parsedDeletedMs,
       isOvercome: json['isOvercome'] == true,
       isArchived: json['isArchived'] == true,
       createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? nowMs,
       updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? nowMs,
+      titleUpdatedAtMs: (json['titleUpdatedAtMs'] as num?)?.toInt(),
+      notesUpdatedAtMs: (json['notesUpdatedAtMs'] as num?)?.toInt(),
+      photosUpdatedAtMs: (json['photosUpdatedAtMs'] as num?)?.toInt(),
+      statusUpdatedAtMs: (json['statusUpdatedAtMs'] as num?)?.toInt(),
       overcomeAtMs: (json['overcomeAtMs'] as num?)?.toInt(),
       archivedAtMs: (json['archivedAtMs'] as num?)?.toInt(),
+      lastEditedBy: json['lastEditedBy'] as String?,
+      lastEditedAtMs: (json['lastEditedAtMs'] as num?)?.toInt(),
     );
   }
 

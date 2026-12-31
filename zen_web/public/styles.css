@@ -16,19 +16,19 @@
 
 :root,
 [data-theme="dark"] {
-  --bg: #09090B;
-  --surface: #111114;
-  --elevated: #18181D;
-  --fill: #23232A;
-  --ink: #F4F4F6;
-  --ink2: #94949E;
+  --bg: #000000;
+  --surface: #121214;
+  --elevated: #1A1A1E;
+  --fill: #242429;
+  --ink: #FFFFFF;
+  --ink2: #8E8E93;
   --ink3: #5A5A64;
   --sep: rgba(255, 255, 255, 0.08);
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.16);
   --green: #34D399;
   --orange: #FBBF24;
-  --red: #F87171;
+  --red: #FF453A;
   --wordmark-filter: none;
   --lotus-filter: invert(1);
 }
@@ -1154,4 +1154,202 @@ html, body {
   .wrapped-close {
     right: max(28px, calc(50% - 266px));
   }
+}
+
+/* Zen v5.0.0 — High-class Frosted Solid Chat Blocks & Shared Invite UI */
+.frosted-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 96px 16px;
+  flex: 1;
+}
+
+.frosted-chat-card {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  border: 0.85px solid rgba(255, 255, 255, 0.16);
+}
+
+.frosted-chat-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 140% 90% at 35% -15%,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.02) 48%,
+    transparent 100%
+  );
+}
+
+.frosted-chat-card:active {
+  transform: scale(0.985);
+}
+
+.frosted-chat-card.is-active {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.45);
+}
+
+.frosted-card-inner {
+  position: relative;
+  z-index: 1;
+  padding: 18px 20px 16px 20px;
+}
+
+.frosted-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.frosted-card-title {
+  font-family: 'ZenHeading', 'Helvetica Neue', sans-serif;
+  font-weight: 500;
+  font-size: 20px;
+  line-height: 1.18;
+  letter-spacing: -0.45px;
+}
+
+.frosted-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  padding-top: 3px;
+}
+
+.frosted-card-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 24px;
+}
+
+.frosted-card-label {
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.frosted-card-val {
+  font-size: 14px;
+  margin-top: 2px;
+}
+
+.frosted-card-progress {
+  position: relative;
+  z-index: 1;
+  height: 2px;
+  width: 100%;
+}
+
+.frosted-card-progress-fill {
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.bn-checklist-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+.bn-checklist-row.done {
+  color: var(--ink2);
+  text-decoration: line-through;
+}
+
+.bn-photo-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  margin-top: 12px;
+  padding-bottom: 2px;
+}
+
+.bn-photo-thumb {
+  width: 90px;
+  height: 72px;
+  border-radius: 12px;
+  object-fit: cover;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bn-milestones-list {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bn-milestone-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.bn-milestone-row.done {
+  color: var(--ink2);
+  text-decoration: line-through;
+}
+
+.invite-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 0.5px solid var(--sep);
+  cursor: pointer;
+  font-size: 14.5px;
+}
+
+.invite-check-row:last-child {
+  border-bottom: none;
+}
+
+.invite-url-box {
+  background: var(--elevated);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  word-break: break-all;
+  color: var(--ink);
+  margin: 14px 0;
+}
+
+.people-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 0.5px solid var(--sep);
+}
+
+.people-row:first-child {
+  border-top: none;
+}
+
+.bn-sep-subtle {
+  height: 0.5px;
+  background: rgba(255, 255, 255, 0.08);
+  width: 100%;
+}
+
+[data-theme="light"] .bn-sep-subtle {
+  background: rgba(0, 0, 0, 0.06);
 }

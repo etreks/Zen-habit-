@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -46,12 +44,14 @@ class BottleneckPageScreen extends StatefulWidget {
   final String habitName;
   final Color accentColor;
   final BottleneckItem? existing;
+  final bool canArchive;
 
   const BottleneckPageScreen({
     super.key,
     required this.habitName,
     required this.accentColor,
     this.existing,
+    this.canArchive = true,
   });
 
   @override
@@ -180,19 +180,9 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                           child: InteractiveViewer(
                             minScale: 0.8,
                             maxScale: 4.0,
-                            child: Image.file(
-                              File(path),
+                            child: ZenPhotoImage(
+                              pathOrUrl: path,
                               fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => Container(
-                                width: 240,
-                                height: 180,
-                                color: const Color(0xFF1A1A1A),
-                                alignment: Alignment.center,
-                                child: const Text(
-                                  'Photo unavailable',
-                                  style: TextStyle(color: Colors.white70),
-                                ),
-                              ),
                             ),
                           ),
                         ),
@@ -517,6 +507,17 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                               .copyWith(color: AppTheme.systemRed),
                         ),
                       ],
+                      if (widget.existing?.lastEditedBy != null &&
+                          widget.existing!.lastEditedBy!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Last edited by ${widget.existing!.lastEditedBy}',
+                          style: AppTheme.caption1.copyWith(
+                            fontSize: 12,
+                            color: AppTheme.labelSecondary,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 26),
 
                       // Notes section (lineless, tight intra-paragraph leading 1.4)
@@ -572,21 +573,11 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                 pressedScale: 0.96,
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(12),
-                                  child: Image.file(
-                                    File(path),
+                                  child: ZenPhotoImage(
+                                    pathOrUrl: path,
                                     width: 96,
                                     height: 76,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      width: 96,
-                                      height: 76,
-                                      color: AppTheme.tertiarySystemBackground,
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        CupertinoIcons.photo,
-                                        color: AppTheme.labelSecondary,
-                                      ),
-                                    ),
                                   ),
                                 ),
                               );
@@ -735,20 +726,22 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 24),
-                                TextButton(
-                                  key: const Key('bottleneck_archive_button'),
-                                  onPressed: _confirmArchive,
-                                  child: Text(
-                                    'Archive',
-                                    style: AppTheme.caption1.copyWith(
-                                      fontFamily: AppTheme.headingFont,
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 13.5,
-                                      color: AppTheme.labelSecondary,
+                                if (widget.canArchive) ...[
+                                  const SizedBox(width: 24),
+                                  TextButton(
+                                    key: const Key('bottleneck_archive_button'),
+                                    onPressed: _confirmArchive,
+                                    child: Text(
+                                      'Archive',
+                                      style: AppTheme.caption1.copyWith(
+                                        fontFamily: AppTheme.headingFont,
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 13.5,
+                                        color: AppTheme.labelSecondary,
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),

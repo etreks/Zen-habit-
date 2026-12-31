@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -9,9 +8,12 @@ import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:habit_chats/data/models/shared_chat.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
+import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
+import 'package:habit_chats/ui/widgets/zen_glass.dart';
 import 'package:intl/intl.dart';
 
 class HabitInfoScreen extends StatefulWidget {
@@ -37,7 +39,9 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
   Habit? _habit;
   List<Habit> _subHabits = [];
   HabitStatsSummary? _stats;
+  List<BottleneckItem> _allBottlenecks = [];
   List<BottleneckItem> _overcomeBottlenecks = [];
+  SharedChatLink? _sharedLink;
   Map<String, int> _bottleneckMinutes = {};
   final Set<String> _expandedOvercomeIds = <String>{};
   late int _selectedYear;
@@ -83,13 +87,16 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
         .toList();
     final dedicatedMinutes =
         await widget.db.getBottleneckMinutesForHabit(widget.habitId);
+    final sharedLink = await widget.db.getSharedChatLink(widget.habitId);
 
     if (mounted && seq == _loadSeq) {
       setState(() {
         _habit = habit;
         _subHabits = subs;
         _stats = stats;
+        _allBottlenecks = allBottlenecks;
         _overcomeBottlenecks = overcome;
+        _sharedLink = sharedLink;
         _bottleneckMinutes = dedicatedMinutes;
         _loading = false;
       });
@@ -113,13 +120,9 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
               child: InteractiveViewer(
                 minScale: 0.7,
                 maxScale: 4.0,
-                child: Image.file(
-                  File(path),
+                child: ZenPhotoImage(
+                  pathOrUrl: path,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => Text(
-                    'Photo unavailable',
-                    style: AppTheme.footnote.copyWith(color: Colors.white70),
-                  ),
                 ),
               ),
             ),
@@ -773,6 +776,11 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
 
             const SizedBox(height: 22),
 
+            // People & Shared Invites Section (v5.0.0)
+            _buildPeopleSection(habit),
+
+            const SizedBox(height: 22),
+
             // Overcome Bottlenecks (shown here in Stats instead of under Bottlenecks tab)
             CupertinoInsetGroupedSection(
               key: const Key('stats_overcome_section'),
@@ -926,20 +934,11 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                                                   borderRadius:
                                                       BorderRadius.circular(10),
                                                 ),
-                                                child: Image.file(
-                                                  File(path),
+                                                child: ZenPhotoImage(
+                                                  pathOrUrl: path,
                                                   width: 72,
                                                   height: 72,
                                                   fit: BoxFit.cover,
-                                                  errorBuilder:
-                                                      (_, __, ___) => Center(
-                                                    child: Icon(
-                                                      CupertinoIcons.photo,
-                                                      size: 18,
-                                                      color: AppTheme
-                                                          .labelTertiary,
-                                                    ),
-                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -996,6 +995,184 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                       );
                     }).toList(),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPeopleSection(Habit habit) {
+    final link = _sharedLink;
+    final isAdmin = link == null || link.isAdmin;
+    final members = link?.members ?? const <SharedChatMember>[];
+    final activeBns = _allBottlenecks.where((b) => b.isActive).toList();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        key: const Key('info_people_section'),
+        decoration: AppTheme.obsidianCardDecoration(radius: 14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    members.isEmpty ? 'People' : 'People · ${members.length}',
+                    style: AppTheme.headline.copyWith(fontSize: 15),
+                  ),
+                ),
+                if (isAdmin)
+                  GestureDetector(
+                    key: const Key('info_invite_button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () async {
+                      final created = await showCreateSharedInviteSheet(
+                        context: context,
+                        db: widget.db,
+                        habit: habit,
+                        activeBottlenecks: activeBns,
+                        allHabitBottlenecks: _allBottlenecks,
+                      );
+                      if (created != null && mounted) {
+                        await _loadData();
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.person_badge_plus,
+                            size: 14.5,
+                            color: AppTheme.labelPrimary,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Invite',
+                            style: AppTheme.caption1.copyWith(
+                              fontFamily: AppTheme.headingFont,
+                              fontWeight: FontWeight.w500,
+                              fontSize: 13,
+                              color: AppTheme.labelPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (members.isEmpty)
+              Text(
+                'Private chat. Create a one-time invite link to share selected bottlenecks with someone while keeping trackers separate.',
+                style: AppTheme.caption1.copyWith(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: AppTheme.labelSecondary,
+                ),
+              )
+            else ...[
+              for (int i = 0; i < members.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    thickness: 0.5,
+                    color: AppTheme.separator,
+                  ),
+                InkWell(
+                  onTap: (isAdmin && !members[i].isAdmin)
+                      ? () async {
+                          final changed = await showManageMemberAccessSheet(
+                            context: context,
+                            db: widget.db,
+                            habitId: habit.id,
+                            spaceId: link!.spaceId,
+                            member: members[i],
+                            activeBottlenecks: activeBns,
+                          );
+                          if (changed && mounted) await _loadData();
+                        }
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                members[i].email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.body.copyWith(
+                                  fontSize: 14.5,
+                                  fontWeight: members[i].isAdmin
+                                      ? FontWeight.w500
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                members[i].isAdmin
+                                    ? 'Admin · all bottlenecks'
+                                    : 'Member · ${members[i].bottleneckCount} shared ${members[i].bottleneckCount == 1 ? 'bottleneck' : 'bottlenecks'}',
+                                style: AppTheme.caption1.copyWith(
+                                  fontSize: 12,
+                                  color: AppTheme.labelSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (isAdmin && !members[i].isAdmin)
+                          Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 14,
+                            color: AppTheme.labelSecondary,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              if (!isAdmin) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const Key('info_leave_shared_button'),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 32),
+                    ),
+                    onPressed: () async {
+                      await ZenAccountService(db: widget.db).leaveSharedChat(
+                        habitId: habit.id,
+                        spaceId: link.spaceId,
+                      );
+                      if (mounted) {
+                        Navigator.of(context).popUntil((r) => r.isFirst);
+                      }
+                    },
+                    child: Text(
+                      'Leave shared chat',
+                      style: AppTheme.caption1.copyWith(
+                        fontFamily: AppTheme.headingFont,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 13,
+                        color: AppTheme.systemRed,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ],
         ),
       ),

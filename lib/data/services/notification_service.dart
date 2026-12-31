@@ -32,17 +32,35 @@ class TimerNotificationAction {
   }
 }
 
+class AppLaunchEvent {
+  final String type; // 'open_update' | 'open_invite'
+  final String? value;
+
+  const AppLaunchEvent({required this.type, this.value});
+
+  static AppLaunchEvent? fromMap(Map<dynamic, dynamic>? map) {
+    if (map == null) return null;
+    final type = map['type'] as String?;
+    if (type == null || type.isEmpty) return null;
+    return AppLaunchEvent(type: type, value: map['value'] as String?);
+  }
+}
+
 class NotificationService {
   static final NotificationService instance = NotificationService._();
 
   static const MethodChannel _timerChannel =
       MethodChannel('com.zen.generalized/timer_notifications');
+  static const MethodChannel _appEventsChannel =
+      MethodChannel('com.zen.generalized/app_events');
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   bool _handlerRegistered = false;
+  bool _appEventsRegistered = false;
   Future<void> Function(TimerNotificationAction action)? _onTimerAction;
+  Future<void> Function(AppLaunchEvent event)? _onAppEvent;
 
   NotificationService._();
 
@@ -212,6 +230,82 @@ class NotificationService {
         }).timeout(const Duration(seconds: 3));
       } catch (_) {}
     }
+  }
+
+  void setOnAppLaunchEvent(
+    Future<void> Function(AppLaunchEvent event)? callback,
+  ) {
+    _onAppEvent = callback;
+    if (!_appEventsRegistered) {
+      _appEventsRegistered = true;
+      _appEventsChannel.setMethodCallHandler((call) async {
+        if (call.method == 'appEvent') {
+          final parsed = AppLaunchEvent.fromMap(
+            call.arguments as Map<dynamic, dynamic>?,
+          );
+          if (parsed != null && _onAppEvent != null) {
+            await _onAppEvent!(parsed);
+          }
+        }
+      });
+    }
+  }
+
+  Future<AppLaunchEvent?> consumePendingAppLaunchEvent() async {
+    if (!_isAndroidNative) return null;
+    try {
+      final raw = await _appEventsChannel
+          .invokeMethod<Map<dynamic, dynamic>>('getPendingAppEvent')
+          .timeout(const Duration(seconds: 3));
+      return AppLaunchEvent.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Displays a crisp native Android notification whenever a new Zen update is
+  /// published (tapping it opens Zen straight into the in-app Update sheet).
+  Future<void> showAppUpdateNotification({
+    required String version,
+    required String notes,
+  }) async {
+    await initialize();
+    if (!_isAndroidNative) return;
+    try {
+      await _appEventsChannel.invokeMethod<void>('showUpdateNotification', {
+        'version': version,
+        'notes': notes,
+      }).timeout(const Duration(seconds: 3));
+    } catch (_) {
+      try {
+        const details = NotificationDetails(
+          android: AndroidNotificationDetails(
+            'zen_app_updates',
+            'Zen App Updates',
+            channelDescription: 'Notifies you when a new Zen update is ready',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        );
+        await _plugin.show(
+          9501,
+          'Zen v$version is available',
+          'Tap to download and install the latest update.',
+          details,
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Schedules lightweight background Android checks for new Zen releases so
+  /// you get notified even when the app isn't open.
+  Future<void> scheduleBackgroundUpdateChecks() async {
+    if (!_isAndroidNative) return;
+    try {
+      await _appEventsChannel
+          .invokeMethod<void>('scheduleUpdateChecks')
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {}
   }
 
   /// Triggers the crisp native 3-pulse hardware haptic buzz on Android (deduplicated

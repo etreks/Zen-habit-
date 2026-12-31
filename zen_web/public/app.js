@@ -5,39 +5,110 @@
   const WRAPPED_VIEWED_KEY = "zen_web_last_wrapped_week_v1";
   const KEEP_GOING_MS = 2 * 60 * 1000;
 
+  // Curated 24-color Zen palette (exact 1:1 match with Flutter mobile calendar_colors.dart)
   const CALENDAR_COLORS = [
-    { id: "1", name: "Lavender", hex: "#7986CB" },
-    { id: "2", name: "Sage", hex: "#33B679" },
-    { id: "3", name: "Grape", hex: "#8E24AA" },
-    { id: "4", name: "Flamingo", hex: "#E67C73" },
-    { id: "5", name: "Banana", hex: "#F6BF26" },
-    { id: "6", name: "Tangerine", hex: "#F4511E" },
-    { id: "7", name: "Peacock", hex: "#039BE5" },
-    { id: "8", name: "Graphite", hex: "#616161" },
-    { id: "9", name: "Blueberry", hex: "#3F51B5" },
-    { id: "10", name: "Basil", hex: "#0B8043" },
-    { id: "11", name: "Tomato", hex: "#D50000" }
+    { id: "12", name: "Berry", hex: "#C94A74" },
+    { id: "13", name: "Rose", hex: "#EF527C" },
+    { id: "4", name: "Flamingo", hex: "#F99289" },
+    { id: "11", name: "Tomato", hex: "#F24A2A" },
+    { id: "6", name: "Tangerine", hex: "#FA7242" },
+    { id: "14", name: "Pumpkin", hex: "#FB8534" },
+    { id: "15", name: "Marigold", hex: "#FBA536" },
+    { id: "16", name: "Mango", hex: "#FBCB49" },
+    { id: "5", name: "Banana", hex: "#EFCF5C" },
+    { id: "17", name: "Citron", hex: "#CED453" },
+    { id: "18", name: "Pistachio", hex: "#8CC25E" },
+    { id: "10", name: "Basil", hex: "#2D9861" },
+    { id: "2", name: "Sage", hex: "#42C58F" },
+    { id: "19", name: "Peacock", hex: "#25AC9A" },
+    { id: "7", name: "Sky", hex: "#64ADE6" },
+    { id: "20", name: "Cobalt", hex: "#789AF0" },
+    { id: "1", name: "Lavender", hex: "#929ACE" },
+    { id: "9", name: "Blueberry", hex: "#6B6EB5" },
+    { id: "21", name: "Wisteria", hex: "#BDAFDB" },
+    { id: "22", name: "Amethyst", hex: "#AA85B4" },
+    { id: "3", name: "Grape", hex: "#9D59AF" },
+    { id: "23", name: "Cocoa", hex: "#8F7166" },
+    { id: "8", name: "Graphite", hex: "#7B7B7B" },
+    { id: "24", name: "Birch", hex: "#B5AC9E" }
   ];
 
   const FLEX_PRESETS = [10, 20, 30, 40, -1];
   const DEEP_PRESETS = [25, 45, 60, 90, -1];
 
   const DEFAULT_HABITS = [
-    { id: "deep_work", name: "Deep Work", type: "timed", purpose: "Focus in deliberate blocks without distraction.", goal: 60, goalUnit: "min", defaultSessionTitle: "Deep Work", calendarColorId: "9", presetsJson: JSON.stringify(FLEX_PRESETS), sortOrder: 1, createdAt: Date.now(), isArchived: false },
-    { id: "workout", name: "Workout", type: "timed", purpose: "Show up daily and move with intention.", goal: 60, goalUnit: "min", defaultSessionTitle: "Workout", calendarColorId: "10", presetsJson: JSON.stringify([15, 30, 45, 60, -1]), sortOrder: 2, createdAt: Date.now(), isArchived: false },
-    { id: "build", name: "Build", type: "timed", purpose: "Create, design, and make things worth being proud of.", goal: 60, goalUnit: "min", defaultSessionTitle: "Build", calendarColorId: "3", presetsJson: JSON.stringify(FLEX_PRESETS), sortOrder: 3, createdAt: Date.now(), isArchived: false },
-    { id: "reading", name: "Reading", type: "timed", purpose: "Read steadily every day at a calm pace.", goal: 30, goalUnit: "min", defaultSessionTitle: "Reading", calendarColorId: "5", presetsJson: JSON.stringify(FLEX_PRESETS), sortOrder: 4, createdAt: Date.now(), isArchived: false }
+    { id: "deep_work", name: "Deep Work", type: "timed", purpose: "Focus in deliberate blocks without distraction.", goal: 60, goalUnit: "min", defaultSessionTitle: "Deep Work", calendarColorId: "9", presetsJson: JSON.stringify(FLEX_PRESETS), sortOrder: 1, createdAt: 1, isArchived: false },
+    { id: "workout", name: "Workout", type: "timed", purpose: "Show up daily and move with intention.", goal: 60, goalUnit: "min", defaultSessionTitle: "Workout", calendarColorId: "10", presetsJson: JSON.stringify([15, 30, 45, 60, -1]), sortOrder: 2, createdAt: 1, isArchived: false },
+    { id: "build", name: "Build", type: "timed", purpose: "Create, design, and make things worth being proud of.", goal: 60, goalUnit: "min", defaultSessionTitle: "Build", calendarColorId: "3", presetsJson: JSON.stringify(FLEX_PRESETS), sortOrder: 3, createdAt: 1, isArchived: false },
+    { id: "reading", name: "Reading", type: "timed", purpose: "Read steadily every day at a calm pace.", goal: 30, goalUnit: "min", defaultSessionTitle: "Reading", calendarColorId: "5", presetsJson: JSON.stringify(FLEX_PRESETS), sortOrder: 4, createdAt: 1, isArchived: false }
   ];
 
-  // Utility helpers
-  const colorById = (id) => CALENDAR_COLORS.find((c) => c.id === String(id)) || CALENDAR_COLORS[8];
+  const STARTER_HABIT_IDS = new Set(["deep_work", "workout", "build", "reading"]);
+
+  const colorById = (id) => CALENDAR_COLORS.find((c) => c.id === String(id)) || CALENDAR_COLORS[14];
   const uid = (prefix = "id") => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+  function hexToRgb(hex) {
+    const clean = String(hex || "#64ADE6").replace("#", "");
+    const n = parseInt(clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function luminance(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    const toLin = (c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+  }
+
+  function mixHex(hex, targetRgb, t) {
+    const { r, g, b } = hexToRgb(hex);
+    const nr = Math.round(r + (targetRgb.r - r) * t);
+    const ng = Math.round(g + (targetRgb.g - g) * t);
+    const nb = Math.round(b + (targetRgb.b - b) * t);
+    return `rgb(${nr},${ng},${nb})`;
+  }
+
+  function frostedGradient(hex, useDarkInk) {
+    const top = mixHex(hex, { r: 255, g: 255, b: 255 }, useDarkInk ? 0.05 : 0.065);
+    const bottom = mixHex(hex, { r: 0, g: 0, b: 0 }, 0.14);
+    return `linear-gradient(145deg, ${top} 0%, ${hex} 44%, ${bottom} 100%)`;
+  }
 
   function localDateKey(d = new Date()) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     return `${y}-${m}-${day}`;
+  }
+
+  function daysUntilDateKey(dateKey) {
+    try {
+      const [y, m, d] = String(dateKey || "").split("-").map(Number);
+      if (!y || !m || !d) return 9999;
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      const dueUtc = Date.UTC(y, m - 1, d);
+      return Math.round((dueUtc - todayUtc) / 86400000);
+    } catch {
+      return 9999;
+    }
+  }
+
+  function formatDaysLabel(days) {
+    if (days < 0) return `Overdue ${Math.abs(days)}d`;
+    if (days === 0) return "Today";
+    if (days === 1) return "Tomorrow";
+    return `${days}d`;
+  }
+
+  function formatDateShort(dateKey) {
+    const parts = String(dateKey || "").split("-").map(Number);
+    if (parts.length !== 3) return dateKey || "";
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    return dt.toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
   function formatHHMM(minutes) {
@@ -80,9 +151,21 @@
       .replace(/"/g, "&quot;");
   }
 
+  function extractInviteToken(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return "";
+    try {
+      const u = new URL(trimmed);
+      const q = u.searchParams.get("invite");
+      if (q) return q.trim();
+    } catch {}
+    const m = trimmed.match(/z5_[A-Za-z0-9_-]+/);
+    return m ? m[0] : trimmed;
+  }
+
   function weekKeysFor(ref = new Date()) {
     const d = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
-    const day = (d.getDay() + 6) % 7; // Mon=0..Sun=6
+    const day = (d.getDay() + 6) % 7;
     d.setDate(d.getDate() - day);
     const keys = [];
     for (let i = 0; i < 7; i++) {
@@ -118,20 +201,47 @@
     } catch {}
   }
 
-  const STARTER_HABIT_IDS = new Set(["deep_work", "workout", "build", "reading"]);
-
   function createFreshState() {
     return {
       ownerUserId: null,
       updatedAtMs: Date.now(),
       deletedHabitIds: [],
+      deletedBottleneckIds: [],
+      deletedSessionIds: [],
       habits: DEFAULT_HABITS.map((h) => ({ ...h })),
       sessions: [],
       sessionBlocks: [],
       bottlenecks: [],
       sessionBottlenecks: {},
       sessionBottleneckNotes: {},
-      lastBottlenecks: {}
+      lastBottlenecks: {},
+      pinnedBottlenecks: {},
+      obsessionHabitId: "",
+      dailyZenTargetMinutes: 240,
+      sharedLinks: {}
+    };
+  }
+
+  function normalizeState(st) {
+    const base = createFreshState();
+    const s = st && typeof st === "object" ? st : {};
+    return {
+      ...base,
+      ...s,
+      deletedHabitIds: Array.isArray(s.deletedHabitIds) ? s.deletedHabitIds : [],
+      deletedBottleneckIds: Array.isArray(s.deletedBottleneckIds) ? s.deletedBottleneckIds : [],
+      deletedSessionIds: Array.isArray(s.deletedSessionIds) ? s.deletedSessionIds : [],
+      habits: Array.isArray(s.habits) ? s.habits : base.habits,
+      sessions: Array.isArray(s.sessions) ? s.sessions : [],
+      sessionBlocks: Array.isArray(s.sessionBlocks) ? s.sessionBlocks : [],
+      bottlenecks: Array.isArray(s.bottlenecks) ? s.bottlenecks : [],
+      sessionBottlenecks: s.sessionBottlenecks || {},
+      sessionBottleneckNotes: s.sessionBottleneckNotes || {},
+      lastBottlenecks: s.lastBottlenecks || {},
+      pinnedBottlenecks: s.pinnedBottlenecks || {},
+      obsessionHabitId: s.obsessionHabitId || "",
+      dailyZenTargetMinutes: typeof s.dailyZenTargetMinutes === "number" ? s.dailyZenTargetMinutes : 240,
+      sharedLinks: s.sharedLinks && typeof s.sharedLinks === "object" ? s.sharedLinks : {}
     };
   }
 
@@ -140,18 +250,19 @@
     if ((st.sessions || []).length > 0) return false;
     if ((st.bottlenecks || []).length > 0) return false;
     if ((st.deletedHabitIds || []).length > 0) return false;
+    if ((st.deletedBottleneckIds || []).length > 0) return false;
+    if (st.sharedLinks && Object.keys(st.sharedLinks).length > 0) return false;
     const habits = st.habits || [];
     if (habits.length === 0) return true;
     return habits.every((h) => STARTER_HABIT_IDS.has(h.id));
   }
 
-  // Persistent State
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.habits)) return parsed;
+        if (parsed && Array.isArray(parsed.habits)) return normalizeState(parsed);
       }
     } catch {}
     return createFreshState();
@@ -169,7 +280,7 @@
   let state = loadState();
   let auth = loadAuth();
   let theme = localStorage.getItem(THEME_KEY) || "dark";
-  let route = { name: "home" }; // home | chat | stats | settings | wrapped
+  let route = { name: "home" }; // home | chat | stats | settings | wrapped | archive
   let chatTab = "tracker"; // tracker | bottlenecks
   let selectedPresetByHabit = {};
   let expandedBnIds = new Set();
@@ -179,6 +290,8 @@
   let statsWeekOffset = 0;
   let posterDark = true;
   let syncing = false;
+  let syncQueued = false;
+  let localDirty = false;
   let lastSyncIso = null;
   let lastAutoSyncMs = 0;
   let lastActiveHabitId = state.habits[0]?.id || null;
@@ -188,14 +301,17 @@
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", theme);
     const meta = document.getElementById("meta-theme-color");
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#09090B" : "#F7F7F5");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#000000" : "#F7F7F5");
   }
 
   function saveState(shouldSync = true) {
     state.updatedAtMs = Date.now();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    if (shouldSync && auth?.token) {
-      syncWithServer();
+    if (shouldSync) {
+      localDirty = true;
+      if (auth?.token) {
+        syncWithServer({ showFeedback: false, forcePush: true });
+      }
     }
   }
 
@@ -205,19 +321,158 @@
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => {
       root.innerHTML = "";
-    }, 2400);
+    }, 2600);
   }
 
-  async function syncWithServer(showFeedback = false) {
-    if (!auth?.token || syncing) return;
+  function isBnActive(bn) {
+    return bn && !bn.isOvercome && !bn.isArchived;
+  }
+
+  function getSharedLink(habitId) {
+    return state.sharedLinks?.[habitId] || null;
+  }
+
+  function isMemberSharedChat(habitId) {
+    const link = getSharedLink(habitId);
+    return Boolean(link && link.role !== "admin");
+  }
+
+  /**
+   * Reconciles server-filtered sharedSpaces into local web state:
+   * - Admin spaces update member lists & piece-merged bottlenecks.
+   * - Member spaces get their own local chat (personal tracker, goal, color)
+   *   showing ONLY assigned bottlenecks; revoked bottlenecks are removed cleanly.
+   */
+  function reconcileSharedSpaces(spaces) {
+    if (!Array.isArray(spaces)) return;
+    state.sharedLinks = state.sharedLinks || {};
+    const activeSpaceIds = new Set();
+
+    for (const sp of spaces) {
+      if (!sp || !sp.id) continue;
+      activeSpaceIds.add(sp.id);
+
+      if (sp.role === "admin") {
+        const hid = sp.ownerHabitId;
+        if (!state.habits.some((h) => h.id === hid)) continue;
+        state.sharedLinks[hid] = {
+          spaceId: sp.id,
+          role: "admin",
+          ownerUserId: sp.ownerUserId,
+          ownerEmail: sp.ownerEmail,
+          chatName: sp.chatName,
+          members: sp.members || [],
+          allowedBottleneckIds: sp.allowedBottleneckIds || [],
+          updatedAtMs: sp.updatedAtMs || Date.now()
+        };
+        for (const sbn of sp.bottlenecks || []) {
+          const idx = state.bottlenecks.findIndex((b) => b.id === sbn.id);
+          if (idx >= 0) {
+            if ((sbn.updatedAtMs || 0) >= (state.bottlenecks[idx].updatedAtMs || 0)) {
+              state.bottlenecks[idx] = { ...sbn, habitId: hid };
+            }
+          } else {
+            state.bottlenecks.push({ ...sbn, habitId: hid });
+          }
+        }
+      } else {
+        // Member space
+        let localHabitId = Object.keys(state.sharedLinks).find(
+          (hid) => state.sharedLinks[hid]?.spaceId === sp.id
+        );
+        if (!localHabitId) localHabitId = `shared_${sp.id}`;
+        let existingHabit = state.habits.find((h) => h.id === localHabitId);
+        if (!existingHabit) {
+          const maxOrder = state.habits.reduce((m, h) => Math.max(m, h.sortOrder || 0), 0);
+          existingHabit = {
+            id: localHabitId,
+            name: sp.chatName || "Shared Chat",
+            type: "timed",
+            purpose: sp.chatPurpose || "",
+            goal: 60,
+            goalUnit: "min",
+            defaultSessionTitle: sp.chatName || "Shared Chat",
+            calendarColorId: sp.calendarColorId || "9",
+            presetsJson: JSON.stringify(FLEX_PRESETS),
+            sortOrder: maxOrder + 1,
+            createdAt: Date.now(),
+            updatedAtMs: Date.now(),
+            isArchived: false
+          };
+          state.habits.push(existingHabit);
+        } else if (sp.chatName && existingHabit.name !== sp.chatName) {
+          existingHabit.name = sp.chatName;
+          existingHabit.defaultSessionTitle = sp.chatName;
+        }
+
+        state.sharedLinks[localHabitId] = {
+          spaceId: sp.id,
+          role: "member",
+          ownerUserId: sp.ownerUserId,
+          ownerEmail: sp.ownerEmail,
+          chatName: sp.chatName,
+          members: sp.members || [],
+          allowedBottleneckIds: sp.allowedBottleneckIds || [],
+          updatedAtMs: sp.updatedAtMs || Date.now()
+        };
+
+        const allowedSet = new Set((sp.bottlenecks || []).map((b) => b.id));
+        state.bottlenecks = state.bottlenecks.filter(
+          (b) => b.habitId !== localHabitId || allowedSet.has(b.id)
+        );
+        for (const sbn of sp.bottlenecks || []) {
+          const mapped = { ...sbn, habitId: localHabitId };
+          const idx = state.bottlenecks.findIndex((b) => b.id === mapped.id);
+          if (idx >= 0) state.bottlenecks[idx] = mapped;
+          else state.bottlenecks.push(mapped);
+        }
+      }
+    }
+
+    // Revoke any local member chats whose space is no longer accessible
+    for (const [hid, link] of Object.entries({ ...state.sharedLinks })) {
+      if (!activeSpaceIds.has(link.spaceId)) {
+        if (link.role !== "admin") {
+          state.bottlenecks = state.bottlenecks.filter((b) => b.habitId !== hid);
+        }
+        delete state.sharedLinks[hid];
+      }
+    }
+  }
+
+  function buildSyncPayloadForServer() {
+    // Exclude member-role shared bottlenecks from personal backup bottlenecks array
+    // so they always live cleanly inside their shared space.
+    const filteredBottlenecks = (state.bottlenecks || []).filter(
+      (b) => !isMemberSharedChat(b.habitId)
+    );
+    return {
+      ...state,
+      bottlenecks: filteredBottlenecks
+    };
+  }
+
+  async function syncWithServer(opts = {}) {
+    const showFeedback = typeof opts === "boolean" ? opts : Boolean(opts.showFeedback);
+    const forcePullFirst = typeof opts === "object" && Boolean(opts.forcePullFirst);
+    const forcePush = typeof opts === "object" && Boolean(opts.forcePush);
+
+    if (!auth?.token) return;
+    if (syncing) {
+      syncQueued = true;
+      return;
+    }
     syncing = true;
     try {
       const userId = auth?.user?.id || null;
-      const shouldPullFirst =
-        (userId && state.ownerUserId && state.ownerUserId !== userId) ||
-        (!state.ownerUserId && isUntouchedStarterState(state));
+      const switchedAccount = Boolean(userId && state.ownerUserId && state.ownerUserId !== userId);
+      const shouldPullOnly =
+        forcePullFirst ||
+        switchedAccount ||
+        (!state.ownerUserId && isUntouchedStarterState(state)) ||
+        (!localDirty && !forcePush);
 
-      if (shouldPullFirst) {
+      if (shouldPullOnly) {
         const pullRes = await fetch("/api/sync", {
           method: "GET",
           headers: { Authorization: `Bearer ${auth.token}` }
@@ -232,18 +487,31 @@
         if (pullRes.ok) {
           const pullJson = await pullRes.json();
           const remote = pullJson?.data;
-          if (remote && ((remote.habits && remote.habits.length > 0) || (remote.sessions && remote.sessions.length > 0))) {
-            state = { ...remote, ownerUserId: userId };
+          const remoteSpaces = pullJson?.sharedSpaces || [];
+          const hasRemoteData =
+            remote &&
+            ((remote.habits && remote.habits.length > 0) ||
+              (remote.sessions && remote.sessions.length > 0) ||
+              (remote.bottlenecks && remote.bottlenecks.length > 0));
+
+          if (hasRemoteData || switchedAccount || remoteSpaces.length > 0) {
+            const preservedLinks = switchedAccount ? {} : (state.sharedLinks || {});
+            state = normalizeState(
+              hasRemoteData
+                ? { ...remote, ownerUserId: userId, sharedLinks: preservedLinks }
+                : { ...createFreshState(), ownerUserId: userId, sharedLinks: preservedLinks }
+            );
+            reconcileSharedSpaces(remoteSpaces);
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-            lastActiveHabitId = state.habits[0]?.id || null;
+            localDirty = false;
+            if (!state.habits.some((h) => h.id === lastActiveHabitId)) {
+              lastActiveHabitId = state.habits[0]?.id || null;
+            }
             lastSyncIso = new Date().toISOString();
             lastAutoSyncMs = Date.now();
-            if (showFeedback) showToast("Loaded your Zen account data.");
+            if (showFeedback) showToast("Synced with your Zen account.");
             render();
             return;
-          }
-          if (userId && state.ownerUserId && state.ownerUserId !== userId) {
-            state = { ...createFreshState(), ownerUserId: userId };
           }
         }
       }
@@ -254,7 +522,7 @@
           "Content-Type": "application/json",
           Authorization: `Bearer ${auth.token}`
         },
-        body: JSON.stringify(state)
+        body: JSON.stringify(buildSyncPayloadForServer())
       });
       if (res.status === 401) {
         auth = null;
@@ -265,23 +533,84 @@
       }
       if (res.ok) {
         const json = await res.json();
+        const preservedLinks = state.sharedLinks || {};
         if (json?.data) {
-          state = { ...json.data, ownerUserId: userId };
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-          if (!state.habits.some((h) => h.id === lastActiveHabitId)) {
-            lastActiveHabitId = state.habits[0]?.id || null;
-          }
-          lastSyncIso = new Date().toISOString();
-          lastAutoSyncMs = Date.now();
-          if (showFeedback) showToast("Synced across your devices.");
-          render();
+          state = normalizeState({ ...json.data, ownerUserId: userId, sharedLinks: preservedLinks });
         }
+        if (Array.isArray(json?.sharedSpaces)) {
+          reconcileSharedSpaces(json.sharedSpaces);
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        localDirty = false;
+        if (!state.habits.some((h) => h.id === lastActiveHabitId)) {
+          lastActiveHabitId = state.habits[0]?.id || null;
+        }
+        lastSyncIso = new Date().toISOString();
+        lastAutoSyncMs = Date.now();
+        if (showFeedback) showToast("Synced across your devices.");
+        render();
       }
     } catch {
       if (showFeedback) showToast("Offline — changes saved locally.");
     } finally {
       syncing = false;
+      if (syncQueued) {
+        syncQueued = false;
+        syncWithServer({ showFeedback: false, forcePush: localDirty });
+      }
     }
+  }
+
+  async function pushSharedBottleneck(habitId, bn) {
+    const link = getSharedLink(habitId);
+    if (!link || !auth?.token) return;
+    try {
+      const res = await fetch(
+        `/api/shared/spaces/${encodeURIComponent(link.spaceId)}/bottlenecks/${encodeURIComponent(bn.id)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${auth.token}`
+          },
+          body: JSON.stringify(bn)
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.bottleneck) {
+          const idx = state.bottlenecks.findIndex((b) => b.id === bn.id);
+          if (idx >= 0) state.bottlenecks[idx] = { ...data.bottleneck, habitId };
+        }
+        if (data?.space) reconcileSharedSpaces([data.space]);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        render();
+      }
+    } catch {}
+  }
+
+  async function uploadWebPhotoFile(file) {
+    if (!auth?.token) {
+      showToast("Sign in to upload synced photos.");
+      return null;
+    }
+    const b64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const res = await fetch("/api/media/upload", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${auth.token}`
+      },
+      body: JSON.stringify({ dataBase64: b64, contentType: file.type || "image/jpeg" })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Upload failed");
+    return data.url;
   }
 
   // Timer reconciliation
@@ -336,14 +665,14 @@
     return localStorage.getItem(WRAPPED_VIEWED_KEY) !== keys[0];
   }
 
-  // Actions
+  // Session actions
   function startTimedSession(habit, presetMinutes) {
     if (activeSessionFor(habit.id)) return;
     const now = Date.now();
     const isStopwatch = presetMinutes === -1;
     const duration = isStopwatch ? 0 : presetMinutes;
     const bnId = state.lastBottlenecks[habit.id];
-    const bn = bnId ? state.bottlenecks.find((b) => b.id === bnId && !b.isOvercome) : null;
+    const bn = bnId ? state.bottlenecks.find((b) => b.id === bnId && isBnActive(b)) : null;
     const title = bn ? bn.title : (habit.defaultSessionTitle || habit.name);
     const s = {
       id: uid("sess"),
@@ -431,14 +760,21 @@
     render();
   }
 
-  // Modal helpers
   function closeModal() {
     document.getElementById("modal-root").innerHTML = "";
   }
 
+  // ---------------------------------------------------------------------------
+  // Modals: Chat Editor, Bottleneck Editor, Shared Invites & Member Access
+  // ---------------------------------------------------------------------------
+
   function openChatEditor(existing = null) {
     const isEdit = Boolean(existing);
-    let colorId = existing ? existing.calendarColorId : "9";
+    const isSharedMember = isEdit && isMemberSharedChat(existing.id);
+    const occupied = new Set(
+      state.habits.filter((h) => !existing || h.id !== existing.id).map((h) => String(h.calendarColorId))
+    );
+    let colorId = existing ? String(existing.calendarColorId) : (CALENDAR_COLORS.find((c) => !occupied.has(c.id))?.id || "7");
     let goal = existing ? existing.goal : 45;
     const existingPresets = existing ? parsePresets(existing.presetsJson) : FLEX_PRESETS;
     let style = existingPresets.includes(45) || existingPresets.includes(90) ? "deep" : "flexible";
@@ -457,20 +793,24 @@
               <button class="sheet-save" id="ce-save">${isEdit ? "Save" : "Create"}</button>
             </div>
             <div style="display:flex;align-items:center;gap:14px;">
-              <div style="width:28px;height:28px;border-radius:50%;background:${colorById(colorId).hex};flex-shrink:0;"></div>
-              <input id="ce-name" class="input-borderless" placeholder="Study, Running, Piano…" value="${esc(curName)}" />
+              <div style="width:28px;height:28px;border-radius:50%;background:${frostedGradient(colorById(colorId).hex, luminance(colorById(colorId).hex) > 0.44)};flex-shrink:0;border:0.8px solid rgba(255,255,255,0.2);"></div>
+              <input id="ce-name" class="input-borderless" ${isSharedMember ? "disabled" : ""} placeholder="Study, Running, Piano…" value="${esc(curName)}" />
             </div>
+            ${isSharedMember ? `<div style="padding-left:42px;margin-top:4px;font-size:12px;color:var(--ink2);">Chat name is managed by the admin. You can customize your color &amp; daily goal.</div>` : ""}
             <div style="padding-left:42px;margin-top:10px;">
               <textarea id="ce-bio" class="bio-borderless" rows="2" placeholder="Add a short description or bio…">${esc(curBio)}</textarea>
             </div>
             <div class="hairline" style="margin:18px 0;"></div>
             <span class="field-label">Color</span>
             <div class="swatch-grid">
-              ${CALENDAR_COLORS.map((c) => `
-                <button type="button" class="swatch ${c.id === colorId ? "selected" : ""}" data-cid="${c.id}">
-                  <div class="swatch-inner" style="background:${c.hex};"></div>
-                </button>
-              `).join("")}
+              ${CALENDAR_COLORS.map((c) => {
+                const locked = occupied.has(c.id);
+                return `
+                  <button type="button" class="swatch ${c.id === colorId ? "selected" : ""}" ${locked ? "disabled style='opacity:0.22;cursor:not-allowed;'" : ""} data-cid="${c.id}" title="${esc(c.name)}">
+                    <div class="swatch-inner" style="background:${frostedGradient(c.hex, luminance(c.hex) > 0.44)};"></div>
+                  </button>
+                `;
+              }).join("")}
             </div>
             <span class="field-label" style="margin-top:20px;">Daily goal</span>
             <div class="preset-row">
@@ -491,14 +831,14 @@
                 </div>
               </button>
             </div>
-            ${isEdit ? `<button type="button" id="ce-delete" style="width:100%;margin-top:20px;padding:12px;border:none;background:transparent;color:var(--red);font-family:'ZenHeading',sans-serif;font-size:14px;cursor:pointer;">Delete chat</button>` : ""}
+            ${isEdit && !isSharedMember ? `<button type="button" id="ce-delete" style="width:100%;margin-top:20px;padding:12px;border:none;background:transparent;color:var(--red);font-family:'ZenHeading',sans-serif;font-size:14px;cursor:pointer;">Delete chat</button>` : ""}
           </div>
         </div>
       `;
 
       root.querySelector("#sheet-bg").onclick = closeModal;
       root.querySelectorAll("[data-cid]").forEach((b) => {
-        b.onclick = () => { colorId = b.dataset.cid; renderSheet(); };
+        b.onclick = () => { if (!b.disabled) { colorId = b.dataset.cid; renderSheet(); } };
       });
       root.querySelectorAll("[data-goal]").forEach((b) => {
         b.onclick = () => { goal = Number(b.dataset.goal); renderSheet(); };
@@ -507,10 +847,11 @@
         b.onclick = () => { style = b.dataset.style; renderSheet(); };
       });
       root.querySelector("#ce-save").onclick = () => {
-        const name = root.querySelector("#ce-name").value.trim();
+        const name = isSharedMember ? existing.name : root.querySelector("#ce-name").value.trim();
         const bio = root.querySelector("#ce-bio").value.trim();
         if (!name) return showToast("Give this chat a name.");
         const presets = style === "deep" ? DEEP_PRESETS : FLEX_PRESETS;
+        const now = Date.now();
         if (isEdit) {
           existing.name = name;
           existing.purpose = bio;
@@ -518,6 +859,7 @@
           existing.goal = goal;
           existing.defaultSessionTitle = name;
           existing.presetsJson = JSON.stringify(presets);
+          existing.updatedAtMs = now;
         } else {
           const maxOrder = state.habits.reduce((m, h) => Math.max(m, h.sortOrder || 0), 0);
           state.habits.push({
@@ -531,7 +873,8 @@
             calendarColorId: colorId,
             presetsJson: JSON.stringify(presets),
             sortOrder: maxOrder + 1,
-            createdAt: Date.now(),
+            createdAt: now,
+            updatedAtMs: now,
             isArchived: false
           });
         }
@@ -539,7 +882,7 @@
         closeModal();
         render();
       };
-      if (isEdit) {
+      if (isEdit && !isSharedMember) {
         root.querySelector("#ce-delete").onclick = () => {
           if (!confirm(`Delete "${existing.name}" and its sessions?`)) return;
           state.deletedHabitIds = Array.from(new Set([...(state.deletedHabitIds || []), existing.id]));
@@ -557,53 +900,553 @@
     renderSheet();
   }
 
-  function openBottleneckEditor(habitId, existing = null) {
+  function openPhotoOverlay(url, onDelete = null) {
     const root = document.getElementById("modal-root");
-    root.innerHTML = `
-      <div class="sheet-backdrop" id="sheet-bg">
-        <div class="sheet" onclick="event.stopPropagation()">
-          <div class="sheet-handle"></div>
-          <div class="sheet-head">
-            <div class="sheet-title">${existing ? "Edit bottleneck" : "New bottleneck"}</div>
-            <button class="sheet-save" id="bn-save">Save</button>
-          </div>
-          <input id="bn-title" class="input-borderless" placeholder="What do you want to tackle?" value="${esc(existing?.title || "")}" autofocus />
-          <div class="hairline" style="margin:14px 0;"></div>
-          <textarea id="bn-notes" class="bio-borderless" rows="6" placeholder="Solution & approach…">${esc(existing?.solutionNotes || "")}</textarea>
-        </div>
+    const overlay = document.createElement("div");
+    overlay.className = "sheet-backdrop";
+    overlay.style.cssText = "align-items:center;justify-content:center;padding:24px;z-index:9999;";
+    overlay.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:92vw;" onclick="event.stopPropagation()">
+        <img src="${esc(url)}" style="max-width:90vw;max-height:70vh;border-radius:16px;object-fit:contain;" />
+        ${onDelete ? `<button type="button" id="overlay-del-photo" style="border:none;background:transparent;color:rgba(255,255,255,0.88);font-size:14px;padding:8px 16px;cursor:pointer;">Delete</button>` : ""}
       </div>
     `;
-    root.querySelector("#sheet-bg").onclick = closeModal;
-    root.querySelector("#bn-save").onclick = () => {
-      const title = root.querySelector("#bn-title").value.trim();
-      const notes = root.querySelector("#bn-notes").value.trim();
-      if (!title) return showToast("Write a title first.");
-      const now = Date.now();
+    overlay.onclick = () => overlay.remove();
+    if (onDelete) {
+      overlay.querySelector("#overlay-del-photo").onclick = () => {
+        overlay.remove();
+        onDelete();
+      };
+    }
+    root.appendChild(overlay);
+  }
+
+  function openBottleneckEditor(habitId, existing = null) {
+    const isMember = isMemberSharedChat(habitId);
+    if (!existing && isMember) {
+      return showToast("Only the chat admin can add new bottlenecks.");
+    }
+    let milestones = Array.isArray(existing?.milestones)
+      ? existing.milestones.map((m) => ({ ...m }))
+      : [];
+    let deletedMilestoneIds = Array.isArray(existing?.deletedMilestoneIds)
+      ? [...existing.deletedMilestoneIds]
+      : [];
+    let photoPaths = Array.isArray(existing?.photoPaths)
+      ? [...existing.photoPaths]
+      : [];
+    let uploadingPhoto = false;
+
+    const renderEd = () => {
+      const root = document.getElementById("modal-root");
+      const curTitle = root.querySelector("#bn-title")?.value ?? (existing?.title || "");
+      const curNotes = root.querySelector("#bn-notes")?.value ?? (existing?.solutionNotes || "");
+      root.innerHTML = `
+        <div class="sheet-backdrop" id="sheet-bg">
+          <div class="sheet" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head">
+              <div class="sheet-title">${existing ? "Bottleneck" : "New bottleneck"}</div>
+              <button class="sheet-save" id="bn-save">Save</button>
+            </div>
+            <input id="bn-title" class="input-borderless" style="font-size:21px;" placeholder="Untitled bottleneck" value="${esc(curTitle)}" />
+            ${existing?.lastEditedBy ? `<div style="font-size:12px;color:var(--ink2);margin-top:4px;">Last edited by ${esc(existing.lastEditedBy)}</div>` : ""}
+            <span class="field-label" style="margin-top:18px;">Notes</span>
+            <textarea id="bn-notes" class="bio-borderless" rows="4" placeholder="Write freely. Start a line with [ ] for a task.">${esc(curNotes)}</textarea>
+            ${photoPaths.length ? `
+              <div class="bn-photo-strip">
+                ${photoPaths.map((u, idx) => `<img src="${esc(u)}" class="bn-photo-thumb" data-photo-idx="${idx}" />`).join("")}
+              </div>
+            ` : ""}
+            <div style="display:flex;align-items:center;gap:22px;margin-top:12px;">
+              <button type="button" id="bn-add-check" style="border:none;background:transparent;color:var(--ink2);font-size:13.5px;cursor:pointer;padding:4px 0;">+ Checklist</button>
+              <label style="color:var(--ink2);font-size:13.5px;cursor:pointer;padding:4px 0;">
+                ${uploadingPhoto ? "Uploading…" : "+ Photo"}
+                <input type="file" id="bn-photo-input" accept="image/*" style="display:none;" ${uploadingPhoto ? "disabled" : ""} />
+              </label>
+            </div>
+            <div style="margin-top:20px;">
+              ${milestones.map((m, idx) => `
+                <div style="display:flex;align-items:center;gap:10px;padding:7px 0;">
+                  <button type="button" data-ms-toggle="${idx}" style="border:none;background:transparent;color:${m.isCompleted ? "var(--ink)" : "var(--ink2)"};cursor:pointer;font-size:15px;">${m.isCompleted ? "●" : "○"}</button>
+                  <div style="flex:1;font-size:14px;${m.isCompleted ? "text-decoration:line-through;color:var(--ink2);" : ""}">${esc(m.note)}</div>
+                  <span class="tabular" style="font-size:12.5px;color:var(--ink2);">${esc(formatDateShort(m.dueDateKey))}</span>
+                  <button type="button" data-ms-del="${idx}" style="border:none;background:transparent;color:var(--ink3);cursor:pointer;">✕</button>
+                </div>
+              `).join("")}
+              <div style="display:flex;gap:8px;margin-top:10px;">
+                <input type="date" id="bn-ms-date" class="input" style="flex:1;padding:8px 10px;font-size:13px;" />
+                <input type="text" id="bn-ms-note" class="input" style="flex:1.6;padding:8px 10px;font-size:13px;" placeholder="Deadline note…" />
+                <button type="button" id="bn-ms-add" class="mini-pill solid" style="padding:8px 12px;">Add</button>
+              </div>
+            </div>
+            ${existing ? `
+              <div style="display:flex;justify-content:center;gap:24px;margin-top:24px;padding-top:10px;">
+                <button type="button" id="bn-overcome" style="border:none;background:transparent;color:var(--ink);font-family:'ZenHeading',sans-serif;font-size:13.5px;cursor:pointer;">${existing.isOvercome ? "Reopen" : "Overcome"}</button>
+                ${!isMember ? `<button type="button" id="bn-archive" style="border:none;background:transparent;color:var(--ink2);font-family:'ZenHeading',sans-serif;font-size:13.5px;cursor:pointer;">Archive</button>` : ""}
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      `;
+
+      root.querySelector("#sheet-bg").onclick = closeModal;
+      root.querySelector("#bn-add-check").onclick = () => {
+        const ta = root.querySelector("#bn-notes");
+        const val = ta.value;
+        ta.value = val + (val && !val.endsWith("\n") ? "\n[ ] " : "[ ] ");
+        ta.focus();
+      };
+      root.querySelector("#bn-photo-input").onchange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        uploadingPhoto = true;
+        renderEd();
+        try {
+          const url = await uploadWebPhotoFile(file);
+          if (url) photoPaths.push(url);
+        } catch (err) {
+          showToast(err?.message || "Could not upload photo.");
+        } finally {
+          uploadingPhoto = false;
+          renderEd();
+        }
+      };
+      root.querySelectorAll("[data-photo-idx]").forEach((img) => {
+        img.onclick = () => {
+          const idx = Number(img.dataset.photoIdx);
+          openPhotoOverlay(photoPaths[idx], () => {
+            photoPaths.splice(idx, 1);
+            renderEd();
+          });
+        };
+      });
+      root.querySelectorAll("[data-ms-toggle]").forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.msToggle);
+          const m = milestones[idx];
+          m.isCompleted = !m.isCompleted;
+          m.updatedAtMs = Date.now();
+          m.completedAtMs = m.isCompleted ? Date.now() : null;
+          renderEd();
+        };
+      });
+      root.querySelectorAll("[data-ms-del]").forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.msDel);
+          const removed = milestones.splice(idx, 1)[0];
+          if (removed?.id) deletedMilestoneIds.push(removed.id);
+          renderEd();
+        };
+      });
+      root.querySelector("#bn-ms-add").onclick = () => {
+        const dateKey = root.querySelector("#bn-ms-date").value;
+        const note = root.querySelector("#bn-ms-note").value.trim() || "Checkpoint";
+        if (!dateKey) return showToast("Pick a deadline date first.");
+        milestones.push({ id: uid("ms"), dueDateKey: dateKey, note, isCompleted: false, updatedAtMs: Date.now() });
+        milestones.sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey));
+        renderEd();
+      };
+      root.querySelector("#bn-save").onclick = async () => {
+        const title = root.querySelector("#bn-title").value.trim();
+        const notes = root.querySelector("#bn-notes").value.trim();
+        if (!title) return showToast("Add a heading first.");
+        const now = Date.now();
+        let savedBn;
+        if (existing) {
+          const titleChanged = title !== existing.title;
+          const notesChanged = notes !== (existing.solutionNotes || "");
+          existing.title = title;
+          existing.solutionNotes = notes;
+          existing.photoPaths = photoPaths;
+          existing.milestones = milestones;
+          existing.deletedMilestoneIds = deletedMilestoneIds;
+          existing.updatedAtMs = now;
+          if (titleChanged) existing.titleUpdatedAtMs = now;
+          if (notesChanged) existing.notesUpdatedAtMs = now;
+          existing.photosUpdatedAtMs = now;
+          savedBn = existing;
+        } else {
+          savedBn = {
+            id: uid("bn"),
+            habitId,
+            title,
+            solutionNotes: notes,
+            photoPaths,
+            milestones,
+            deletedMilestoneIds,
+            isOvercome: false,
+            isArchived: false,
+            createdAtMs: now,
+            updatedAtMs: now,
+            titleUpdatedAtMs: now,
+            notesUpdatedAtMs: now,
+            photosUpdatedAtMs: now,
+            statusUpdatedAtMs: now
+          };
+          state.bottlenecks.push(savedBn);
+        }
+        saveState(!isMember);
+        closeModal();
+        render();
+        if (getSharedLink(habitId)) {
+          await pushSharedBottleneck(habitId, savedBn);
+        }
+      };
       if (existing) {
-        existing.title = title;
-        existing.solutionNotes = notes;
-        existing.updatedAtMs = now;
-      } else {
-        state.bottlenecks.push({
-          id: uid("bn"),
-          habitId,
-          title,
-          solutionNotes: notes,
-          photoPaths: [],
-          isOvercome: false,
-          createdAtMs: now,
-          updatedAtMs: now,
-          overcomeAtMs: null
-        });
+        root.querySelector("#bn-overcome").onclick = async () => {
+          const now = Date.now();
+          existing.isOvercome = !existing.isOvercome;
+          existing.overcomeAtMs = existing.isOvercome ? now : null;
+          existing.updatedAtMs = now;
+          existing.statusUpdatedAtMs = now;
+          saveState(!isMember);
+          closeModal();
+          showToast(existing.isOvercome ? "Marked overcome." : "Reopened.");
+          render();
+          if (getSharedLink(habitId)) await pushSharedBottleneck(habitId, existing);
+        };
+        const archBtn = root.querySelector("#bn-archive");
+        if (archBtn) {
+          archBtn.onclick = async () => {
+            const now = Date.now();
+            existing.isArchived = true;
+            existing.archivedAtMs = now;
+            existing.updatedAtMs = now;
+            existing.statusUpdatedAtMs = now;
+            saveState(true);
+            closeModal();
+            showToast("Moved to Settings → Archive.");
+            render();
+            if (getSharedLink(habitId)) await pushSharedBottleneck(habitId, existing);
+          };
+        }
       }
-      saveState(true);
-      closeModal();
-      render();
     };
+    renderEd();
+  }
+
+  function openCreateInviteSheet(habit) {
+    if (!auth?.token) {
+      showToast("Sign in first to create an invite link.");
+      return openAuthSheet(() => openCreateInviteSheet(habit));
+    }
+    const allBns = bottlenecksFor(habit.id);
+    const activeBns = allBns.filter(isBnActive);
+    const selected = new Set();
+    let created = null;
+    let busy = false;
+    let error = "";
+
+    const renderInv = () => {
+      const root = document.getElementById("modal-root");
+      root.innerHTML = `
+        <div class="sheet-backdrop" id="sheet-bg">
+          <div class="sheet" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            ${!created ? `
+              <div class="sheet-head">
+                <div class="sheet-title">Invite to ${esc(habit.name)}</div>
+                <button class="sheet-save" id="inv-select-all">${selected.size === activeBns.length && activeBns.length ? "Clear" : "Select all"}</button>
+              </div>
+              <p style="font-size:13px;line-height:1.45;color:var(--ink2);margin-bottom:14px;">Select which bottlenecks this one-time link unlocks. Their focus tracker stays private.</p>
+              ${activeBns.length === 0
+                ? `<div style="padding:18px 0;color:var(--ink2);font-size:13.5px;">Add at least one bottleneck first.</div>`
+                : `<div style="max-height:42vh;overflow-y:auto;">
+                    ${activeBns.map((b) => `
+                      <div class="invite-check-row" data-pick-inv="${esc(b.id)}">
+                        <span style="font-size:16px;color:${selected.has(b.id) ? "var(--ink)" : "var(--ink3)"};">${selected.has(b.id) ? "●" : "○"}</span>
+                        <span style="flex:1;">${esc(b.title)}</span>
+                      </div>
+                    `).join("")}
+                  </div>`}
+              ${error ? `<div style="color:var(--red);font-size:13px;margin-top:10px;">${esc(error)}</div>` : ""}
+              <button class="primary-pill" id="inv-create" style="margin-top:18px;" ${busy || selected.size === 0 ? "disabled style='opacity:0.45;margin-top:18px;'" : ""}>
+                ${busy ? "Creating…" : `Create one-time link (${selected.size})`}
+              </button>
+            ` : `
+              <div class="sheet-head">
+                <div class="sheet-title">One-time invite ready</div>
+              </div>
+              <p style="font-size:13px;line-height:1.45;color:var(--ink2);">Unlocks ${created.bottleneckCount} ${created.bottleneckCount === 1 ? "bottleneck" : "bottlenecks"} in ${esc(habit.name)}. Expires automatically once one person joins.</p>
+              <div class="invite-url-box">${esc(created.inviteUrl)}</div>
+              <div style="display:flex;gap:10px;">
+                <button class="mini-pill" id="inv-copy" style="flex:1;padding:12px;">Copy link</button>
+                <button class="primary-pill" id="inv-share" style="flex:1;">Share</button>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+      root.querySelector("#sheet-bg").onclick = closeModal;
+      if (!created) {
+        root.querySelector("#inv-select-all").onclick = () => {
+          if (selected.size === activeBns.length) selected.clear();
+          else activeBns.forEach((b) => selected.add(b.id));
+          renderInv();
+        };
+        root.querySelectorAll("[data-pick-inv]").forEach((row) => {
+          row.onclick = () => {
+            const id = row.dataset.pickInv;
+            if (selected.has(id)) selected.delete(id);
+            else selected.add(id);
+            error = "";
+            renderInv();
+          };
+        });
+        root.querySelector("#inv-create").onclick = async () => {
+          if (busy || selected.size === 0) return;
+          busy = true; error = ""; renderInv();
+          try {
+            const res = await fetch("/api/shared/invite", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${auth.token}`
+              },
+              body: JSON.stringify({
+                habitId: habit.id,
+                chatName: habit.name,
+                chatPurpose: habit.purpose || "",
+                calendarColorId: habit.calendarColorId || "9",
+                bottleneckIds: Array.from(selected),
+                bottlenecks: allBns
+              })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              error = data.error || "Could not create link.";
+            } else {
+              created = data;
+              if (data.space) {
+                reconcileSharedSpaces([data.space]);
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+              }
+            }
+          } catch {
+            error = "Network error — try again.";
+          }
+          busy = false;
+          renderInv();
+        };
+      } else {
+        root.querySelector("#inv-copy").onclick = async () => {
+          try { await navigator.clipboard.writeText(created.inviteUrl); } catch {}
+          showToast("One-time invite link copied.");
+          closeModal();
+          render();
+        };
+        root.querySelector("#inv-share").onclick = async () => {
+          if (navigator.share) {
+            try {
+              await navigator.share({
+                title: `Zen invite — ${habit.name}`,
+                text: `Join "${habit.name}" on Zen (one-time link):`,
+                url: created.inviteUrl
+              });
+              closeModal();
+              render();
+              return;
+            } catch {}
+          }
+          try { await navigator.clipboard.writeText(created.inviteUrl); } catch {}
+          showToast("One-time invite link copied.");
+          closeModal();
+          render();
+        };
+      }
+    };
+    renderInv();
+  }
+
+  function openJoinInviteSheet(initialTokenOrUrl = "") {
+    let tokenInput = initialTokenOrUrl;
+    let preview = null;
+    let loading = false;
+    let joining = false;
+    let error = "";
+
+    const checkLink = async () => {
+      const token = extractInviteToken(tokenInput);
+      if (!token) { error = "Paste a valid Zen invite link."; return renderJoin(); }
+      loading = true; error = ""; preview = null; renderJoin();
+      try {
+        const res = await fetch(`/api/shared/invite/${encodeURIComponent(token)}`);
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          error = data.error || "This invitation link is invalid or already used.";
+        } else {
+          preview = data;
+        }
+      } catch {
+        error = "Network error — check your connection.";
+      }
+      loading = false;
+      renderJoin();
+    };
+
+    const doAccept = async () => {
+      if (!preview) return;
+      if (!auth?.token) {
+        return openAuthSheet(() => openJoinInviteSheet(preview.token));
+      }
+      joining = true; error = ""; renderJoin();
+      try {
+        const res = await fetch(`/api/shared/invite/${encodeURIComponent(preview.token)}/accept`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${auth.token}`
+          }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          error = data.error || "Could not join shared chat.";
+        } else {
+          if (data.space) {
+            reconcileSharedSpaces([data.space]);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            const joinedHabitId = Object.keys(state.sharedLinks || {}).find(
+              (hid) => state.sharedLinks[hid]?.spaceId === data.space.id
+            );
+            closeModal();
+            showToast(`Joined ${data.space.chatName}`);
+            if (joinedHabitId) {
+              route = { name: "chat", habitId: joinedHabitId };
+              chatTab = "bottlenecks";
+            }
+            render();
+            syncWithServer({ showFeedback: false, forcePush: true });
+            return;
+          }
+        }
+      } catch {
+        error = "Network error — try again.";
+      }
+      joining = false;
+      renderJoin();
+    };
+
+    const renderJoin = () => {
+      const root = document.getElementById("modal-root");
+      root.innerHTML = `
+        <div class="sheet-backdrop" id="sheet-bg">
+          <div class="sheet" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head">
+              <div class="sheet-title">Join shared chat</div>
+            </div>
+            <p style="font-size:13px;line-height:1.45;color:var(--ink2);margin-bottom:12px;">Shared bottlenecks sync with the team while your focus tracker stays completely private.</p>
+            <input id="join-url-input" class="input" placeholder="https://zen-focus-app.netlify.app/?invite=…" value="${esc(tokenInput)}" />
+            ${loading ? `<div style="padding:14px 0;color:var(--ink2);font-size:13.5px;">Checking invitation…</div>` : ""}
+            ${preview ? `
+              <div style="margin-top:14px;padding:14px;border-radius:14px;background:var(--elevated);">
+                <div class="h" style="font-size:16px;">${esc(preview.chatName)}</div>
+                <div style="font-size:13px;color:var(--ink2);margin-top:4px;">Invited by ${esc(preview.ownerEmail)} · ${preview.bottleneckCount} shared ${preview.bottleneckCount === 1 ? "bottleneck" : "bottlenecks"}</div>
+              </div>
+            ` : ""}
+            ${error ? `<div style="margin-top:12px;color:var(--red);font-size:13.5px;">${esc(error)}</div>` : ""}
+            <div style="margin-top:16px;">
+              ${!preview
+                ? `<button class="primary-pill" id="btn-check-inv" ${loading ? "disabled" : ""}>Check link</button>`
+                : `<button class="primary-pill" id="btn-accept-inv" ${joining ? "disabled" : ""}>${joining ? "Joining…" : (auth ? `Join ${esc(preview.chatName)}` : `Sign in & Join ${esc(preview.chatName)}`)}</button>`}
+            </div>
+          </div>
+        </div>
+      `;
+      root.querySelector("#sheet-bg").onclick = closeModal;
+      root.querySelector("#join-url-input").oninput = (e) => {
+        tokenInput = e.target.value;
+        preview = null;
+      };
+      root.querySelector("#btn-check-inv")?.addEventListener("click", checkLink);
+      root.querySelector("#btn-accept-inv")?.addEventListener("click", doAccept);
+    };
+
+    renderJoin();
+    if (initialTokenOrUrl) checkLink();
+  }
+
+  function openManageMemberSheet(habit, link, member) {
+    const activeBns = bottlenecksFor(habit.id).filter(isBnActive);
+    const selected = new Set(member.allowedBottleneckIds || []);
+    let busy = false;
+    let error = "";
+
+    const renderMem = () => {
+      const root = document.getElementById("modal-root");
+      root.innerHTML = `
+        <div class="sheet-backdrop" id="sheet-bg">
+          <div class="sheet" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head">
+              <div class="sheet-title" style="font-size:16.5px;">${esc(member.email)}</div>
+            </div>
+            <p style="font-size:13px;color:var(--ink2);margin-bottom:12px;">Choose which bottlenecks this member can view and edit.</p>
+            <div style="max-height:42vh;overflow-y:auto;">
+              ${activeBns.map((b) => `
+                <div class="invite-check-row" data-mem-bn="${esc(b.id)}">
+                  <span style="font-size:16px;color:${selected.has(b.id) ? "var(--ink)" : "var(--ink3)"};">${selected.has(b.id) ? "●" : "○"}</span>
+                  <span style="flex:1;">${esc(b.title)}</span>
+                </div>
+              `).join("")}
+            </div>
+            ${error ? `<div style="margin-top:10px;color:var(--red);font-size:13px;">${esc(error)}</div>` : ""}
+            <button class="primary-pill" id="mem-save" style="margin-top:16px;" ${busy ? "disabled" : ""}>Save access (${selected.size})</button>
+            <button type="button" id="mem-remove" style="width:100%;margin-top:10px;padding:10px;border:none;background:transparent;color:var(--red);font-family:'ZenHeading',sans-serif;font-size:13.5px;cursor:pointer;" ${busy ? "disabled" : ""}>Remove member</button>
+          </div>
+        </div>
+      `;
+      root.querySelector("#sheet-bg").onclick = closeModal;
+      root.querySelectorAll("[data-mem-bn]").forEach((row) => {
+        row.onclick = () => {
+          const id = row.dataset.memBn;
+          if (selected.has(id)) selected.delete(id);
+          else selected.add(id);
+          renderMem();
+        };
+      });
+      const callUpdate = async (payload) => {
+        busy = true; error = ""; renderMem();
+        try {
+          const res = await fetch(
+            `/api/shared/spaces/${encodeURIComponent(link.spaceId)}/members/${encodeURIComponent(member.userId)}`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${auth.token}`
+              },
+              body: JSON.stringify(payload)
+            }
+          );
+          const data = await res.json();
+          if (!res.ok) {
+            error = data.error || "Could not update member.";
+          } else {
+            if (data.space) {
+              reconcileSharedSpaces([data.space]);
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            }
+            closeModal();
+            showToast(payload.remove ? "Member removed." : "Access updated.");
+            render();
+            return;
+          }
+        } catch {
+          error = "Network error — try again.";
+        }
+        busy = false;
+        renderMem();
+      };
+      root.querySelector("#mem-save").onclick = () => callUpdate({ allowedBottleneckIds: Array.from(selected) });
+      root.querySelector("#mem-remove").onclick = () => callUpdate({ remove: true });
+    };
+    renderMem();
   }
 
   function openBottleneckPicker(habit) {
-    const activeBns = bottlenecksFor(habit.id).filter((b) => !b.isOvercome);
+    const activeBns = bottlenecksFor(habit.id).filter(isBnActive);
     const curId = state.lastBottlenecks[habit.id] || "";
     const bnMins = bnMinutesForHabit(habit.id);
     const col = colorById(habit.calendarColorId).hex;
@@ -642,7 +1485,7 @@
     });
   }
 
-  function openAuthSheet() {
+  function openAuthSheet(onSuccess = null) {
     let error = "";
     let busy = false;
 
@@ -658,7 +1501,7 @@
               <div class="sheet-title">Zen Account</div>
               <button class="sheet-save" id="auth-go" ${busy ? "disabled" : ""}>${busy ? "…" : "Continue"}</button>
             </div>
-            <p style="font-size:13.5px;line-height:1.45;color:var(--ink2);margin-bottom:14px;">One account across Android, iOS &amp; Web. Existing accounts sign straight in; new emails create one automatically.</p>
+            <p style="font-size:13.5px;line-height:1.45;color:var(--ink2);margin-bottom:14px;">One account across Android, iOS &amp; Web. Sign in with the same email from your phone to load all your chats, notes, deadlines, and shared spaces.</p>
             <label class="field-label">Email</label>
             <input id="auth-email" class="input" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(emailVal)}" />
             <label class="field-label">Password</label>
@@ -689,9 +1532,13 @@
             localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
             closeModal();
             showToast(data.isNewUser ? `Account created · ${auth.user.email}` : `Welcome back · ${auth.user.email}`);
-            await syncWithServer(true);
-            route = { name: "home" };
-            render();
+            await syncWithServer({ showFeedback: true, forcePullFirst: !data.isNewUser });
+            if (typeof onSuccess === "function") {
+              onSuccess();
+            } else {
+              route = { name: "home" };
+              render();
+            }
             return;
           }
         } catch {
@@ -749,7 +1596,7 @@
               email,
               category,
               message,
-              appVersion: "1.2.4",
+              appVersion: "5.0.0",
               platform: /iPhone|iPad|iPod/i.test(navigator.userAgent) ? "ios-pwa" : "web"
             })
           });
@@ -767,7 +1614,7 @@
     renderFb();
   }
 
-  // Build Generalized Weekly Wrap-Up Snapshot (works for 1..N custom chats!)
+  // Wrapped Snapshot
   function buildWrappedSnapshot() {
     const valid = state.sessions.filter((s) => (s.totalMinutes || 0) > 0);
     const completedKeys = latestCompletedWeekKeys();
@@ -791,7 +1638,6 @@
     const firstBn = firstBnId ? state.bottlenecks.find((b) => b.id === firstBnId) : null;
     const firstChat = firstBn ? state.habits.find((h) => h.id === firstBn.habitId) : (earliest ? state.habits.find((h) => h.id === earliest.habitId) : null);
 
-    // Bottlenecks Top 5
     const bnTotals = {};
     for (const s of valid) {
       const id = state.sessionBottlenecks[s.id];
@@ -809,7 +1655,6 @@
       .sort((a, b) => b.mins - a.mins)
       .slice(0, 5);
 
-    // Rhythm
     const periods = { morning: 0, afternoon: 0, evening: 0, night: 0 };
     for (const s of valid) {
       const hr = new Date(s.startedAt).getHours();
@@ -827,7 +1672,6 @@
     ];
     const dominantRhythm = [...rhythmList].sort((a, b) => b.mins - a.mins)[0];
 
-    // Dynamic 1..N Ranked Chats
     const allByH = {}, weekByH = {}, priorByH = {};
     for (const h of state.habits) {
       allByH[h.id] = 0; weekByH[h.id] = 0; priorByH[h.id] = 0;
@@ -858,7 +1702,6 @@
       };
     });
 
-    // Weekly daily points
     const dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     let runningMins = valid.filter((s) => s.localDate < targetStart).reduce((a, s) => a + s.totalMinutes, 0);
     const dailyPoints = targetKeys.map((k, idx) => {
@@ -867,7 +1710,6 @@
       return { label: dayLabels[idx], incHours: +(inc / 60).toFixed(1), cumHours: toIntHours(runningMins) };
     });
 
-    // All-time weekly points
     const weekBuckets = {};
     for (const s of valid) {
       const wk = weekKeysFor(new Date(s.localDate + "T12:00:00"))[0];
@@ -959,44 +1801,58 @@
       .reduce((sum, s) => sum + (s.totalMinutes || 0), 0);
     const unread = hasUnreadWrapped();
 
-    const rowsHtml = state.habits.length === 0
+    const orderedHabits = [...state.habits];
+    if (state.obsessionHabitId) {
+      const idx = orderedHabits.findIndex((h) => h.id === state.obsessionHabitId);
+      if (idx > 0) {
+        const [pin] = orderedHabits.splice(idx, 1);
+        orderedHabits.unshift(pin);
+      }
+    }
+
+    const cardsHtml = orderedHabits.length === 0
       ? `<div class="empty-goal"><div class="h" style="font-size:16px;color:var(--ink);">No chats yet</div><div style="font-size:13.5px;">Tap + to create your first focus chat.</div></div>`
-      : state.habits.map((h, idx) => {
+      : orderedHabits.map((h) => {
           const active = activeSessionFor(h.id);
           const isRunning = active && active.status === "running";
           const hSessions = state.sessions.filter((s) => s.habitId === h.id);
           const todayMins = hSessions.filter((s) => s.localDate === today).reduce((a, s) => a + (s.totalMinutes || 0), 0);
-          const activeBns = bottlenecksFor(h.id).filter((b) => !b.isOvercome);
-          const last = hSessions[hSessions.length - 1];
-          let preview = activeBns.length ? activeBns[0].title : (h.purpose || "");
-          if (last) {
-            if (last.status === "running") preview = last.title;
-            else if (last.status === "awaiting_keep_going") preview = `${last.title} · keep going?`;
-            else if (last.localDate === today) preview = `${last.title} · ${formatCompact(last.totalMinutes)}`;
-          }
           const col = colorById(h.calendarColorId).hex;
+          const useDarkInk = luminance(col) > 0.44;
+          const ink = useDarkInk ? "#111111" : "#FFFFFF";
+          const mutedInk = useDarkInk ? "rgba(17,17,17,0.66)" : "rgba(255,255,255,0.76)";
+          const progress = Math.min(100, Math.round((todayMins / Math.max(1, h.goal || 60)) * 100));
+          const isPinned = state.obsessionHabitId === h.id;
+          const isShared = Boolean(getSharedLink(h.id));
           const isSelected = isDesktop() &&
-            ((route.name === "chat" || route.name === "stats") ? route.habitId === h.id : (route.name === "home" && (lastActiveHabitId || state.habits[0]?.id) === h.id));
+            ((route.name === "chat" || route.name === "stats") ? route.habitId === h.id : (route.name === "home" && (lastActiveHabitId || orderedHabits[0]?.id) === h.id));
+
           return `
-            <div class="chat-row ${isSelected ? "is-active" : ""}" data-open-chat="${esc(h.id)}">
-              <div class="chat-dot-wrap">
-                <div class="chat-dot" style="background:${col};"></div>
-                ${isRunning ? `<div class="running-badge"></div>` : ""}
-              </div>
-              <div class="chat-meta">
-                <div class="chat-row-top">
-                  <div class="chat-title">${esc(h.name)}</div>
-                  <div class="chat-today tabular ${isRunning ? "is-running" : todayMins > 0 ? "has-time" : ""}">${formatCompact(todayMins)}</div>
-                </div>
-                ${(preview || activeBns.length > 0) ? `
-                  <div class="chat-row-bottom">
-                    <div class="chat-preview ${isRunning ? "is-running" : ""}">${esc(preview)}</div>
-                    ${activeBns.length > 0 ? `<div class="bn-count-pill tabular">${activeBns.length}</div>` : ""}
+            <div class="frosted-chat-card ${isSelected ? "is-active" : ""}" data-open-chat="${esc(h.id)}" style="background:${frostedGradient(col, useDarkInk)};color:${ink};">
+              <div class="frosted-card-inner">
+                <div class="frosted-card-top">
+                  <div class="frosted-card-title">${esc(h.name)}</div>
+                  <div class="frosted-card-badges">
+                    ${isRunning ? `<span style="width:8px;height:8px;border-radius:50%;background:#4ADE80;border:1.5px solid ${ink};"></span>` : ""}
+                    ${isShared ? `<span title="Shared chat" style="font-size:13px;opacity:0.82;">👥</span>` : ""}
+                    ${isPinned ? `<span title="Pinned" style="font-size:13px;opacity:0.9;">📌</span>` : ""}
                   </div>
-                ` : ""}
+                </div>
+                <div class="frosted-card-footer">
+                  <div>
+                    <div class="frosted-card-label" style="color:${mutedInk};">Goal</div>
+                    <div class="frosted-card-val tabular">${esc(formatCompact(h.goal || 60))}</div>
+                  </div>
+                  <div style="text-align:right;">
+                    <div class="frosted-card-label" style="color:${mutedInk};">Today</div>
+                    <div class="frosted-card-val tabular">${esc(formatCompact(todayMins))}${!isPinned && todayMins >= (h.goal || 60) ? " ✓" : ""}</div>
+                  </div>
+                </div>
+              </div>
+              <div class="frosted-card-progress" style="background:${useDarkInk ? "rgba(17,17,17,0.12)" : "rgba(255,255,255,0.14)"};">
+                <div class="frosted-card-progress-fill" style="width:${progress}%;background:${useDarkInk ? "rgba(17,17,17,0.65)" : "rgba(255,255,255,0.68)"};"></div>
               </div>
             </div>
-            ${idx < state.habits.length - 1 ? `<div class="row-sep"></div>` : ""}
           `;
         }).join("");
 
@@ -1007,7 +1863,8 @@
           <span class="daily-hours tabular">${formatHHMM(todayTotalMins)}</span>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="btn-wrapped" aria-label="Weekly Wrap-Up">
+          ${!auth ? `<button class="mini-pill" id="btn-home-signin" style="padding:6px 12px;font-size:12.5px;">Sign in</button>` : ""}
+          <button class="icon-btn" id="btn-wrapped" aria-label="Weekly Wrap-Up" style="border:none;background:transparent;">
             <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
               <circle cx="9" cy="9" r="7.5" stroke="currentColor" stroke-width="1.25"/>
               <circle cx="9" cy="11.5" r="5" stroke="currentColor" stroke-width="1.25"/>
@@ -1015,22 +1872,16 @@
             </svg>
             ${unread ? `<span class="unread-dot"></span>` : ""}
           </button>
-          <button class="icon-btn" id="btn-theme" aria-label="Toggle theme">
-            ${theme === "dark"
-              ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`
-              : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`}
-          </button>
-          <button class="icon-btn" id="btn-settings" aria-label="Settings">
+          <button class="icon-btn" id="btn-settings" aria-label="Settings" style="border:none;background:transparent;">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round">
-              <line x1="2" y1="4" x2="14" y2="4"/><circle cx="5.5" cy="4" r="1.4" fill="var(--surface)"/>
-              <line x1="2" y1="8" x2="14" y2="8"/><circle cx="10.5" cy="8" r="1.4" fill="var(--surface)"/>
-              <line x1="2" y1="12" x2="14" y2="12"/><circle cx="6.5" cy="12" r="1.4" fill="var(--surface)"/>
+              <line x1="2" y1="4" x2="14" y2="4"/><circle cx="5.5" cy="4" r="1.4" fill="var(--bg)"/>
+              <line x1="2" y1="8" x2="14" y2="8"/><circle cx="10.5" cy="8" r="1.4" fill="var(--bg)"/>
+              <line x1="2" y1="12" x2="14" y2="12"/><circle cx="6.5" cy="12" r="1.4" fill="var(--bg)"/>
             </svg>
           </button>
         </div>
       </header>
-      <div class="hairline"></div>
-      <main class="chat-list">${rowsHtml}</main>
+      <main class="frosted-cards-list">${cardsHtml}</main>
       <button class="fab" id="btn-add-chat" aria-label="New chat">+</button>
     `;
   }
@@ -1041,12 +1892,7 @@
     const y = new Date();
     y.setDate(y.getDate() - 1);
     if (dateKey === localDateKey(y)) return "Yesterday";
-    const parts = String(dateKey || "").split("-").map(Number);
-    if (parts.length === 3) {
-      const dt = new Date(parts[0], parts[1] - 1, parts[2]);
-      return dt.toLocaleDateString([], { month: "short", day: "numeric" });
-    }
-    return dateKey;
+    return formatDateShort(dateKey);
   }
 
   function resolveSessionNote(session) {
@@ -1074,7 +1920,6 @@
     return `
       <div class="session-bubble ${hasNote ? "has-note" : ""} ${exp ? "expanded" : ""}" ${hasNote ? `data-toggle-sess="${esc(s.id)}"` : ""} style="${s.status === "running" ? `border-color:${col}77;` : ""}">
         <div class="session-bubble-head">
-          <span style="width:7px;height:7px;border-radius:50%;background:${col};flex-shrink:0;"></span>
           <div class="session-bubble-title">${esc(s.title)}</div>
           ${hasNote ? `<span class="session-bubble-chev">▸</span>` : ""}
         </div>
@@ -1087,11 +1932,34 @@
     `;
   }
 
+  function renderInteractiveNotesHtml(bn) {
+    const raw = String(bn.solutionNotes || "");
+    if (!raw.trim()) {
+      return `<div class="bn-notes" data-edit-bn="${esc(bn.id)}" style="color:var(--ink2);cursor:pointer;">Tap here to write notes or add deadlines.</div>`;
+    }
+    return raw.split("\n").map((line, idx) => {
+      const trimmed = line.trimStart();
+      if (trimmed.startsWith("[ ] ") || trimmed.startsWith("[x] ") || trimmed.startsWith("[X] ")) {
+        const done = !trimmed.startsWith("[ ] ");
+        const text = trimmed.slice(4);
+        return `
+          <div class="bn-checklist-row ${done ? "done" : ""}" data-check-bn="${esc(bn.id)}" data-check-line="${idx}">
+            <span>${done ? "●" : "○"}</span>
+            <span>${esc(text)}</span>
+          </div>
+        `;
+      }
+      if (!line) return `<div style="height:8px;"></div>`;
+      return `<div class="bn-notes" data-edit-bn="${esc(bn.id)}" style="cursor:pointer;margin-bottom:6px;">${esc(line)}</div>`;
+    }).join("");
+  }
+
   function renderChat(habitId) {
     const habit = state.habits.find((h) => h.id === habitId);
     if (!habit) { route = { name: "home" }; return renderHome(); }
     const col = colorById(habit.calendarColorId).hex;
     const today = localDateKey();
+    const isMember = isMemberSharedChat(habit.id);
     const habitSessions = state.sessions
       .filter((s) => s.habitId === habit.id)
       .sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
@@ -1104,7 +1972,7 @@
     }
     const sortedPastDates = Object.keys(pastByDate).sort();
     const active = activeSessionFor(habit.id);
-    const activeBns = bottlenecksFor(habit.id).filter((b) => !b.isOvercome);
+    const activeBns = bottlenecksFor(habit.id).filter(isBnActive);
     const bnMins = bnMinutesForHabit(habit.id);
     const presets = parsePresets(habit.presetsJson);
     if (selectedPresetByHabit[habit.id] === undefined) selectedPresetByHabit[habit.id] = presets[0];
@@ -1124,10 +1992,7 @@
             <div class="timer-dock">
               <div class="timer-dock-inner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
                 <div>
-                  <div style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink2);margin-bottom:4px;">
-                    <span style="width:7px;height:7px;border-radius:50%;background:${col};display:inline-block;"></span>
-                    <span>${esc(active.title)}</span>
-                  </div>
+                  <div style="font-size:12.5px;color:var(--ink2);margin-bottom:4px;">${esc(active.title)}</div>
                   <div class="timer-display tabular" id="live-timer">${mm}:${ss}</div>
                 </div>
                 <button class="mini-pill solid" id="btn-finish-sw" style="padding:10px 18px;font-size:13.5px;">Finish</button>
@@ -1144,10 +2009,7 @@
             <div class="timer-dock">
               <div class="timer-progress-bar" style="width:${pct.toFixed(1)}%;background:${col};"></div>
               <div class="timer-dock-inner">
-                <div style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink2);margin-bottom:4px;">
-                  <span style="width:7px;height:7px;border-radius:50%;background:${col};display:inline-block;"></span>
-                  <span>${esc(active.title)}</span>
-                </div>
+                <div style="font-size:12.5px;color:var(--ink2);margin-bottom:4px;">${esc(active.title)}</div>
                 <div class="timer-display tabular" id="live-timer">${mm}:${ss}</div>
               </div>
             </div>
@@ -1172,7 +2034,6 @@
           <div class="timer-dock">
             <div class="timer-dock-inner">
               <button class="bn-chip" id="btn-pick-bn">
-                ${pinnedBn ? `<span style="width:7px;height:7px;border-radius:50%;background:${col};"></span>` : ""}
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${pinnedBn ? esc(pinnedBn.title) : "General session"}</span>
                 <span style="color:var(--ink3);">▾</span>
               </button>
@@ -1198,37 +2059,67 @@
           ` : ""}
           <div class="chat-today-stage">
             ${todaySessions.length === 0
-              ? `<div class="empty-goal"><span style="width:10px;height:10px;border-radius:50%;background:${col};display:block;margin-bottom:6px;"></span><div class="h" style="font-size:16px;color:var(--ink);">Ready when you are</div><div style="font-size:14px;color:var(--ink2);" class="tabular">Goal: ${habit.goal} min</div></div>`
+              ? `<div class="empty-goal"><div class="h" style="font-size:16px;color:var(--ink);">Ready when you are</div><div style="font-size:14px;color:var(--ink2);" class="tabular">Goal: ${habit.goal} min</div></div>`
               : `<div class="chat-date-chip">Today</div>${todaySessions.map((s) => renderSessionBubble(s, col)).join("")}`}
           </div>
         `
-      : (activeBns.length === 0
-          ? `<div class="empty-goal"><div class="h" style="font-size:15.5px;color:var(--ink);">No bottlenecks yet</div><div style="font-size:13.5px;">Tap + to jot down what you want to work on next.</div></div>`
-          : activeBns.map((bn) => {
-              const exp = expandedBnIds.has(bn.id);
-              const mins = bnMins[bn.id] || 0;
-              return `
-                <div class="bn-item">
-                  <div class="bn-header" data-toggle-bn="${esc(bn.id)}">
-                    <div class="bn-title-row">
-                      <span style="color:var(--ink3);font-size:11px;">${exp ? "▾" : "▸"}</span>
-                      <span class="bn-title">${esc(bn.title)}</span>
-                    </div>
-                    <span class="bn-time tabular">${formatCompact(mins)}</span>
-                  </div>
-                  ${exp ? `
-                    <div class="bn-body">
-                      ${bn.solutionNotes ? `<div class="bn-notes">${esc(bn.solutionNotes)}</div>` : `<div class="bn-notes" style="color:var(--ink3);">No notes yet.</div>`}
-                      <div class="bn-actions">
-                        <button class="mini-pill solid" data-focus-bn="${esc(bn.id)}">Focus</button>
-                        <button class="mini-pill" data-edit-bn="${esc(bn.id)}">Edit</button>
-                        <button class="mini-pill green" data-overcome-bn="${esc(bn.id)}">Overcome</button>
+      : `
+          ${activeBns.length === 0
+            ? `<div style="padding:16px 0;color:var(--ink2);font-size:14px;">${isMember ? "No bottlenecks shared with you yet." : "No bottlenecks yet."}</div>`
+            : activeBns.map((bn, idx) => {
+                const exp = expandedBnIds.has(bn.id);
+                const mins = bnMins[bn.id] || 0;
+                const photos = Array.isArray(bn.photoPaths) ? bn.photoPaths : [];
+                const milestones = Array.isArray(bn.milestones) ? bn.milestones : [];
+                return `
+                  ${idx > 0 ? `<div class="bn-sep-subtle"></div>` : ""}
+                  <div class="bn-item" style="border:none;">
+                    <div class="bn-header" data-toggle-bn="${esc(bn.id)}">
+                      <div class="bn-title-row">
+                        <span style="color:var(--ink);font-size:10px;">${exp ? "▼" : "▶"}</span>
+                        <span class="bn-title">${esc(bn.title)}</span>
                       </div>
+                      <span class="bn-time tabular" style="color:${mins > 0 ? "var(--ink)" : "var(--ink2)"};">${formatCompact(mins)}</span>
                     </div>
-                  ` : ""}
-                </div>
-              `;
-            }).join(""));
+                    ${exp ? `
+                      <div class="bn-body">
+                        ${renderInteractiveNotesHtml(bn)}
+                        ${photos.length ? `
+                          <div class="bn-photo-strip">
+                            ${photos.map((u) => `<img src="${esc(u)}" class="bn-photo-thumb" data-view-photo="${esc(u)}" />`).join("")}
+                          </div>
+                        ` : ""}
+                        ${milestones.length ? `
+                          <div class="bn-milestones-list">
+                            <div style="font-size:12px;color:var(--ink2);">Deadlines</div>
+                            ${milestones.map((m) => {
+                              const days = daysUntilDateKey(m.dueDateKey);
+                              return `
+                                <div class="bn-milestone-row ${m.isCompleted ? "done" : ""}" data-toggle-ms-bn="${esc(bn.id)}" data-toggle-ms-id="${esc(m.id)}">
+                                  <span>${esc(m.note)}</span>
+                                  <span class="tabular" style="font-size:12.5px;color:${!m.isCompleted && days < 0 ? "var(--red)" : "var(--ink2)"};flex-shrink:0;">
+                                    ${esc(formatDateShort(m.dueDateKey))}${!m.isCompleted ? ` · ${esc(formatDaysLabel(days))}` : ""}
+                                  </span>
+                                </div>
+                              `;
+                            }).join("")}
+                          </div>
+                        ` : ""}
+                        <div class="bn-actions" style="margin-top:16px;">
+                          <button style="border:none;background:transparent;color:var(--ink);font-family:'ZenHeading',sans-serif;font-weight:500;font-size:14px;cursor:pointer;padding:2px 0;" data-focus-bn="${esc(bn.id)}">Focus</button>
+                        </div>
+                      </div>
+                    ` : ""}
+                  </div>
+                `;
+              }).join("")}
+          ${!isMember ? `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 0;">
+              <button id="btn-add-bn" style="border:none;background:transparent;color:var(--ink2);font-size:14px;cursor:pointer;padding:0;">+ Add new bottleneck</button>
+              <button id="btn-invite-bn" style="border:none;background:transparent;color:var(--ink2);font-size:13.5px;cursor:pointer;padding:0;">Invite</button>
+            </div>
+          ` : ""}
+        `;
 
     const todayMins = todaySessions.reduce((sum, s) => {
       if (s.isStopwatch && s.status === "running") {
@@ -1246,7 +2137,7 @@
       ? `
           <div class="goal-progress-strip">
             <div class="goal-progress-top">
-              <div class="goal-progress-left tabular"><strong>${esc(formatCompact(todayMins))}</strong> / ${esc(formatCompact(goalMins))} goal</div>
+              <div class="goal-progress-left tabular"><strong>${esc(formatCompact(todayMins))}</strong></div>
               ${goalMet
                 ? `<div class="goal-progress-right met">✓ Goal met</div>`
                 : `<div class="goal-progress-right ${todayMins === 0 ? "zero" : ""} tabular">${esc(formatCompact(remMins))} left</div>`}
@@ -1261,14 +2152,14 @@
     return `
       <header class="sub-header">
         <div class="sub-header-left">
-          <button class="back-btn desktop-hide-back" id="btn-back" aria-label="Back">←</button>
+          <button class="back-btn desktop-hide-back" id="btn-back" aria-label="Back">‹</button>
           <span class="h" style="font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(habit.name)}</span>
         </div>
-        <button class="icon-btn" id="btn-chat-stats" aria-label="Info and Stats">
+        <button class="icon-btn" id="btn-chat-stats" aria-label="Info and Stats" style="border:none;background:transparent;">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
-            <rect x="2" y="8" width="2.6" height="6" rx="1"/>
-            <rect x="6.7" y="4" width="2.6" height="10" rx="1"/>
-            <rect x="11.4" y="2" width="2.6" height="12" rx="1"/>
+            <rect x="2" y="8" width="2.2" height="6" rx="1"/>
+            <rect x="6.9" y="4" width="2.2" height="10" rx="1"/>
+            <rect x="11.8" y="2" width="2.2" height="12" rx="1"/>
           </svg>
         </button>
       </header>
@@ -1276,14 +2167,12 @@
         <div class="switcher" data-tab="${chatTab}">
           <div class="switcher-pill"></div>
           <button class="switcher-btn ${chatTab === "tracker" ? "active" : ""}" data-sw="tracker">Tracker</button>
-          <button class="switcher-btn ${chatTab === "bottlenecks" ? "active" : ""}" data-sw="bottlenecks">Bottlenecks${activeBns.length ? ` · ${activeBns.length}` : ""}</button>
+          <button class="switcher-btn ${chatTab === "bottlenecks" ? "active" : ""}" data-sw="bottlenecks">Bottlenecks</button>
         </div>
       </div>
-      <div class="hairline"></div>
       ${progressStripHtml}
       <div class="chat-body">${bodyHtml}</div>
       ${dockHtml}
-      ${chatTab === "bottlenecks" ? `<button class="fab" id="btn-add-bn" aria-label="New bottleneck">+</button>` : ""}
     `;
   }
 
@@ -1291,6 +2180,9 @@
     const habit = state.habits.find((h) => h.id === habitId);
     if (!habit) { route = { name: "home" }; return renderHome(); }
     const col = colorById(habit.calendarColorId).hex;
+    const link = getSharedLink(habit.id);
+    const isAdmin = !link || link.role === "admin";
+    const members = link?.members || [];
     const hSessions = state.sessions.filter((s) => s.habitId === habit.id && (s.totalMinutes || 0) > 0);
     const refDate = new Date();
     refDate.setDate(refDate.getDate() + statsWeekOffset * 7);
@@ -1298,10 +2190,9 @@
     const wSet = new Set(wKeys);
     const weekMins = hSessions.filter((s) => wSet.has(s.localDate)).reduce((a, s) => a + s.totalMinutes, 0);
     const allMins = hSessions.reduce((a, s) => a + s.totalMinutes, 0);
-    const overcome = bottlenecksFor(habit.id).filter((b) => b.isOvercome);
+    const overcome = bottlenecksFor(habit.id).filter((b) => b.isOvercome && !b.isArchived);
     const bnMins = bnMinutesForHabit(habit.id);
 
-    // Weekly all-time progression points
     const byWeek = {};
     for (const s of hSessions) {
       const wk = weekKeysFor(new Date(s.localDate + "T12:00:00"))[0];
@@ -1315,12 +2206,11 @@
     return `
       <header class="sub-header">
         <div class="sub-header-left">
-          <button class="back-btn" id="btn-stats-back">←</button>
-          <span class="h" style="font-size:17px;">${esc(habit.name)} Stats</span>
+          <button class="back-btn" id="btn-stats-back">‹</button>
+          <span class="h" style="font-size:17px;">Info &amp; Stats</span>
         </div>
         <button class="mini-pill" id="btn-edit-this-chat">Edit</button>
       </header>
-      <div class="hairline"></div>
       <div class="settings-wrap" style="padding-top:18px;">
         <div class="stats-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
@@ -1346,11 +2236,34 @@
         </div>
 
         <div class="stats-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div class="h" style="font-size:14.5px;">People${members.length ? ` · ${members.length}` : ""}</div>
+            ${isAdmin ? `<button class="mini-pill" id="btn-stats-invite" style="padding:5px 12px;font-size:12.5px;">+ Invite</button>` : ""}
+          </div>
+          ${members.length === 0
+            ? `<div style="font-size:13px;color:var(--ink2);line-height:1.45;">Private chat. Create a one-time invite link to share selected bottlenecks with someone while keeping trackers separate.</div>`
+            : `
+              <div>
+                ${members.map((m) => `
+                  <div class="people-row" ${isAdmin && m.role !== "admin" ? `data-manage-member="${esc(m.userId)}" style="cursor:pointer;"` : ""}>
+                    <div>
+                      <div style="font-size:14px;${m.role === "admin" ? "font-family:'ZenHeading',sans-serif;" : ""}">${esc(m.email)}</div>
+                      <div style="font-size:12px;color:var(--ink2);margin-top:2px;">${m.role === "admin" ? "Admin · all bottlenecks" : `Member · ${m.bottleneckCount || 0} shared ${(m.bottleneckCount || 0) === 1 ? "bottleneck" : "bottlenecks"}`}</div>
+                    </div>
+                    ${isAdmin && m.role !== "admin" ? `<span style="color:var(--ink3);">›</span>` : ""}
+                  </div>
+                `).join("")}
+              </div>
+              ${!isAdmin ? `<button type="button" id="btn-leave-shared" style="margin-top:12px;border:none;background:transparent;color:var(--red);font-family:'ZenHeading',sans-serif;font-size:13px;cursor:pointer;padding:0;">Leave shared chat</button>` : ""}
+            `}
+        </div>
+
+        <div class="stats-card">
           <div class="h" style="font-size:14.5px;margin-bottom:10px;">Overcome · ${overcome.length}</div>
           ${overcome.length === 0
             ? `<div style="font-size:13px;color:var(--ink3);">No overcome bottlenecks yet.</div>`
             : overcome.map((b) => `
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:0.75px solid var(--sep);">
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:0.5px solid var(--sep);">
                   <span style="font-size:14px;">${esc(b.title)}</span>
                   <span class="tabular" style="font-size:12.5px;color:var(--ink2);">${formatCompact(bnMins[b.id] || 0)}</span>
                 </div>
@@ -1360,13 +2273,53 @@
     `;
   }
 
+  function renderArchive() {
+    const archived = state.bottlenecks
+      .filter((b) => b.isArchived)
+      .sort((a, b) => (b.archivedAtMs || b.updatedAtMs || 0) - (a.archivedAtMs || a.updatedAtMs || 0));
+    return `
+      <header class="sub-header">
+        <div class="sub-header-left">
+          <button class="back-btn" id="btn-archive-back">‹</button>
+          <span class="h" style="font-size:17px;">Archive</span>
+        </div>
+        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">${archived.length || ""}</span>
+      </header>
+      <div class="settings-wrap" style="padding-top:14px;">
+        ${archived.length === 0
+          ? `<div style="padding:48px 16px;text-align:center;color:var(--ink2);font-size:14px;">No archived bottlenecks.</div>`
+          : archived.map((bn, idx) => {
+              const h = state.habits.find((x) => x.id === bn.habitId);
+              const col = colorById(h?.calendarColorId).hex;
+              return `
+                ${idx > 0 ? `<div class="bn-sep-subtle"></div>` : ""}
+                <div style="padding:14px 0;">
+                  <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2);margin-bottom:5px;">
+                    <span style="width:7px;height:7px;border-radius:50%;background:${col};"></span>
+                    <span>${esc(h?.name || "Chat")}</span>
+                  </div>
+                  <div class="h" style="font-size:15.5px;">${esc(bn.title)}</div>
+                  ${bn.solutionNotes ? `<div style="font-size:13.5px;color:var(--ink2);margin-top:5px;">${esc(bn.solutionNotes.slice(0, 140))}</div>` : ""}
+                  <div style="display:flex;gap:22px;margin-top:12px;">
+                    <button type="button" data-arch-restore="${esc(bn.id)}" style="border:none;background:transparent;color:var(--ink);font-family:'ZenHeading',sans-serif;font-size:13.5px;cursor:pointer;padding:0;">Restore</button>
+                    <button type="button" data-arch-delete="${esc(bn.id)}" style="border:none;background:transparent;color:var(--red);font-family:'ZenHeading',sans-serif;font-size:13.5px;cursor:pointer;padding:0;">Delete</button>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+      </div>
+    `;
+  }
+
   function renderSettings() {
     const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
     const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    const archivedCount = state.bottlenecks.filter((b) => b.isArchived).length;
 
     return `
       <header class="sub-header">
-        <button class="back-btn" id="btn-settings-back">←</button>
+        <button class="back-btn" id="btn-settings-back">‹</button>
+        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.0</span>
       </header>
       <div class="settings-wrap">
         <div class="settings-title-lg">Settings</div>
@@ -1375,9 +2328,6 @@
           <div class="m3-group-title">Account &amp; Sync</div>
           <div class="m3-stack">
             <button class="m3-tile" id="btn-auth-action">
-              <div class="m3-badge">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 14.5-4 16 0"/></svg>
-              </div>
               <div class="m3-tile-text">
                 <div class="m3-tile-title">${auth ? "Zen Account" : "Sign in to Zen"}</div>
                 <div class="m3-tile-sub">${auth ? esc(auth.user.email) : "Sync across Android, iOS & Web"}</div>
@@ -1386,7 +2336,6 @@
             </button>
             ${auth ? `
               <button class="m3-tile" id="btn-sync-now">
-                <div class="m3-badge">↻</div>
                 <div class="m3-tile-text">
                   <div class="m3-tile-title">Sync now</div>
                   <div class="m3-tile-sub">${lastSyncIso ? "Synced with your devices" : "Tap to pull/push latest data"}</div>
@@ -1395,7 +2344,7 @@
               </button>
             ` : ""}
           </div>
-          <div class="m3-footer">Sign in with the same email on Android and Web/iOS to keep all chats, bottlenecks, and stats synced.</div>
+          <div class="m3-footer">Sign in with the same email on Android and Web to keep all chats, bottlenecks, and shared spaces synced.</div>
         </div>
 
         <div class="m3-group">
@@ -1405,9 +2354,7 @@
               const c = colorById(h.calendarColorId);
               return `
                 <button class="m3-tile" data-edit-habit="${esc(h.id)}">
-                  <div class="m3-badge" style="background:${c.hex}24;">
-                    <div style="width:20px;height:20px;border-radius:50%;background:${c.hex};"></div>
-                  </div>
+                  <div style="width:12px;height:12px;border-radius:50%;background:${c.hex};flex-shrink:0;"></div>
                   <div class="m3-tile-text">
                     <div class="m3-tile-title">${esc(h.name)}</div>
                     <div class="m3-tile-sub">${h.goal} min/day · ${c.name}</div>
@@ -1417,14 +2364,34 @@
               `;
             }).join("")}
             <button class="m3-tile" id="btn-settings-add-chat">
-              <div class="m3-badge">+</div>
               <div class="m3-tile-text">
                 <div class="m3-tile-title">Add new chat</div>
                 <div class="m3-tile-sub">Create a custom focus chat</div>
               </div>
+              <span style="color:var(--ink);">+</span>
+            </button>
+            <button class="m3-tile" id="btn-settings-join-shared">
+              <div class="m3-tile-text">
+                <div class="m3-tile-title">Join shared chat</div>
+                <div class="m3-tile-sub">Paste a one-time invitation link</div>
+              </div>
               <span style="color:var(--ink3);">›</span>
             </button>
           </div>
+        </div>
+
+        <div class="m3-group">
+          <div class="m3-group-title">Archive</div>
+          <div class="m3-stack">
+            <button class="m3-tile" id="btn-open-archive">
+              <div class="m3-tile-text">
+                <div class="m3-tile-title">Archived bottlenecks</div>
+                <div class="m3-tile-sub">${archivedCount === 0 ? "No archived bottlenecks" : `${archivedCount} archived ${archivedCount === 1 ? "bottleneck" : "bottlenecks"}`}</div>
+              </div>
+              <span style="color:var(--ink3);">›</span>
+            </button>
+          </div>
+          <div class="m3-footer">Restore archived bottlenecks or permanently delete them here.</div>
         </div>
 
         ${isIOS && !isStandalone ? `
@@ -1432,7 +2399,6 @@
             <div class="m3-group-title">Install on iPhone</div>
             <div class="m3-stack">
               <div class="m3-tile" style="cursor:default;">
-                <div class="m3-badge">↑</div>
                 <div class="m3-tile-text">
                   <div class="m3-tile-title">Add to Home Screen</div>
                   <div class="m3-tile-sub">Tap Safari Share → Add to Home Screen for the full Zen app.</div>
@@ -1446,7 +2412,6 @@
           <div class="m3-group-title">Backup &amp; restore</div>
           <div class="m3-stack">
             <button class="m3-tile" id="btn-export-json">
-              <div class="m3-badge">↑</div>
               <div class="m3-tile-text">
                 <div class="m3-tile-title">Export all data as JSON</div>
                 <div class="m3-tile-sub">Download or copy a complete local backup</div>
@@ -1454,7 +2419,6 @@
               <span style="color:var(--ink3);">›</span>
             </button>
             <button class="m3-tile" id="btn-import-json">
-              <div class="m3-badge">↓</div>
               <div class="m3-tile-text">
                 <div class="m3-tile-title">Import from JSON</div>
                 <div class="m3-tile-sub">Restore from Android, iOS, or Web JSON backup</div>
@@ -1462,23 +2426,18 @@
               <span style="color:var(--ink3);">›</span>
             </button>
           </div>
-          <div class="m3-footer">Compatible with JSON backups exported from Personal Zen, Zen (Generalized), Zen iOS, and Web.</div>
         </div>
 
         <div class="m3-group">
           <div class="m3-group-title">About</div>
           <div class="m3-stack">
             <div class="m3-tile" style="cursor:default;">
-              <div class="m3-badge">i</div>
               <div class="m3-tile-text">
                 <div class="m3-tile-title">App version</div>
-                <div class="m3-tile-sub">Zen 1.2.4 (Web &amp; Desktop)</div>
+                <div class="m3-tile-sub">Zen 5.0.0 (Web &amp; Desktop)</div>
               </div>
             </div>
             <button class="m3-tile" id="btn-send-feedback">
-              <div class="m3-badge">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3.5 2.5V4.5a1 1 0 0 1 1-1Z"/></svg>
-              </div>
               <div class="m3-tile-text">
                 <div class="m3-tile-title">Send feedback</div>
                 <div class="m3-tile-sub">Send straight to the Zen team</div>
@@ -1501,8 +2460,6 @@
     return `
       <div class="wrapped-overlay" id="wrapped-scroll">
         <button class="icon-btn wrapped-close" id="btn-wrapped-close" aria-label="Close">✕</button>
-
-        <!-- Page 1: Consciousness -->
         <section class="wrapped-page">
           <div>
             <div class="wrapped-hero tabular">${snap.totalAllHours} <span style="font-size:32px;color:var(--ink2);letter-spacing:-0.8px;">${snap.totalAllHours === 1 ? "hour" : "hours"}</span></div>
@@ -1520,82 +2477,10 @@
             `).join("")}
           </div>
         </section>
-
-        <!-- Page 2: The Beginning -->
-        <section class="wrapped-page" style="justify-content:center;gap:32px;">
-          <div style="font-size:22px;color:var(--ink2);">Let's start at the very beginning.</div>
-          ${snap.earliestAt ? `
-            <div class="h tabular" style="font-size:36px;letter-spacing:-1px;">${snap.earliestAt.toLocaleDateString([], { month: "long", day: "numeric" })} · ${snap.earliestAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
-            <div style="padding-top:20px;border-top:0.75px solid var(--sep);">
-              <div style="font-size:16px;color:var(--ink2);margin-bottom:10px;">The first bottleneck of your life started was:</div>
-              <div class="h" style="font-size:32px;letter-spacing:-0.8px;">"${esc(snap.firstTitle)}"</div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px;color:var(--ink2);">
-                <span style="width:9px;height:9px;border-radius:50%;background:${snap.firstColor};"></span>
-                <span>${esc(snap.firstChatName || "")}</span>
-              </div>
-            </div>
-          ` : `<div style="font-size:18px;color:var(--ink3);">Start your first focus block to begin your timeline.</div>`}
-        </section>
-
-        <!-- Page 3: The Week -->
         <section class="wrapped-page" style="justify-content:center;gap:18px;">
-          <div style="font-size:20px;color:var(--ink2);">You lived a lot this week. We kept a tally.</div>
-          <div style="margin-top:26px;">
-            <div class="h" style="font-size:18px;color:var(--ink2);margin-bottom:6px;">Stupendous</div>
-            <div class="wrapped-hero tabular">${snap.weekHours} <span style="font-size:32px;color:var(--ink2);letter-spacing:-0.8px;">${snap.weekHours === 1 ? "hour" : "hours"}</span></div>
-          </div>
-          <div style="font-size:17px;color:var(--ink2);margin-top:14px;">You lived your life.</div>
+          <div style="font-size:20px;color:var(--ink2);">This week's conscious time.</div>
+          <div class="wrapped-hero tabular">${snap.weekHours} <span style="font-size:32px;color:var(--ink2);letter-spacing:-0.8px;">${snap.weekHours === 1 ? "hour" : "hours"}</span></div>
         </section>
-
-        <!-- Page 4: Bottlenecks -->
-        <section class="wrapped-page" style="justify-content:center;gap:28px;">
-          <div>
-            <div class="wrapped-title">You jumped between ${snap.distinctBnCount} ${snap.distinctBnCount === 1 ? "bottleneck" : "bottlenecks"}.</div>
-            <div style="font-size:16px;color:var(--ink2);margin-top:6px;">Your calves must be sore.</div>
-          </div>
-          ${snap.topBns.length ? `
-            <div>
-              <div style="font-size:15px;color:var(--ink2);margin-bottom:6px;">But one stood out the most.</div>
-              <div class="h" style="font-size:32px;letter-spacing:-0.8px;">${esc(snap.topBns[0].title)}</div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14.5px;color:var(--ink2);">
-                <span style="width:9px;height:9px;border-radius:50%;background:${snap.topBns[0].color};"></span>
-                <span class="tabular">${formatCompact(snap.topBns[0].mins)} dedicated</span>
-              </div>
-            </div>
-            <div>
-              ${snap.topBns.map((b, i) => `
-                <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-top:0.75px solid var(--sep);">
-                  <span class="tabular" style="font-size:13px;color:var(--ink3);width:22px;">0${i + 1}</span>
-                  <span style="width:8px;height:8px;border-radius:50%;background:${b.color};"></span>
-                  <span style="flex:1;font-size:15px;${i === 0 ? "font-family:'ZenHeading',sans-serif;" : "color:var(--ink2);"}">${esc(b.title)}</span>
-                  <span class="h tabular" style="font-size:14.5px;">${formatCompact(b.mins)}</span>
-                </div>
-              `).join("")}
-            </div>
-          ` : `<div style="font-size:15px;color:var(--ink3);">Attach focus blocks to bottlenecks to see your top challenges here.</div>`}
-        </section>
-
-        <!-- Page 5: Your Rhythm -->
-        <section class="wrapped-page" style="justify-content:center;gap:26px;">
-          <div style="font-size:18px;color:var(--ink2);">When you come alive.</div>
-          <div class="wrapped-hero" style="font-size:60px;">${snap.dominantRhythm.label}</div>
-          <div style="font-size:15px;color:var(--ink2);">${snap.dominantRhythm.win}</div>
-          <div style="margin-top:16px;display:flex;flex-direction:column;gap:14px;">
-            ${snap.rhythmList.map((r) => `
-              <div>
-                <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px;">
-                  <span class="${r.id === snap.dominantRhythm.id ? "h" : ""}">${r.label}</span>
-                  <span class="tabular" style="color:var(--ink2);">${r.pct}%</span>
-                </div>
-                <div style="height:4px;border-radius:100px;background:var(--elevated);overflow:hidden;">
-                  <div style="height:100%;width:${r.pct}%;background:${r.id === snap.dominantRhythm.id ? "var(--ink)" : "var(--ink3)"};"></div>
-                </div>
-              </div>
-            `).join("")}
-          </div>
-        </section>
-
-        <!-- Page 6: Top Things (Dynamic 1..N chats, integer hours, ▲/▼ only) -->
         <section class="wrapped-page" style="justify-content:center;gap:24px;">
           <div class="wrapped-title">Top things you dedicated your time.</div>
           <div>
@@ -1604,32 +2489,11 @@
                 <span class="tabular" style="font-size:14px;color:var(--ink3);width:24px;">${String(idx + 1).padStart(2, "0")}</span>
                 <span style="width:12px;height:12px;border-radius:50%;background:${c.color};"></span>
                 <span class="h" style="flex:1;font-size:20px;">${esc(c.name)}</span>
-                ${c.rankDelta !== 0 ? `<span style="font-size:12px;color:${c.rankDelta > 0 ? "var(--green)" : "var(--red)"};">${c.rankDelta > 0 ? "▲" : "▼"}</span>` : ""}
                 <span class="h tabular" style="font-size:26px;">${c.allTimeHours}h</span>
               </div>
             `).join("")}
           </div>
         </section>
-
-        <!-- Page 7: Weekly Trajectory -->
-        <section class="wrapped-page" style="justify-content:center;gap:24px;">
-          <div>
-            <div class="wrapped-title">Weekly trajectory.</div>
-            <div style="font-size:16px;color:var(--ink2);margin-top:8px;">+${snap.weekHours} hours accumulated this week.</div>
-          </div>
-          ${renderSvgLineChart(snap.dailyPoints, "cumHours", "label", "var(--ink)")}
-        </section>
-
-        <!-- Page 8: All-Time Trajectory -->
-        <section class="wrapped-page" style="justify-content:center;gap:24px;">
-          <div>
-            <div class="wrapped-title">All-time trajectory.</div>
-            <div style="font-size:16px;color:var(--ink2);margin-top:8px;">${snap.totalAllHours} hours across ${snap.allTimeWeeks.length} ${snap.allTimeWeeks.length === 1 ? "week" : "weeks"}.</div>
-          </div>
-          ${renderSvgLineChart(snap.allTimeWeeks, "cumHours", "tag", "var(--ink)")}
-        </section>
-
-        <!-- Page 9: Shareable Swiss Poster -->
         <section class="wrapped-page" style="justify-content:center;gap:20px;">
           <div class="poster-card ${pDark ? "dark-poster" : "light-poster"}">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;">
@@ -1643,22 +2507,10 @@
               ${renderNestedCirclesSvg(snap.rankedChats, 190)}
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:16px;border-top:0.75px solid ${pDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.09)"};">
-              <div>
-                <div style="font-size:11.5px;color:${pSub};">Conscious time</div>
-                <div class="h tabular" style="font-size:28px;color:${pInk};margin-top:2px;">${snap.totalAllHours}h</div>
-              </div>
-              <div>
-                <div style="font-size:11.5px;color:${pSub};">This week</div>
-                <div class="h tabular" style="font-size:28px;color:${pInk};margin-top:2px;">+${snap.weekHours}h</div>
-              </div>
-              <div>
-                <div style="font-size:11.5px;color:${pSub};">Top chat</div>
-                <div class="h" style="font-size:17px;color:${pInk};margin-top:4px;">${esc(snap.rankedChats[0]?.name || "—")}</div>
-              </div>
-              <div>
-                <div style="font-size:11.5px;color:${pSub};">Rhythm</div>
-                <div class="h" style="font-size:17px;color:${pInk};margin-top:4px;">${snap.dominantRhythm.label}</div>
-              </div>
+              <div><div style="font-size:11.5px;color:${pSub};">Conscious time</div><div class="h tabular" style="font-size:28px;color:${pInk};margin-top:2px;">${snap.totalAllHours}h</div></div>
+              <div><div style="font-size:11.5px;color:${pSub};">This week</div><div class="h tabular" style="font-size:28px;color:${pInk};margin-top:2px;">+${snap.weekHours}h</div></div>
+              <div><div style="font-size:11.5px;color:${pSub};">Top chat</div><div class="h" style="font-size:17px;color:${pInk};margin-top:4px;">${esc(snap.rankedChats[0]?.name || "—")}</div></div>
+              <div><div style="font-size:11.5px;color:${pSub};">Rhythm</div><div class="h" style="font-size:17px;color:${pInk};margin-top:4px;">${snap.dominantRhythm.label}</div></div>
             </div>
           </div>
           <div style="display:flex;gap:10px;">
@@ -1672,22 +2524,10 @@
 
   async function exportBackupJson() {
     reconcileTimers();
-    if (auth?.token) {
-      await syncWithServer(false);
-    }
+    if (auth?.token) await syncWithServer({ showFeedback: false });
     const now = new Date();
-    const sortedSessions = [...(state.sessions || [])].sort(
-      (a, b) => (b.startedAt || 0) - (a.startedAt || 0)
-    );
-    const sortedBlocks = [...(state.sessionBlocks || [])].sort(
-      (a, b) => (b.startedAt || 0) - (a.startedAt || 0)
-    );
-    const dates = sortedSessions
-      .map((s) => String(s.localDate || "").trim())
-      .filter(Boolean)
-      .sort();
-    const earliestDataDate = dates.length ? dates[0] : null;
-    const latestDataDate = dates.length ? dates[dates.length - 1] : null;
+    const sortedSessions = [...(state.sessions || [])].sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+    const sortedBlocks = [...(state.sessionBlocks || [])].sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
     const stamp = `${localDateKey(now)}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
 
     const jsonStr = JSON.stringify(
@@ -1696,15 +2536,7 @@
         schemaVersion: 3,
         exportedAt: now.toISOString(),
         exportedLocalDate: localDateKey(now),
-        earliestDataDate,
-        latestDataDate,
-        counts: {
-          habits: (state.habits || []).length,
-          sessions: sortedSessions.length,
-          sessionBlocks: sortedBlocks.length,
-          bottlenecks: (state.bottlenecks || []).length
-        },
-        ...state,
+        ...buildSyncPayloadForServer(),
         sessions: sortedSessions,
         sessionBlocks: sortedBlocks
       },
@@ -1722,14 +2554,7 @@
       a.remove();
       URL.revokeObjectURL(url);
     } catch {}
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(jsonStr).catch(() => {});
-    }
-    showToast(
-      latestDataDate
-        ? `Backup exported (up to ${latestDataDate} · ${sortedSessions.length} sessions).`
-        : "Backup downloaded & copied to clipboard."
-    );
+    showToast("Backup exported cleanly.");
   }
 
   function importBackupJson(rawText) {
@@ -1741,18 +2566,14 @@
     const sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
     const sessionBlocks = Array.isArray(parsed.sessionBlocks)
       ? parsed.sessionBlocks
-      : Array.isArray(parsed.session_blocks)
-        ? parsed.session_blocks
-        : [];
+      : Array.isArray(parsed.session_blocks) ? parsed.session_blocks : [];
     const bottlenecks = Array.isArray(parsed.bottlenecks) ? [...parsed.bottlenecks] : [];
     const sessionBottlenecks = { ...(parsed.sessionBottlenecks || {}) };
     const sessionBottleneckNotes = { ...(parsed.sessionBottleneckNotes || {}) };
     const lastBottlenecks = { ...(parsed.lastBottlenecks || {}) };
 
-    // Also parse Android Drift ExportImportService `settings` map cleanly!
     const settingsMap = parsed.settings && typeof parsed.settings === "object" && !Array.isArray(parsed.settings)
-      ? parsed.settings
-      : {};
+      ? parsed.settings : {};
     for (const [k, v] of Object.entries(settingsMap)) {
       if (k.startsWith("bottleneck:")) {
         try {
@@ -1774,7 +2595,8 @@
       throw new Error("No Zen chats or sessions found in JSON.");
     }
 
-    state = {
+    state = normalizeState({
+      ownerUserId: auth?.user?.id || null,
       updatedAtMs: Date.now(),
       deletedHabitIds: Array.isArray(parsed.deletedHabitIds) ? parsed.deletedHabitIds : [],
       habits: habits.map((h, i) => ({
@@ -1789,6 +2611,7 @@
         presetsJson: String(h.presetsJson || h.presets_json || JSON.stringify(FLEX_PRESETS)),
         sortOrder: Number(h.sortOrder ?? h.sort_order ?? i + 1),
         createdAt: Number(h.createdAt ?? h.created_at ?? Date.now()),
+        updatedAtMs: Date.now(),
         isArchived: Boolean(h.isArchived ?? h.is_archived ?? false)
       })),
       sessions: sessions.map((s) => ({
@@ -1805,14 +2628,11 @@
         localDate: String(s.localDate || s.local_date || localDateKey(new Date(Number(s.startedAt ?? s.started_at ?? Date.now()))))
       })),
       sessionBlocks,
-      bottlenecks: bottlenecks.map((b) => ({
-        ...b,
-        solutionNotes: String(b.solutionNotes ?? b.solution ?? "")
-      })),
+      bottlenecks: bottlenecks.map((b) => ({ ...b, solutionNotes: String(b.solutionNotes ?? b.solution ?? "") })),
       sessionBottlenecks,
       sessionBottleneckNotes,
       lastBottlenecks
-    };
+    });
     lastActiveHabitId = state.habits[0]?.id || null;
     saveState(true);
   }
@@ -1821,7 +2641,7 @@
     const root = document.getElementById("modal-root");
     root.innerHTML = `
       <div class="sheet-backdrop" id="sheet-bg">
-        <div class="sheet">
+        <div class="sheet" onclick="event.stopPropagation()">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
             <span class="sheet-title">Import backup</span>
@@ -1836,25 +2656,23 @@
         </div>
       </div>
     `;
-    const close = () => { root.innerHTML = ""; };
-    document.getElementById("sheet-bg").addEventListener("click", (e) => { if (e.target.id === "sheet-bg") close(); });
-    document.getElementById("import-file-input").addEventListener("change", async (e) => {
+    document.getElementById("sheet-bg").onclick = closeModal;
+    document.getElementById("import-file-input").onchange = async (e) => {
       const f = e.target.files?.[0];
-      if (!f) return;
-      document.getElementById("import-json-text").value = await f.text();
-    });
-    document.getElementById("btn-do-import").addEventListener("click", () => {
+      if (f) document.getElementById("import-json-text").value = await f.text();
+    };
+    document.getElementById("btn-do-import").onclick = () => {
       const raw = document.getElementById("import-json-text").value.trim();
       if (!raw) return;
       try {
         importBackupJson(raw);
-        close();
+        closeModal();
         showToast("Backup restored cleanly.");
         render();
       } catch (err) {
         showToast(err?.message || "Invalid JSON backup.");
       }
-    });
+    };
   }
 
   function render() {
@@ -1877,13 +2695,11 @@
           ? lastActiveHabitId
           : state.habits[0]?.id) || null;
       let rightHtml = "";
-      if (route.name === "settings") {
-        rightHtml = renderSettings();
-      } else if (route.name === "stats" && route.habitId) {
-        rightHtml = renderStats(route.habitId);
-      } else if (route.name === "chat" && route.habitId) {
-        rightHtml = renderChat(route.habitId);
-      } else if (defaultHabitId) {
+      if (route.name === "settings") rightHtml = renderSettings();
+      else if (route.name === "archive") rightHtml = renderArchive();
+      else if (route.name === "stats" && route.habitId) rightHtml = renderStats(route.habitId);
+      else if (route.name === "chat" && route.habitId) rightHtml = renderChat(route.habitId);
+      else if (defaultHabitId) {
         route = { name: "chat", habitId: defaultHabitId };
         lastActiveHabitId = defaultHabitId;
         rightHtml = renderChat(defaultHabitId);
@@ -1903,6 +2719,7 @@
       else if (route.name === "chat") app.innerHTML = renderChat(route.habitId);
       else if (route.name === "stats") app.innerHTML = renderStats(route.habitId);
       else if (route.name === "settings") app.innerHTML = renderSettings();
+      else if (route.name === "archive") app.innerHTML = renderArchive();
       else if (route.name === "wrapped") app.innerHTML = renderWrapped();
     }
     bindEvents();
@@ -1918,20 +2735,9 @@
   }
 
   function bindEvents() {
-    // Home events
-    document.getElementById("btn-theme")?.addEventListener("click", () => {
-      theme = theme === "dark" ? "light" : "dark";
-      localStorage.setItem(THEME_KEY, theme);
-      render();
-    });
-    document.getElementById("btn-settings")?.addEventListener("click", () => {
-      route = { name: "settings" };
-      render();
-    });
-    document.getElementById("btn-wrapped")?.addEventListener("click", () => {
-      route = { name: "wrapped" };
-      render();
-    });
+    document.getElementById("btn-home-signin")?.addEventListener("click", () => openAuthSheet());
+    document.getElementById("btn-settings")?.addEventListener("click", () => { route = { name: "settings" }; render(); });
+    document.getElementById("btn-wrapped")?.addEventListener("click", () => { route = { name: "wrapped" }; render(); });
     document.getElementById("btn-add-chat")?.addEventListener("click", () => openChatEditor(null));
     document.querySelectorAll("[data-open-chat]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -1952,26 +2758,17 @@
     });
 
     // Chat events
-    document.getElementById("btn-back")?.addEventListener("click", () => {
-      route = { name: "home" };
-      render();
-    });
+    document.getElementById("btn-back")?.addEventListener("click", () => { route = { name: "home" }; render(); });
     document.getElementById("btn-chat-stats")?.addEventListener("click", () => {
       statsWeekOffset = 0;
       route = { name: "stats", habitId: route.habitId };
       render();
     });
     document.querySelectorAll("[data-sw]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        chatTab = btn.dataset.sw;
-        render();
-      });
+      btn.addEventListener("click", () => { chatTab = btn.dataset.sw; render(); });
     });
     document.querySelectorAll("[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        selectedPresetByHabit[route.habitId] = Number(btn.dataset.preset);
-        render();
-      });
+      btn.addEventListener("click", () => { selectedPresetByHabit[route.habitId] = Number(btn.dataset.preset); render(); });
     });
     document.getElementById("btn-pick-bn")?.addEventListener("click", () => {
       const h = state.habits.find((x) => x.id === route.habitId);
@@ -1996,6 +2793,10 @@
       });
     });
     document.getElementById("btn-add-bn")?.addEventListener("click", () => openBottleneckEditor(route.habitId));
+    document.getElementById("btn-invite-bn")?.addEventListener("click", () => {
+      const h = state.habits.find((x) => x.id === route.habitId);
+      if (h) openCreateInviteSheet(h);
+    });
     document.querySelectorAll("[data-toggle-bn]").forEach((el) => {
       el.addEventListener("click", () => {
         const id = el.dataset.toggleBn;
@@ -2003,6 +2804,51 @@
         else expandedBnIds.add(id);
         render();
       });
+    });
+    document.querySelectorAll("[data-edit-bn]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const bn = state.bottlenecks.find((b) => b.id === el.dataset.editBn);
+        if (bn) openBottleneckEditor(route.habitId, bn);
+      });
+    });
+    document.querySelectorAll("[data-check-bn]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        const bn = state.bottlenecks.find((b) => b.id === el.dataset.checkBn);
+        const lineIdx = Number(el.dataset.checkLine);
+        if (!bn) return;
+        const lines = String(bn.solutionNotes || "").split("\n");
+        if (lineIdx < 0 || lineIdx >= lines.length) return;
+        const raw = lines[lineIdx];
+        const trimmed = raw.trimStart();
+        const indent = raw.slice(0, raw.length - trimmed.length);
+        if (trimmed.startsWith("[ ] ")) lines[lineIdx] = `${indent}[x] ${trimmed.slice(4)}`;
+        else if (trimmed.startsWith("[x] ") || trimmed.startsWith("[X] ")) lines[lineIdx] = `${indent}[ ] ${trimmed.slice(4)}`;
+        bn.solutionNotes = lines.join("\n");
+        bn.updatedAtMs = Date.now();
+        bn.notesUpdatedAtMs = bn.updatedAtMs;
+        saveState(!isMemberSharedChat(bn.habitId));
+        render();
+        if (getSharedLink(bn.habitId)) await pushSharedBottleneck(bn.habitId, bn);
+      });
+    });
+    document.querySelectorAll("[data-toggle-ms-bn]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        const bn = state.bottlenecks.find((b) => b.id === el.dataset.toggleMsBn);
+        const msId = el.dataset.toggleMsId;
+        if (!bn || !Array.isArray(bn.milestones)) return;
+        const m = bn.milestones.find((x) => x.id === msId);
+        if (!m) return;
+        m.isCompleted = !m.isCompleted;
+        m.updatedAtMs = Date.now();
+        m.completedAtMs = m.isCompleted ? Date.now() : null;
+        bn.updatedAtMs = Date.now();
+        saveState(!isMemberSharedChat(bn.habitId));
+        render();
+        if (getSharedLink(bn.habitId)) await pushSharedBottleneck(bn.habitId, bn);
+      });
+    });
+    document.querySelectorAll("[data-view-photo]").forEach((img) => {
+      img.addEventListener("click", () => openPhotoOverlay(img.dataset.viewPhoto));
     });
     document.querySelectorAll("[data-focus-bn]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2012,47 +2858,93 @@
         render();
       });
     });
-    document.querySelectorAll("[data-edit-bn]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const bn = state.bottlenecks.find((b) => b.id === btn.dataset.editBn);
-        if (bn) openBottleneckEditor(route.habitId, bn);
-      });
-    });
-    document.querySelectorAll("[data-overcome-bn]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const bn = state.bottlenecks.find((b) => b.id === btn.dataset.overcomeBn);
-        if (bn) {
-          bn.isOvercome = true;
-          bn.overcomeAtMs = Date.now();
-          bn.updatedAtMs = Date.now();
-          saveState(true);
-          showToast("Marked overcome.");
-          render();
-        }
-      });
-    });
 
     // Stats events
-    document.getElementById("btn-stats-back")?.addEventListener("click", () => {
-      route = { name: "chat", habitId: route.habitId };
-      render();
-    });
+    document.getElementById("btn-stats-back")?.addEventListener("click", () => { route = { name: "chat", habitId: route.habitId }; render(); });
     document.getElementById("btn-edit-this-chat")?.addEventListener("click", () => {
       const h = state.habits.find((x) => x.id === route.habitId);
       if (h) openChatEditor(h);
     });
+    document.getElementById("btn-stats-invite")?.addEventListener("click", () => {
+      const h = state.habits.find((x) => x.id === route.habitId);
+      if (h) openCreateInviteSheet(h);
+    });
+    document.querySelectorAll("[data-manage-member]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const h = state.habits.find((x) => x.id === route.habitId);
+        const link = getSharedLink(route.habitId);
+        const m = (link?.members || []).find((x) => x.userId === row.dataset.manageMember);
+        if (h && link && m) openManageMemberSheet(h, link, m);
+      });
+    });
+    document.getElementById("btn-leave-shared")?.addEventListener("click", async () => {
+      const link = getSharedLink(route.habitId);
+      if (!link || !auth?.token) return;
+      try {
+        await fetch(`/api/shared/spaces/${encodeURIComponent(link.spaceId)}/leave`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${auth.token}` }
+        });
+      } catch {}
+      const hid = route.habitId;
+      state.deletedHabitIds = Array.from(new Set([...(state.deletedHabitIds || []), hid]));
+      state.habits = state.habits.filter((h) => h.id !== hid);
+      state.bottlenecks = state.bottlenecks.filter((b) => b.habitId !== hid);
+      delete state.sharedLinks[hid];
+      saveState(true);
+      route = { name: "home" };
+      showToast("Left shared chat.");
+      render();
+    });
     document.getElementById("btn-wk-prev")?.addEventListener("click", () => { statsWeekOffset--; render(); });
     document.getElementById("btn-wk-next")?.addEventListener("click", () => { if (statsWeekOffset < 0) { statsWeekOffset++; render(); } });
 
-    // Settings events
-    document.getElementById("btn-settings-back")?.addEventListener("click", () => {
-      route = { name: "home" };
-      render();
+    // Archive events
+    document.getElementById("btn-archive-back")?.addEventListener("click", () => { route = { name: "settings" }; render(); });
+    document.querySelectorAll("[data-arch-restore]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const bn = state.bottlenecks.find((b) => b.id === btn.dataset.archRestore);
+        if (!bn) return;
+        const now = Date.now();
+        bn.isArchived = false;
+        bn.archivedAtMs = null;
+        bn.updatedAtMs = now;
+        bn.statusUpdatedAtMs = now;
+        saveState(true);
+        showToast("Restored bottleneck.");
+        render();
+        if (getSharedLink(bn.habitId)) await pushSharedBottleneck(bn.habitId, bn);
+      });
     });
+    document.querySelectorAll("[data-arch-delete]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.archDelete;
+        const bn = state.bottlenecks.find((b) => b.id === id);
+        if (!bn) return;
+        const link = getSharedLink(bn.habitId);
+        if (link && link.role === "admin" && auth?.token) {
+          try {
+            await fetch(
+              `/api/shared/spaces/${encodeURIComponent(link.spaceId)}/bottlenecks/${encodeURIComponent(id)}`,
+              { method: "DELETE", headers: { Authorization: `Bearer ${auth.token}` } }
+            );
+          } catch {}
+        }
+        state.deletedBottleneckIds = Array.from(new Set([...(state.deletedBottleneckIds || []), id]));
+        state.bottlenecks = state.bottlenecks.filter((b) => b.id !== id);
+        saveState(true);
+        showToast("Deleted permanently.");
+        render();
+      });
+    });
+
+    // Settings events
+    document.getElementById("btn-settings-back")?.addEventListener("click", () => { route = { name: "home" }; render(); });
     document.getElementById("btn-auth-action")?.addEventListener("click", () => {
       if (auth) {
         auth = null;
         lastSyncIso = null;
+        localDirty = false;
         localStorage.removeItem(AUTH_KEY);
         state = createFreshState();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -2063,7 +2955,7 @@
         openAuthSheet();
       }
     });
-    document.getElementById("btn-sync-now")?.addEventListener("click", () => syncWithServer(true));
+    document.getElementById("btn-sync-now")?.addEventListener("click", () => syncWithServer({ showFeedback: true, forcePush: localDirty }));
     document.querySelectorAll("[data-edit-habit]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const h = state.habits.find((x) => x.id === btn.dataset.editHabit);
@@ -2071,15 +2963,14 @@
       });
     });
     document.getElementById("btn-settings-add-chat")?.addEventListener("click", () => openChatEditor(null));
+    document.getElementById("btn-settings-join-shared")?.addEventListener("click", () => openJoinInviteSheet(""));
+    document.getElementById("btn-open-archive")?.addEventListener("click", () => { route = { name: "archive" }; render(); });
     document.getElementById("btn-export-json")?.addEventListener("click", exportBackupJson);
     document.getElementById("btn-import-json")?.addEventListener("click", openImportSheet);
     document.getElementById("btn-send-feedback")?.addEventListener("click", openFeedbackSheet);
 
     // Wrapped events
-    document.getElementById("btn-wrapped-close")?.addEventListener("click", () => {
-      route = { name: "home" };
-      render();
-    });
+    document.getElementById("btn-wrapped-close")?.addEventListener("click", () => { route = { name: "home" }; render(); });
     document.getElementById("btn-poster-theme")?.addEventListener("click", () => {
       posterDark = !posterDark;
       const scrollEl = document.getElementById("wrapped-scroll");
@@ -2090,7 +2981,7 @@
     });
     document.getElementById("btn-poster-share")?.addEventListener("click", async () => {
       const snap = buildWrappedSnapshot();
-      const text = `ZEN · Weekly Wrap-Up\n${snap.totalAllHours}h conscious time (+${snap.weekHours}h this week)\nTop: ${snap.rankedChats[0]?.name || "Focus"} · Rhythm: ${snap.dominantRhythm.label}`;
+      const text = `ZEN · Weekly Wrap-Up\n${snap.totalAllHours}h conscious time (+${snap.weekHours}h this week)`;
       if (navigator.share) {
         try { await navigator.share({ title: "Zen Weekly Wrap-Up", text }); return; } catch {}
       }
@@ -2098,13 +2989,10 @@
     });
   }
 
-  // Live 1-second ticker for running countdowns & stopwatches
+  // Live 1-second ticker
   setInterval(() => {
     const changed = reconcileTimers();
-    if (changed) {
-      render();
-      return;
-    }
+    if (changed) { render(); return; }
     if (route.name === "chat" && chatTab === "tracker") {
       const active = activeSessionFor(route.habitId);
       const el = document.getElementById("live-timer");
@@ -2121,12 +3009,10 @@
     }
   }, 1000);
 
-  // Register Service Worker for iOS/Desktop PWA offline support
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
-  // Re-render smoothly when resizing across mobile <-> desktop breakpoint
   let lastWasDesktop = isDesktop();
   window.addEventListener("resize", () => {
     const nowDesktop = isDesktop();
@@ -2136,19 +3022,33 @@
     }
   });
 
-  // Keep Web automatically synced with Android/iOS when returning to tab or periodically
+  // Auto-sync with Android/iOS when returning to tab or every 20s
   function maybeBackgroundSync() {
     if (!auth?.token || syncing || document.visibilityState === "hidden") return;
-    if (Date.now() - lastAutoSyncMs < 10000) return;
-    syncWithServer(false);
+    if (Date.now() - lastAutoSyncMs < 8000) return;
+    syncWithServer({ showFeedback: false, forcePush: localDirty });
   }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") maybeBackgroundSync();
   });
   window.addEventListener("focus", maybeBackgroundSync);
-  setInterval(maybeBackgroundSync, 30000);
+  setInterval(maybeBackgroundSync, 20000);
+
+  // Auto-open one-time invitation modal if ?invite=... is in the URL
+  function checkIncomingInviteUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("invite");
+    if (token && token.trim()) {
+      try {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState({}, "", cleanUrl);
+      } catch {}
+      setTimeout(() => openJoinInviteSheet(token.trim()), 150);
+    }
+  }
 
   reconcileTimers();
   render();
-  if (auth?.token) syncWithServer(false);
+  if (auth?.token) syncWithServer({ showFeedback: false, forcePullFirst: !localDirty });
+  checkIncomingInviteUrl();
 })();

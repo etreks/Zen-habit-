@@ -11,6 +11,7 @@ import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/default_habits.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
+import 'package:habit_chats/data/models/shared_chat.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/notification_service.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
@@ -18,6 +19,7 @@ import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/habit_info_screen.dart';
 import 'package:habit_chats/ui/widgets/bottlenecks_tab_view.dart';
 import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
+import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
 enum _ChatSection { tracker, bottlenecks }
@@ -55,6 +57,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   bool _didInitialScrollToToday = false;
   String? _selectedBottleneckId;
   String? _pinnedBottleneckId;
+  SharedChatLink? _sharedLink;
   _ChatSection _section = _ChatSection.tracker;
 
   late TextEditingController _sessionTitleController;
@@ -239,6 +242,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     final bottlenecks = await widget.db.getBottlenecksForHabit(habit.id);
     final bottleneckMinutes =
         await widget.db.getBottleneckMinutesForHabit(habit.id);
+    final sharedLink = await widget.db.getSharedChatLink(habit.id);
 
     // Always stay in sync with the persisted last-chosen default bottleneck
     final persistedDefaultId =
@@ -277,6 +281,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
           _bottleneckMinutes = bottleneckMinutes;
           _selectedBottleneckId = validSelectedId;
           _pinnedBottleneckId = validPinnedId;
+          _sharedLink = sharedLink;
         });
       }
     } else {
@@ -290,6 +295,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
           _bottleneckMinutes = bottleneckMinutes;
           _selectedBottleneckId = validSelectedId;
           _pinnedBottleneckId = validPinnedId;
+          _sharedLink = sharedLink;
         });
       }
     }
@@ -876,6 +882,34 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                   dedicatedMinutesById: _bottleneckMinutes,
                   selectedBottleneckId: _selectedBottleneckId,
                   pinnedBottleneckId: _pinnedBottleneckId,
+                  canAddBottleneck: !(_sharedLink?.isMember ?? false),
+                  canArchive: !(_sharedLink?.isMember ?? false),
+                  onInvite: (_sharedLink == null || _sharedLink!.isAdmin)
+                      ? () async {
+                          final created = await showCreateSharedInviteSheet(
+                            context: context,
+                            db: widget.db,
+                            habit: habit,
+                            activeBottlenecks: _bottlenecks
+                                .where((b) => b.isActive)
+                                .toList(),
+                            allHabitBottlenecks: _bottlenecks,
+                          );
+                          if (created != null && mounted) {
+                            await _refreshMessages();
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'One-time invite link ready to share.',
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          }
+                        }
+                      : null,
                   onTogglePin: (item, pin) async {
                     await widget.db.setPinnedBottleneckId(
                       habit.id,
@@ -891,19 +925,27 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     if (mounted) _switchSection(_ChatSection.tracker);
                   },
                   onCreate: (title, solutionNotes, photoPaths, milestones) async {
-                    await widget.db.createBottleneck(
+                    final created = await widget.db.createBottleneck(
                       habitId: habit.id,
                       title: title,
                       solutionNotes: solutionNotes,
                       photoPaths: photoPaths,
                       milestones: milestones,
                     );
+                    if (_sharedLink != null) {
+                      unawaited(
+                        _accountService.pushSharedBottleneckEdit(
+                          habitId: habit.id,
+                          bottleneck: created,
+                        ),
+                      );
+                    }
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
                     unawaited(_accountService.syncNow());
                   },
                   onUpdate: (item, title, solutionNotes, photoPaths, milestones) async {
-                    await widget.db.updateBottleneck(
+                    final updated = await widget.db.updateBottleneck(
                       habitId: habit.id,
                       bottleneckId: item.id,
                       title: title,
@@ -911,36 +953,68 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                       photoPaths: photoPaths,
                       milestones: milestones,
                     );
+                    if (updated != null && _sharedLink != null) {
+                      unawaited(
+                        _accountService.pushSharedBottleneckEdit(
+                          habitId: habit.id,
+                          bottleneck: updated,
+                        ),
+                      );
+                    }
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
                     unawaited(_accountService.syncNow());
                   },
                   onToggleMilestone: (item, milestone, completed) async {
-                    await widget.db.toggleBottleneckMilestone(
+                    final updated = await widget.db.toggleBottleneckMilestone(
                       habitId: habit.id,
                       bottleneckId: item.id,
                       milestoneId: milestone.id,
                       completed: completed,
                     );
+                    if (updated != null && _sharedLink != null) {
+                      unawaited(
+                        _accountService.pushSharedBottleneckEdit(
+                          habitId: habit.id,
+                          bottleneck: updated,
+                        ),
+                      );
+                    }
                     await _refreshMessages();
                     unawaited(_accountService.syncNow());
                   },
                   onToggleOvercome: (item, overcome) async {
-                    await widget.db.updateBottleneck(
+                    final updated = await widget.db.updateBottleneck(
                       habitId: habit.id,
                       bottleneckId: item.id,
                       isOvercome: overcome,
                     );
+                    if (updated != null && _sharedLink != null) {
+                      unawaited(
+                        _accountService.pushSharedBottleneckEdit(
+                          habitId: habit.id,
+                          bottleneck: updated,
+                        ),
+                      );
+                    }
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
-    unawaited(_accountService.syncNow());
-                                  },
+                    unawaited(_accountService.syncNow());
+                  },
                   onArchive: (item) async {
-                    await widget.db.updateBottleneck(
+                    final updated = await widget.db.updateBottleneck(
                       habitId: habit.id,
                       bottleneckId: item.id,
                       isArchived: true,
                     );
+                    if (updated != null && _sharedLink != null) {
+                      unawaited(
+                        _accountService.pushSharedBottleneckEdit(
+                          habitId: habit.id,
+                          bottleneck: updated,
+                        ),
+                      );
+                    }
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
                     unawaited(_accountService.syncNow());
