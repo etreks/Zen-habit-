@@ -25,9 +25,11 @@ import 'package:habit_chats/ui/screens/weekly_wrapped_screen.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
 import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
 import 'package:habit_chats/ui/widgets/particle_wave_glyph.dart';
+import 'package:habit_chats/ui/widgets/share_image_picker_sheet.dart';
 import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
+import 'package:intl/intl.dart';
 
 class HabitChatRowPreview {
   final Habit habit;
@@ -150,6 +152,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           context: context,
           info: info,
           updateService: _updateService,
+        );
+      }
+      return;
+    }
+    if (event.type == 'open_deadlines') {
+      await _openDeadlinesScreen();
+      return;
+    }
+    if (event.type == 'share_images' && event.photoPaths.isNotEmpty) {
+      final saved = await showShareImageToBottleneckSheet(
+        context: context,
+        db: widget.db,
+        photoPaths: event.photoPaths,
+        initialHabitId: event.habitId,
+      );
+      if (saved != null && mounted) {
+        await _loadChatRows();
+        if (!mounted) return;
+        final count = event.photoPaths.length;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Added ${count == 1 ? 'image' : '$count images'} to "${saved.bottleneck.title}".',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
       return;
@@ -503,6 +531,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       HapticFeedback.selectionClick();
       await widget.db.setObsessionHabitId(isObsession ? null : habit.id);
       await _loadChatRows();
+      unawaited(ZenWidgetService.syncFromDatabase(widget.db));
       unawaited(_syncAccountSilently());
     } else if (action == 'edit') {
       await _openEditChatSheet(habit);
@@ -517,11 +546,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.36),
       builder: (ctx) {
-        final stateLabel = snap.focusState == FocusState.particle
-            ? 'Particle — concentrated'
-            : (snap.focusState == FocusState.wave
-                ? 'Wave — scattered'
-                : 'No focus yet today');
         return ZenGlassContainer(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           blurSigma: 26,
@@ -530,80 +554,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 26),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      ParticleWaveGlyph(
-                        state: snap.focusState,
-                        color: AppBrand.isNow
-                            ? AppTheme.nowOrange
-                            : AppTheme.labelPrimary,
-                        width: 24,
-                        height: 16,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        stateLabel,
-                        style: AppBrand.isNow
-                            ? AppTheme.editorialItalic.copyWith(fontSize: 22)
-                            : AppTheme.title3,
-                      ),
-                    ],
+                  Text(
+                    _formatTotalHours(snap.todayTotalMinutes),
+                    style: AppTheme.title2.copyWith(
+                      fontFeatures: const [
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _formatTotalHours(snap.todayTotalMinutes),
-                              style: AppTheme.title2.copyWith(
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'of ${_formatDurationCompact(snap.dailyTargetMinutes)} target',
-                              style: AppTheme.caption1,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _formatDurationCompact(
-                                snap.longestObsessionStretchMinutes,
-                              ),
-                              style: AppTheme.title2.copyWith(
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              snap.obsessionHabitName != null
-                                  ? 'Deepest · ${snap.obsessionHabitName}'
-                                  : 'Deepest stretch',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTheme.caption1,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'of ${_formatDurationCompact(snap.dailyTargetMinutes)} target',
+                    style: AppTheme.caption1,
                   ),
                 ],
               ),
@@ -911,28 +878,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.end,
                                           children: [
-                                            Semantics(
-                                              label: 'Zen',
-                                              header: true,
-                                              child: Image.asset(
-                                                'assets/images/zen_wordmark.png',
-                                                key: const Key(
-                                                  'zen_title_wordmark',
+                                            Flexible(
+                                              flex: 0,
+                                              child: Semantics(
+                                                header: true,
+                                                child: Text(
+                                                  DateFormat('d MMMM')
+                                                      .format(DateTime.now()),
+                                                  key: const Key(
+                                                    'zen_title_wordmark',
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: AppTheme.title2
+                                                      .copyWith(
+                                                    fontSize: 22,
+                                                    fontWeight: FontWeight.w500,
+                                                    letterSpacing: -0.5,
+                                                    height: 1.1,
+                                                  ),
                                                 ),
-                                                height: 28,
-                                                fit: BoxFit.contain,
-                                                alignment: Alignment.centerLeft,
-                                                filterQuality:
-                                                    FilterQuality.high,
-                                                color: AppTheme.labelPrimary,
-                                                colorBlendMode: BlendMode.srcIn,
                                               ),
                                             ),
                                             const SizedBox(width: 10),
                                             Flexible(
                                               child: Padding(
                                                 padding: const EdgeInsets.only(
-                                                  bottom: 2,
+                                                  bottom: 1,
                                                 ),
                                                 child: Text(
                                                   _formatTotalHours(
@@ -1219,12 +1192,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       ),
                                       TextSpan(
                                         text: _upcomingMilestones
-                                                .first.milestone.note
-                                                .trim()
-                                                .isNotEmpty
+                                                    .first.milestone.note
+                                                    .trim()
+                                                    .isNotEmpty ||
+                                                _upcomingMilestones
+                                                    .first.milestone.hasAudio
                                             ? _upcomingMilestones
-                                                .first.milestone.note
-                                                .trim()
+                                                .first.milestone.displayLabel
                                             : _upcomingMilestones
                                                 .first.bottleneck.title,
                                         style: AppTheme.caption1.copyWith(

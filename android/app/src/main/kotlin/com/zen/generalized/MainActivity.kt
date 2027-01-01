@@ -23,16 +23,20 @@ class MainActivity : FlutterActivity() {
         private const val NATIVE_CALENDAR_CHANNEL = "com.zen.generalized/native_calendar"
         private const val APP_UPDATER_CHANNEL = "com.zen.generalized/app_updater"
         private const val APP_EVENTS_CHANNEL = "com.zen.generalized/app_events"
+        private const val VOICE_NOTES_CHANNEL = "com.zen.generalized/voice_notes"
         private const val CALENDAR_PERMISSION_REQUEST_CODE = 4401
+        private const val VOICE_PERMISSION_REQUEST_CODE = 4402
     }
 
     private var widgetChannel: MethodChannel? = null
     private var timerNotifChannel: MethodChannel? = null
     private var appEventsChannel: MethodChannel? = null
+    private var voiceNotesChannel: MethodChannel? = null
     private var pendingWidgetAction: Map<String, Any?>? = null
     private var pendingTimerNotifAction: Map<String, Any?>? = null
     private var pendingAppEvent: Map<String, Any?>? = null
     private var pendingCalendarPermissionResult: MethodChannel.Result? = null
+    private var pendingVoicePermissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +90,10 @@ class MainActivity : FlutterActivity() {
                     val args = call.arguments as? Map<String, Any?>
                     val chatsJson = args?.get("chatsJson") as? String ?: "[]"
                     val isDark = args?.get("isDark") as? Boolean ?: true
+                    val todayTotalMinutes = (args?.get("todayTotalMinutes") as? Number)?.toInt() ?: 0
+                    val dailyTargetMinutes = (args?.get("dailyTargetMinutes") as? Number)?.toInt() ?: 240
+                    val deadlinesJson = args?.get("deadlinesJson") as? String ?: "[]"
+                    val dateKey = args?.get("dateKey") as? String ?: ""
 
                     val prefs = getSharedPreferences(
                         ZenWidgetProvider.PREFS_NAME,
@@ -94,9 +102,14 @@ class MainActivity : FlutterActivity() {
                     prefs.edit()
                         .putString(ZenWidgetProvider.KEY_CHATS_JSON, chatsJson)
                         .putBoolean(ZenWidgetProvider.KEY_IS_DARK, isDark)
+                        .putInt(ZenHomeWidgets.KEY_TODAY_TOTAL_MINUTES, todayTotalMinutes)
+                        .putInt(ZenHomeWidgets.KEY_DAILY_TARGET_MINUTES, dailyTargetMinutes)
+                        .putString(ZenHomeWidgets.KEY_DEADLINES_JSON, deadlinesJson)
+                        .putString(ZenHomeWidgets.KEY_DATE_KEY, dateKey)
                         .apply()
 
-                    ZenWidgetProvider.updateAllWidgets(this)
+                    ZenHomeWidgets.updateAll(this)
+                    ZenShareShortcutsHelper.publishChatShortcuts(this, chatsJson)
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -367,6 +380,85 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val vChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            VOICE_NOTES_CHANNEL
+        )
+        voiceNotesChannel = vChannel
+        vChannel.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "hasPermission" -> {
+                        val granted = ActivityCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        result.success(granted)
+                    }
+                    "requestPermission" -> {
+                        val granted = ActivityCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            result.success(true)
+                        } else {
+                            pendingVoicePermissionResult?.success(false)
+                            pendingVoicePermissionResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                VOICE_PERMISSION_REQUEST_CODE
+                            )
+                        }
+                    }
+                    "startRecording" -> {
+                        val path = ZenVoiceHelper.startRecording(this)
+                        result.success(path)
+                    }
+                    "stopRecording" -> {
+                        result.success(ZenVoiceHelper.stopRecording())
+                    }
+                    "cancelRecording" -> {
+                        ZenVoiceHelper.cancelRecording()
+                        result.success(null)
+                    }
+                    "play" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        if (path.isEmpty()) {
+                            result.error("INVALID_PATH", "Missing audio path", null)
+                            return@setMethodCallHandler
+                        }
+                        val state = ZenVoiceHelper.play(path) {
+                            runOnUiThread {
+                                voiceNotesChannel?.invokeMethod("playbackCompleted", null)
+                            }
+                        }
+                        result.success(state)
+                    }
+                    "pause" -> result.success(ZenVoiceHelper.pause())
+                    "seekTo" -> {
+                        val posMs = (call.argument<Number>("positionMs"))?.toInt() ?: 0
+                        result.success(ZenVoiceHelper.seekTo(posMs))
+                    }
+                    "stopPlayback" -> {
+                        ZenVoiceHelper.stopPlayback()
+                        result.success(null)
+                    }
+                    "getPlaybackState" -> result.success(ZenVoiceHelper.currentPlaybackState())
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("VOICE_ERROR", e.message, null)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        ZenVoiceHelper.cancelRecording()
+        ZenVoiceHelper.stopPlayback()
+        super.onDestroy()
     }
 
     override fun onRequestPermissionsResult(
@@ -379,6 +471,13 @@ class MainActivity : FlutterActivity() {
                 grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             pendingCalendarPermissionResult?.success(granted)
             pendingCalendarPermissionResult = null
+            return
+        }
+        if (requestCode == VOICE_PERMISSION_REQUEST_CODE) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            pendingVoicePermissionResult?.success(granted)
+            pendingVoicePermissionResult = null
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -422,6 +521,12 @@ class MainActivity : FlutterActivity() {
         if (intent == null) return null
         if (intent.action == UpdateCheckReceiver.actionOpenUpdate(this)) {
             return mapOf("type" to "open_update")
+        }
+        if (intent.action == ZenHomeWidgets.actionOpenDeadlines(this)) {
+            return mapOf("type" to "open_deadlines")
+        }
+        ZenShareShortcutsHelper.extractSharedImagesEvent(this, intent)?.let {
+            return it
         }
         val data = intent.data
         if (intent.action == Intent.ACTION_VIEW && data != null) {

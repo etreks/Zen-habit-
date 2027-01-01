@@ -19,7 +19,7 @@ class BottlenecksTabView extends StatefulWidget {
   final Future<void> Function(BottleneckItem item, bool pin)? onTogglePin;
   final Future<List<BottleneckCompletedEntry>> Function(BottleneckItem item)?
       loadCompletedTrackerNotes;
-  final Future<void> Function(
+  final Future<BottleneckItem?> Function(
     String title,
     String solutionNotes,
     List<String> photoPaths,
@@ -86,6 +86,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
         : const <BottleneckCompletedEntry>[];
     if (!mounted) return;
 
+    BottleneckItem? liveItem = existing;
     final result = await Navigator.of(context).push<BottleneckPageResult>(
       CupertinoPageRoute(
         builder: (_) => BottleneckPageScreen(
@@ -95,21 +96,43 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
           canArchive: widget.canArchive,
           canFocus: existing != null,
           completedTrackerNotes: trackerNotes,
+          onAutoSave: (title, solutionNotes, photoPaths, milestones) async {
+            final cleanTitle = title.trim();
+            if (cleanTitle.isEmpty) return;
+            if (liveItem == null) {
+              liveItem = await widget.onCreate(
+                cleanTitle,
+                solutionNotes,
+                photoPaths,
+                milestones,
+              );
+            } else {
+              await widget.onUpdate(
+                liveItem!,
+                cleanTitle,
+                solutionNotes,
+                photoPaths,
+                milestones,
+              );
+            }
+          },
         ),
       ),
     );
     if (result == null) return;
-    if (result.archived && existing != null) {
-      await widget.onArchive(existing);
+    if (result.archived && liveItem != null) {
+      await widget.onArchive(liveItem!);
       return;
     }
-    if (result.setOvercome != null && existing != null) {
-      await widget.onToggleOvercome(existing, result.setOvercome!);
+    if (result.setOvercome != null && liveItem != null) {
+      await widget.onToggleOvercome(liveItem!, result.setOvercome!);
       return;
     }
-    if (result.title.trim().isNotEmpty && !result.discardChanges) {
-      if (existing == null) {
-        await widget.onCreate(
+    if (!result.alreadySaved &&
+        result.title.trim().isNotEmpty &&
+        !result.discardChanges) {
+      if (liveItem == null) {
+        liveItem = await widget.onCreate(
           result.title,
           result.solutionNotes,
           result.photoPaths,
@@ -117,7 +140,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
         );
       } else {
         await widget.onUpdate(
-          existing,
+          liveItem!,
           result.title,
           result.solutionNotes,
           result.photoPaths,
@@ -125,8 +148,8 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
         );
       }
     }
-    if (result.focusNow && existing != null) {
-      widget.onFocusNow(existing);
+    if (result.focusNow && liveItem != null) {
+      widget.onFocusNow(liveItem!);
     } else if (result.navigateToHome) {
       widget.onReturnHome?.call();
     } else if (result.switchToTracker) {
@@ -312,13 +335,13 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                           active[i].title,
                           style: AppBrand.isNow
                               ? AppTheme.editorialItalic.copyWith(
-                                  fontSize: 30,
+                                  fontSize: 26,
                                   height: 1.2,
                                 )
                               : AppTheme.title2.copyWith(
-                                  fontSize: 24,
+                                  fontSize: 20,
                                   fontWeight: FontWeight.w500,
-                                  letterSpacing: -0.55,
+                                  letterSpacing: -0.4,
                                   height: 1.28,
                                 ),
                         ),
@@ -332,6 +355,28 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                           color: widget.accentColor,
                         ),
                       ],
+                      const SizedBox(width: 12),
+                      Builder(
+                        builder: (_) {
+                          final mins =
+                              widget.dedicatedMinutesById[active[i].id] ?? 0;
+                          return Text(
+                            BottleneckItem.formatDedicatedTime(mins),
+                            key: Key('bottleneck_time_${active[i].id}'),
+                            style: AppTheme.caption1.copyWith(
+                              fontSize: 13.5,
+                              fontWeight:
+                                  mins > 0 ? FontWeight.w500 : FontWeight.w400,
+                              color: mins > 0
+                                  ? AppTheme.labelPrimary
+                                  : AppTheme.labelTertiary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ),

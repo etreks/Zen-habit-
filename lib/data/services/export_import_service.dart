@@ -313,6 +313,18 @@ class ExportImportService {
         .length;
     final exportedLocalDate = _toLocalDateKey(now);
 
+    final aiAnalysisContext = _buildAiAnalysisContext(
+      now: now,
+      exportedLocalDate: exportedLocalDate,
+      habitsList: habitsList,
+      sessionsList: sessionsList,
+      blocksList: blocksList,
+      repLogsList: repLogsList,
+      settingsMap: settingsMap,
+      earliestDate: earliestDate,
+      latestDate: latestDate,
+    );
+
     final payload = <String, dynamic>{
       'exportVersion': currentExportVersion,
       'schemaVersion': db.schemaVersion,
@@ -327,6 +339,7 @@ class ExportImportService {
         'repLogs': repLogsList.length,
         'bottlenecks': bottleneckCount,
       },
+      'aiAnalysisContext': aiAnalysisContext,
       'habits': habitsList
           .map((h) => {
                 'id': h.id,
@@ -416,6 +429,654 @@ class ExportImportService {
       sessionCount: sessionsList.length,
       bottleneckCount: bottleneckCount,
     );
+  }
+
+  static String _formatLocalDateTime(int epochMs) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(epochMs).toLocal();
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $hh:$mm';
+  }
+
+  static String _formatTimeHHMM(int epochMs) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(epochMs).toLocal();
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  static String _dayOfWeekName(DateTime dt) {
+    const names = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    return names[(dt.weekday - 1).clamp(0, 6)];
+  }
+
+  static String _weekStartKey(String dateKey) {
+    final parts = dateKey.split('-');
+    if (parts.length != 3) return dateKey;
+    final y = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final d = int.tryParse(parts[2]);
+    if (y == null || m == null || d == null) return dateKey;
+    final dt = DateTime(y, m, d);
+    final monday = dt.subtract(Duration(days: dt.weekday - 1));
+    return _toLocalDateKey(monday);
+  }
+
+  static double _round1(num v) => double.parse(v.toStringAsFixed(1));
+
+  /// Builds a rich, self-documenting personal analytics and context section
+  /// designed so any AI assistant can read the exported JSON and immediately
+  /// understand the user's chats, bottlenecks, notes, checklists, deadlines,
+  /// daily focus blocks, habits, concentration patterns, and trends.
+  static Map<String, dynamic> _buildAiAnalysisContext({
+    required DateTime now,
+    required String exportedLocalDate,
+    required List<Habit> habitsList,
+    required List<Session> sessionsList,
+    required List<SessionBlock> blocksList,
+    required List<RepLog> repLogsList,
+    required Map<String, String> settingsMap,
+    required String? earliestDate,
+    required String? latestDate,
+  }) {
+    final dailyTargetMinutes =
+        int.tryParse(settingsMap['daily_zen_target_minutes'] ?? '') ?? 240;
+    final obsessionHabitId = settingsMap['obsession_habit_id'] ?? '';
+    final habitById = {for (final h in habitsList) h.id: h};
+
+    // Parse all bottlenecks (active, overcome, archived)
+    final allBottlenecks = <BottleneckItem>[];
+    final bnById = <String, BottleneckItem>{};
+    for (final entry in settingsMap.entries) {
+      if (!entry.key.startsWith('bottleneck:')) continue;
+      final parsed = BottleneckItem.tryParse(entry.value);
+      if (parsed != null) {
+        allBottlenecks.add(parsed);
+        bnById[parsed.id] = parsed;
+      }
+    }
+
+    // Parse pinned bottlenecks per habit
+    final pinnedBnByHabit = <String, String>{};
+    for (final entry in settingsMap.entries) {
+      if (entry.key.startsWith('pinned_bottleneck:') &&
+          entry.value.trim().isNotEmpty) {
+        pinnedBnByHabit[entry.key.substring('pinned_bottleneck:'.length)] =
+            entry.value.trim();
+      }
+    }
+
+    // Parse session -> bottleneck links and explicit session notes
+    final sessionBnLink = <String, String>{};
+    final sessionNotesRaw = <String, String>{};
+    final sessionNoteAt = <String, int>{};
+    for (final entry in settingsMap.entries) {
+      if (entry.key.startsWith('session_bottleneck:') &&
+          entry.value.trim().isNotEmpty) {
+        sessionBnLink[entry.key.substring('session_bottleneck:'.length)] =
+            entry.value.trim();
+      } else if (entry.key.startsWith('session_bn_note:') &&
+          entry.value.trim().isNotEmpty) {
+        sessionNotesRaw[entry.key.substring('session_bn_note:'.length)] =
+            entry.value.trim();
+      } else if (entry.key.startsWith('session_bn_note_at:')) {
+        final ts = int.tryParse(entry.value.trim());
+        if (ts != null && ts > 0) {
+          sessionNoteAt[entry.key.substring('session_bn_note_at:'.length)] = ts;
+        }
+      }
+    }
+
+    String? resolveExplicitSessionNote(Session s) {
+      final raw = sessionNotesRaw[s.id];
+      if (raw != null && raw.isNotEmpty) {
+        if (sessionNoteAt.containsKey(s.id)) return raw;
+        final bnId = sessionBnLink[s.id];
+        final bn = bnId != null ? bnById[bnId] : null;
+        final bnNotes = bn?.solutionNotes.trim() ?? '';
+        if (bnNotes.isEmpty || raw != bnNotes) return raw;
+      }
+      final colNote = s.notes?.trim();
+      if (colNote != null && colNote.isNotEmpty) return colNote;
+      return null;
+    }
+
+    // Date windows
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final last7Keys = <String>{
+      for (int i = 0; i < 7; i++)
+        _toLocalDateKey(todayDate.subtract(Duration(days: i))),
+    };
+    final last30Keys = <String>{
+      for (int i = 0; i < 30; i++)
+        _toLocalDateKey(todayDate.subtract(Duration(days: i))),
+    };
+    final thisMonthPrefix =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-';
+
+    // Aggregate global, per-chat, per-bottleneck, per-day, per-week, per-hour stats
+    int allTimeTotalMinutes = 0;
+    int last7TotalMinutes = 0;
+    int last30TotalMinutes = 0;
+    final minutesByHour = List<int>.filled(24, 0);
+    final minutesByChatAll = <String, int>{};
+    final minutesByChat7 = <String, int>{};
+    final minutesByChat30 = <String, int>{};
+    final minutesByBn = <String, int>{};
+    final sessionsByChat = <String, List<Session>>{};
+    final sessionsByDay = <String, List<Session>>{};
+    final minutesByDayTotal = <String, int>{};
+    final minutesByDayAndChat = <String, Map<String, int>>{};
+    final activeDaysByChat = <String, Set<String>>{};
+    final minutesByWeekTotal = <String, int>{};
+    final minutesByWeekChat = <String, Map<String, int>>{};
+    final activeDaysByWeek = <String, Set<String>>{};
+
+    for (final s in sessionsList) {
+      final mins = s.totalMinutes;
+      allTimeTotalMinutes += mins;
+      final dKey = s.localDate.trim();
+      final hName = habitById[s.habitId]?.name ?? s.habitId;
+
+      if (last7Keys.contains(dKey)) {
+        last7TotalMinutes += mins;
+        minutesByChat7[s.habitId] = (minutesByChat7[s.habitId] ?? 0) + mins;
+      }
+      if (last30Keys.contains(dKey)) {
+        last30TotalMinutes += mins;
+        minutesByChat30[s.habitId] = (minutesByChat30[s.habitId] ?? 0) + mins;
+      }
+
+      minutesByChatAll[s.habitId] = (minutesByChatAll[s.habitId] ?? 0) + mins;
+      sessionsByChat.putIfAbsent(s.habitId, () => <Session>[]).add(s);
+
+      final linkedBnId = sessionBnLink[s.id];
+      if (linkedBnId != null) {
+        minutesByBn[linkedBnId] = (minutesByBn[linkedBnId] ?? 0) + mins;
+      }
+
+      if (dKey.isNotEmpty) {
+        sessionsByDay.putIfAbsent(dKey, () => <Session>[]).add(s);
+        minutesByDayTotal[dKey] = (minutesByDayTotal[dKey] ?? 0) + mins;
+        final dayChatMap =
+            minutesByDayAndChat.putIfAbsent(dKey, () => <String, int>{});
+        dayChatMap[hName] = (dayChatMap[hName] ?? 0) + mins;
+        if (mins > 0) {
+          activeDaysByChat
+              .putIfAbsent(s.habitId, () => <String>{})
+              .add(dKey);
+        }
+
+        final wKey = _weekStartKey(dKey);
+        minutesByWeekTotal[wKey] = (minutesByWeekTotal[wKey] ?? 0) + mins;
+        final wkChatMap =
+            minutesByWeekChat.putIfAbsent(wKey, () => <String, int>{});
+        wkChatMap[hName] = (wkChatMap[hName] ?? 0) + mins;
+        if (mins > 0) {
+          activeDaysByWeek.putIfAbsent(wKey, () => <String>{}).add(dKey);
+        }
+      }
+
+      final startDt = DateTime.fromMillisecondsSinceEpoch(s.startedAt).toLocal();
+      minutesByHour[startDt.hour] += mins;
+    }
+
+    int morningMins = 0;
+    int afternoonMins = 0;
+    int eveningMins = 0;
+    int nightMins = 0;
+    int peakHour = 0;
+    int peakHourMins = -1;
+    for (int h = 0; h < 24; h++) {
+      final m = minutesByHour[h];
+      if (m > peakHourMins) {
+        peakHourMins = m;
+        peakHour = h;
+      }
+      if (h >= 5 && h < 12) {
+        morningMins += m;
+      } else if (h >= 12 && h < 17) {
+        afternoonMins += m;
+      } else if (h >= 17 && h < 22) {
+        eveningMins += m;
+      } else {
+        nightMins += m;
+      }
+    }
+    String dominantWindow = 'Evening (17:00–22:00)';
+    int maxWindow = eveningMins;
+    if (morningMins > maxWindow) {
+      maxWindow = morningMins;
+      dominantWindow = 'Morning (05:00–12:00)';
+    }
+    if (afternoonMins > maxWindow) {
+      maxWindow = afternoonMins;
+      dominantWindow = 'Afternoon (12:00–17:00)';
+    }
+    if (nightMins > maxWindow) {
+      dominantWindow = 'Night (22:00–05:00)';
+    }
+
+    // Top chat concentration share
+    String? topChatAllId;
+    int topChatAllMins = 0;
+    minutesByChatAll.forEach((hid, m) {
+      if (m > topChatAllMins) {
+        topChatAllMins = m;
+        topChatAllId = hid;
+      }
+    });
+    String? topChat7Id;
+    int topChat7Mins = 0;
+    minutesByChat7.forEach((hid, m) {
+      if (m > topChat7Mins) {
+        topChat7Mins = m;
+        topChat7Id = hid;
+      }
+    });
+
+    int daysHitTargetLast30 = 0;
+    for (final k in last30Keys) {
+      if ((minutesByDayTotal[k] ?? 0) >= dailyTargetMinutes) {
+        daysHitTargetLast30++;
+      }
+    }
+
+    // Helper: compute streaks for a set of date keys
+    ({int current, int longest}) computeStreaks(Set<String> dateKeys) {
+      if (dateKeys.isEmpty) return (current: 0, longest: 0);
+      final sorted = dateKeys.toList()..sort();
+      int longest = 1;
+      int run = 1;
+      DateTime? prev;
+      for (final k in sorted) {
+        final parts = k.split('-');
+        if (parts.length != 3) continue;
+        final dt = DateTime(
+          int.parse(parts[0]),
+          int.parse(parts[1]),
+          int.parse(parts[2]),
+        );
+        if (prev != null) {
+          final diff = dt.difference(prev).inDays;
+          if (diff == 1) {
+            run++;
+            if (run > longest) longest = run;
+          } else if (diff > 1) {
+            run = 1;
+          }
+        }
+        prev = dt;
+      }
+      int current = 0;
+      DateTime cursor = todayDate;
+      if (!dateKeys.contains(_toLocalDateKey(cursor))) {
+        cursor = cursor.subtract(const Duration(days: 1));
+      }
+      while (dateKeys.contains(_toLocalDateKey(cursor))) {
+        current++;
+        cursor = cursor.subtract(const Duration(days: 1));
+      }
+      return (current: current, longest: longest);
+    }
+
+    // Deadlines overview collectors
+    final overdueDeadlines = <Map<String, dynamic>>[];
+    final dueTodayDeadlines = <Map<String, dynamic>>[];
+    final upcomingDeadlines = <Map<String, dynamic>>[];
+    int completedDeadlinesCount = 0;
+
+    // Build rich per-chat profiles
+    final chatsDetailed = <Map<String, dynamic>>[];
+    for (final h in habitsList) {
+      final hSessions = sessionsByChat[h.id] ?? const <Session>[];
+      final hDays = activeDaysByChat[h.id] ?? const <String>{};
+      final streaks = computeStreaks(hDays);
+      final hAllMins = minutesByChatAll[h.id] ?? 0;
+      final h7Mins = minutesByChat7[h.id] ?? 0;
+      final h30Mins = minutesByChat30[h.id] ?? 0;
+      final activeDaysThisMonth =
+          hDays.where((d) => d.startsWith(thisMonthPrefix)).length;
+
+      int goalHitDays30 = 0;
+      if (h.goal > 0) {
+        final byDay = <String, int>{};
+        for (final s in hSessions) {
+          if (last30Keys.contains(s.localDate)) {
+            byDay[s.localDate] = (byDay[s.localDate] ?? 0) + s.totalMinutes;
+          }
+        }
+        for (final v in byDay.values) {
+          if (v >= h.goal) goalHitDays30++;
+        }
+      }
+
+      final pinnedBnId = pinnedBnByHabit[h.id];
+      final hBottlenecks =
+          allBottlenecks.where((b) => b.habitId == h.id).toList()
+            ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+
+      final bottlenecksJson = hBottlenecks.map((b) {
+        final proseLines = <String>[];
+        final checklistItems = <Map<String, dynamic>>[];
+        final voiceNotes = <Map<String, dynamic>>[];
+        for (final line in b.solutionNotes.split('\n')) {
+          final tr = line.trimLeft();
+          final voice = BottleneckVoiceMarker.tryParseLine(line);
+          if (voice != null) {
+            voiceNotes.add({
+              'durationSec': voice.durationSec,
+              'path': voice.path,
+            });
+          } else if (tr.startsWith('[ ] ')) {
+            checklistItems.add({'text': tr.substring(4), 'done': false});
+          } else if (tr.startsWith('[x] ') || tr.startsWith('[X] ')) {
+            checklistItems.add({'text': tr.substring(4), 'done': true});
+          } else if (line.trim().isNotEmpty) {
+            proseLines.add(line);
+          }
+        }
+        final doneChecklist =
+            checklistItems.where((c) => c['done'] == true).length;
+
+        final deadlinesJson = b.milestones.map((m) {
+          final daysLeft = m.daysUntilDue(now: now);
+          if (m.isCompleted) {
+            completedDeadlinesCount++;
+          } else {
+            final summaryRow = {
+              'chatName': h.name,
+              'bottleneckTitle': b.title,
+              'note': m.displayLabel,
+              'dueDate': m.dueDateKey,
+              'daysUntilDue': daysLeft,
+              if (m.hasAudio) 'hasVoiceNote': true,
+            };
+            if (daysLeft < 0) {
+              overdueDeadlines.add(summaryRow);
+            } else if (daysLeft == 0) {
+              dueTodayDeadlines.add(summaryRow);
+            } else {
+              upcomingDeadlines.add(summaryRow);
+            }
+          }
+          return {
+            'id': m.id,
+            'note': m.note,
+            'dueDate': m.dueDateKey,
+            'isCompleted': m.isCompleted,
+            'daysUntilDue': m.isCompleted ? null : daysLeft,
+            'isOverdue': !m.isCompleted && daysLeft < 0,
+            if (m.hasAudio) 'hasVoiceNote': true,
+            if (m.audioDurationSec != null)
+              'voiceDurationSec': m.audioDurationSec,
+            if (m.completedAtMs != null)
+              'completedAtLocal': _formatLocalDateTime(m.completedAtMs!),
+          };
+        }).toList();
+
+        final bnMins = minutesByBn[b.id] ?? 0;
+        final status = b.isArchived
+            ? 'archived'
+            : (b.isOvercome ? 'overcome' : 'active');
+        return {
+          'id': b.id,
+          'title': b.title,
+          'status': status,
+          'isPinned': pinnedBnId == b.id,
+          'dedicatedMinutes': bnMins,
+          'dedicatedHours': _round1(bnMins / 60.0),
+          'notesProse': proseLines.join('\n'),
+          'voiceNotesCount': voiceNotes.length,
+          if (voiceNotes.isNotEmpty) 'voiceNotes': voiceNotes,
+          'checklist': {
+            'total': checklistItems.length,
+            'completed': doneChecklist,
+            'pending': checklistItems.length - doneChecklist,
+            'items': checklistItems,
+          },
+          'deadlines': deadlinesJson,
+          'photoCount': b.photoPaths.length,
+          if (b.lastEditedBy != null && b.lastEditedBy!.isNotEmpty)
+            'lastEditedBy': b.lastEditedBy,
+          'createdAtLocal': _formatLocalDateTime(b.createdAtMs),
+          'updatedAtLocal': _formatLocalDateTime(b.updatedAtMs),
+        };
+      }).toList();
+
+      final chatSessionsJson = hSessions.map((s) {
+        final bnId = sessionBnLink[s.id];
+        final bn = bnId != null ? bnById[bnId] : null;
+        final note = resolveExplicitSessionNote(s);
+        return {
+          'id': s.id,
+          'localDate': s.localDate,
+          'startedAtLocal': _formatLocalDateTime(s.startedAt),
+          if (s.endedAt != null) 'endedAtLocal': _formatLocalDateTime(s.endedAt!),
+          'durationMinutes': s.totalMinutes,
+          'blockCount': s.blockCount,
+          'mode': s.isStopwatch ? 'stopwatch' : 'timed',
+          'status': s.status,
+          'title': s.title,
+          if (bn != null) 'bottleneckTitle': bn.title,
+          if (note != null) 'sessionNote': note,
+        };
+      }).toList();
+
+      final hRepLogs = repLogsList.where((r) => r.habitId == h.id).toList();
+
+      chatsDetailed.add({
+        'id': h.id,
+        'name': h.name,
+        'bio': h.purpose,
+        'type': h.type,
+        'dailyGoal': h.goal,
+        'goalUnit': h.goalUnit,
+        'isPrimaryObsession': h.id == obsessionHabitId,
+        'isArchived': h.isArchived,
+        'createdAtLocal': _formatLocalDateTime(h.createdAt),
+        'stats': {
+          'allTimeMinutes': hAllMins,
+          'allTimeHours': _round1(hAllMins / 60.0),
+          'last7DaysMinutes': h7Mins,
+          'last30DaysMinutes': h30Mins,
+          'sessionCount': hSessions.length,
+          'averageSessionMinutes':
+              hSessions.isEmpty ? 0 : _round1(hAllMins / hSessions.length),
+          'activeDaysTotal': hDays.length,
+          'activeDaysThisMonth': activeDaysThisMonth,
+          'currentStreakDays': streaks.current,
+          'longestStreakDays': streaks.longest,
+          'dailyGoalHitDaysLast30': goalHitDays30,
+          'dailyGoalHitRateLast30Pct': _round1((goalHitDays30 / 30.0) * 100.0),
+        },
+        'bottlenecks': bottlenecksJson,
+        'sessions': chatSessionsJson,
+        if (hRepLogs.isNotEmpty)
+          'repLogs': hRepLogs
+              .map((r) => {
+                    'localDate': r.localDate,
+                    'loggedAtLocal': _formatLocalDateTime(r.loggedAt),
+                    'reps': r.reps,
+                    if (r.notes != null && r.notes!.trim().isNotEmpty)
+                      'notes': r.notes!.trim(),
+                  })
+              .toList(),
+      });
+    }
+
+    // Build chronological daily ledger (newest first)
+    final sortedDays = sessionsByDay.keys.toList()
+      ..sort((a, b) => b.compareTo(a));
+    final dailyLedger = sortedDays.map((dKey) {
+      final daySessions = [...(sessionsByDay[dKey] ?? const <Session>[])]
+        ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+      final totalMins = minutesByDayTotal[dKey] ?? 0;
+      String dow = '';
+      final parts = dKey.split('-');
+      if (parts.length == 3) {
+        final y = int.tryParse(parts[0]);
+        final m = int.tryParse(parts[1]);
+        final d = int.tryParse(parts[2]);
+        if (y != null && m != null && d != null) {
+          dow = _dayOfWeekName(DateTime(y, m, d));
+        }
+      }
+      return {
+        'date': dKey,
+        'dayOfWeek': dow,
+        'totalMinutes': totalMins,
+        'totalHours': _round1(totalMins / 60.0),
+        'hitDailyTarget': totalMins >= dailyTargetMinutes,
+        'sessionCount': daySessions.length,
+        'minutesByChat': minutesByDayAndChat[dKey] ?? const <String, int>{},
+        'sessions': daySessions.map((s) {
+          final hName = habitById[s.habitId]?.name ?? s.habitId;
+          final note = resolveExplicitSessionNote(s);
+          return {
+            'startTime': _formatTimeHHMM(s.startedAt),
+            'chat': hName,
+            'title': s.title,
+            'durationMinutes': s.totalMinutes,
+            if (note != null) 'note': note,
+          };
+        }).toList(),
+      };
+    }).toList();
+
+    // Build weekly trends (newest first)
+    final sortedWeeks = minutesByWeekTotal.keys.toList()
+      ..sort((a, b) => b.compareTo(a));
+    final weeklyTrends = sortedWeeks.map((wKey) {
+      final totalMins = minutesByWeekTotal[wKey] ?? 0;
+      final chatMap = minutesByWeekChat[wKey] ?? const <String, int>{};
+      String? topName;
+      int topMins = 0;
+      chatMap.forEach((name, m) {
+        if (m > topMins) {
+          topMins = m;
+          topName = name;
+        }
+      });
+      return {
+        'weekStartMonday': wKey,
+        'totalMinutes': totalMins,
+        'totalHours': _round1(totalMins / 60.0),
+        'activeDays': activeDaysByWeek[wKey]?.length ?? 0,
+        'topChat': topName,
+        'topChatSharePct':
+            totalMins > 0 ? _round1((topMins / totalMins) * 100.0) : 0.0,
+        'minutesByChat': chatMap,
+      };
+    }).toList();
+
+    overdueDeadlines.sort(
+      (a, b) => (a['dueDate'] as String).compareTo(b['dueDate'] as String),
+    );
+    upcomingDeadlines.sort(
+      (a, b) => (a['dueDate'] as String).compareTo(b['dueDate'] as String),
+    );
+
+    final tzOffset = now.timeZoneOffset;
+    final tzSign = tzOffset.isNegative ? '-' : '+';
+    final tzH = tzOffset.inHours.abs().toString().padLeft(2, '0');
+    final tzM = (tzOffset.inMinutes.abs() % 60).toString().padLeft(2, '0');
+
+    return {
+      'aboutZen': {
+        'description':
+            'Complete personal focus, habit, bottleneck, note, deadline, and time-tracking export from Zen. Structured for direct AI coaching, deep self-reflection, and behavioral analysis.',
+        'glossary': {
+          'chat':
+              'A core life pillar or domain (e.g., Leverage & Success, Study, Exercise, Reading) with its own daily goal in minutes.',
+          'primaryObsession':
+              'The single chat where the user intends to concentrate asymmetric deep work rather than spreading effort thin.',
+          'bottleneck':
+              'A specific high-leverage project, skill, or obstacle inside a chat, containing freeform notes, checklists, and dated deadlines.',
+          'session':
+              'A recorded focus block (timed or stopwatch) logged under a chat and optionally a specific bottleneck, with optional explicit tracker notes.',
+          'dailyZenTargetMinutes':
+              'The user\'s total daily focus target across all chats (default 240 min = 4 hours).',
+        },
+        'suggestedAiAnalysisAngles': [
+          'Evaluate asymmetric concentration vs scattered effort across chats and weeks.',
+          'Identify bottlenecks receiving high hours vs bottlenecks with overdue deadlines or zero recent momentum.',
+          'Analyze circadian focus peaks, session lengths, and streak vs slump patterns in dailyLedger and weeklyTrends.',
+          'Cross-reference written bottleneck notes, unfinished checklists, and explicit session notes to suggest highest-leverage next steps.',
+        ],
+      },
+      'profileOverview': {
+        'exportedAtLocal': _formatLocalDateTime(now.millisecondsSinceEpoch),
+        'exportedLocalDate': exportedLocalDate,
+        'timezoneOffset': '$tzSign$tzH:$tzM',
+        'dailyZenTargetMinutes': dailyTargetMinutes,
+        'primaryObsessionChat': obsessionHabitId.isNotEmpty
+            ? (habitById[obsessionHabitId]?.name ?? obsessionHabitId)
+            : null,
+        'allTimeTotalMinutes': allTimeTotalMinutes,
+        'allTimeTotalHours': _round1(allTimeTotalMinutes / 60.0),
+        'totalFocusSessions': sessionsList.length,
+        'totalFocusBlocks': blocksList.length,
+        'totalActiveDays': minutesByDayTotal.values.where((v) => v > 0).length,
+        'firstActivityDate': earliestDate,
+        'lastActivityDate': latestDate,
+        'last7DaysTotalMinutes': last7TotalMinutes,
+        'last7DaysTotalHours': _round1(last7TotalMinutes / 60.0),
+        'last30DaysTotalMinutes': last30TotalMinutes,
+        'last30DaysTotalHours': _round1(last30TotalMinutes / 60.0),
+        'averageDailyMinutesLast30Days': _round1(last30TotalMinutes / 30.0),
+        'daysHittingDailyTargetLast30Days': daysHitTargetLast30,
+        'asymmetricConcentration': {
+          'allTimeTopChat':
+              topChatAllId != null ? habitById[topChatAllId]?.name : null,
+          'allTimeTopChatSharePct': allTimeTotalMinutes > 0
+              ? _round1((topChatAllMins / allTimeTotalMinutes) * 100.0)
+              : 0.0,
+          'last7DaysTopChat':
+              topChat7Id != null ? habitById[topChat7Id]?.name : null,
+          'last7DaysTopChatSharePct': last7TotalMinutes > 0
+              ? _round1((topChat7Mins / last7TotalMinutes) * 100.0)
+              : 0.0,
+        },
+        'circadianRhythm': {
+          'dominantWindow': dominantWindow,
+          'peakHourOfDay': peakHour,
+          'minutesByTimeOfDay': {
+            'morning_05_12': morningMins,
+            'afternoon_12_17': afternoonMins,
+            'evening_17_22': eveningMins,
+            'night_22_05': nightMins,
+          },
+          'minutesByHour0To23': {
+            for (int h = 0; h < 24; h++)
+              '${h.toString().padLeft(2, '0')}:00': minutesByHour[h],
+          },
+        },
+      },
+      'deadlinesOverview': {
+        'overdueCount': overdueDeadlines.length,
+        'dueTodayCount': dueTodayDeadlines.length,
+        'upcomingCount': upcomingDeadlines.length,
+        'completedCount': completedDeadlinesCount,
+        'overdue': overdueDeadlines,
+        'dueToday': dueTodayDeadlines,
+        'upcoming': upcomingDeadlines,
+      },
+      'chats': chatsDetailed,
+      'weeklyTrends': weeklyTrends,
+      'dailyLedger': dailyLedger,
+    };
   }
 
   /// Exports all database tables to a structured JSON string including

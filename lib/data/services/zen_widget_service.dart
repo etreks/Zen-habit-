@@ -85,14 +85,24 @@ class ZenWidgetService {
     try {
       final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
       final topHabits = await db.getTopLevelHabits();
+      final obsessionId = await db.getObsessionHabitId();
       final timedHabits = topHabits.where((h) => h.type == 'timed').toList();
+      if (obsessionId != null && obsessionId.isNotEmpty) {
+        final idx = timedHabits.indexWhere((h) => h.id == obsessionId);
+        if (idx > 0) {
+          final obs = timedHabits.removeAt(idx);
+          timedHabits.insert(0, obs);
+        }
+      }
 
       final chatSnapshots = <Map<String, dynamic>>[];
+      int todayTotalAllMinutes = 0;
       for (final habit in timedHabits) {
         final sessions = await db.getSessionsForHabit(habit.id);
         final todayTotal = sessions
             .where((s) => s.localDate == todayKey)
             .fold<int>(0, (sum, s) => sum + s.totalMinutes);
+        todayTotalAllMinutes += todayTotal;
         final active = await db.getActiveOrKeepGoingSession(habit.id);
         final defaultBottleneck =
             await db.getDefaultBottleneckForHabit(habit.id);
@@ -105,6 +115,7 @@ class ZenWidgetService {
           'id': habit.id,
           'name': habit.name,
           'colorHex': colorHex,
+          'goalMinutes': habit.goal,
           'presets': _parsePresets(habit.presetsJson),
           'todayMinutes': todayTotal,
           'dateKey': todayKey,
@@ -116,9 +127,30 @@ class ZenWidgetService {
         });
       }
 
+      final dailyTargetMinutes = await db.getDailyZenTargetMinutes();
+      final upcoming = await db.getUpcomingMilestones();
+      final deadlineSnapshots = upcoming.take(5).map((u) {
+        final color = GoogleCalendarColors.byId(u.habit.calendarColorId).color;
+        final colorHex =
+            '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+        return {
+          'id': u.milestone.id,
+          'label': u.milestone.displayLabel,
+          'bottleneckTitle': u.bottleneck.title,
+          'habitName': u.habit.name,
+          'colorHex': colorHex,
+          'dueDateKey': u.milestone.dueDateKey,
+          'daysUntilDue': u.daysUntilDue,
+        };
+      }).toList();
+
       await _channel.invokeMethod<void>('updateZenWidgets', {
         'chatsJson': jsonEncode(chatSnapshots),
         'isDark': AppTheme.isDark,
+        'todayTotalMinutes': todayTotalAllMinutes,
+        'dailyTargetMinutes': dailyTargetMinutes,
+        'deadlinesJson': jsonEncode(deadlineSnapshots),
+        'dateKey': todayKey,
       });
     } catch (_) {
       // Safe no-op in tests or unsupported platforms

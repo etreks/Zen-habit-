@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:habit_chats/core/date_utils.dart';
 
 /// A deadline milestone attached to a [BottleneckItem] with its own date,
-/// single-line note, and completion state ("proof" of progress).
+/// note (text and/or voice message), and completion state ("proof" of progress).
 class BottleneckMilestone {
   final String id;
   final String dueDateKey; // yyyy-MM-dd
@@ -12,6 +12,8 @@ class BottleneckMilestone {
   final int? completedAtMs;
   final int? updatedAtMs;
   final String? completedBy;
+  final String? audioPath;
+  final int? audioDurationSec;
 
   const BottleneckMilestone({
     required this.id,
@@ -21,7 +23,23 @@ class BottleneckMilestone {
     this.completedAtMs,
     this.updatedAtMs,
     this.completedBy,
+    this.audioPath,
+    this.audioDurationSec,
   });
+
+  bool get hasAudio => audioPath != null && audioPath!.trim().isNotEmpty;
+
+  String get displayLabel {
+    final trimmed = note.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    if (hasAudio) {
+      final sec = (audioDurationSec ?? 0).clamp(0, 35999);
+      final m = sec ~/ 60;
+      final s = (sec % 60).toString().padLeft(2, '0');
+      return sec > 0 ? 'Voice deadline · $m:$s' : 'Voice deadline';
+    }
+    return 'Deadline';
+  }
 
   BottleneckMilestone copyWith({
     String? dueDateKey,
@@ -30,7 +48,10 @@ class BottleneckMilestone {
     int? completedAtMs,
     int? updatedAtMs,
     String? completedBy,
+    String? audioPath,
+    int? audioDurationSec,
     bool clearCompletedAt = false,
+    bool clearAudio = false,
   }) {
     return BottleneckMilestone(
       id: id,
@@ -41,6 +62,9 @@ class BottleneckMilestone {
           clearCompletedAt ? null : (completedAtMs ?? this.completedAtMs),
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       completedBy: clearCompletedAt ? null : (completedBy ?? this.completedBy),
+      audioPath: clearAudio ? null : (audioPath ?? this.audioPath),
+      audioDurationSec:
+          clearAudio ? null : (audioDurationSec ?? this.audioDurationSec),
     );
   }
 
@@ -53,6 +77,8 @@ class BottleneckMilestone {
         if (updatedAtMs != null) 'updatedAtMs': updatedAtMs,
         if (completedBy != null && completedBy!.isNotEmpty)
           'completedBy': completedBy,
+        if (audioPath != null && audioPath!.isNotEmpty) 'audioPath': audioPath,
+        if (audioDurationSec != null) 'audioDurationSec': audioDurationSec,
       };
 
   factory BottleneckMilestone.fromJson(Map<String, dynamic> json) {
@@ -64,6 +90,8 @@ class BottleneckMilestone {
       completedAtMs: (json['completedAtMs'] as num?)?.toInt(),
       updatedAtMs: (json['updatedAtMs'] as num?)?.toInt(),
       completedBy: json['completedBy'] as String?,
+      audioPath: json['audioPath'] as String?,
+      audioDurationSec: (json['audioDurationSec'] as num?)?.toInt(),
     );
   }
 
@@ -86,6 +114,32 @@ class BottleneckMilestone {
     if (daysUntil == 1) return 'Tomorrow';
     return '${daysUntil}d';
   }
+}
+
+/// Helper for encoding/decoding inline voice note lines inside bottleneck notes:
+/// `[voice:<durationSec>:<filePathOrUrl>]`
+class BottleneckVoiceMarker {
+  final int durationSec;
+  final String path;
+
+  const BottleneckVoiceMarker({
+    required this.durationSec,
+    required this.path,
+  });
+
+  static final RegExp _pattern = RegExp(r'^\[voice:(\d+):(.+)\]$');
+
+  static BottleneckVoiceMarker? tryParseLine(String line) {
+    final match = _pattern.firstMatch(line.trim());
+    if (match == null) return null;
+    final dur = int.tryParse(match.group(1) ?? '') ?? 1;
+    final p = (match.group(2) ?? '').trim();
+    if (p.isEmpty) return null;
+    return BottleneckVoiceMarker(durationSec: dur, path: p);
+  }
+
+  static String encode(int durationSec, String path) =>
+      '[voice:${durationSec.clamp(1, 35999)}:${path.trim()}]';
 }
 
 class BottleneckItem {

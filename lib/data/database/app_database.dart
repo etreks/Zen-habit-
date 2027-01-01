@@ -675,11 +675,6 @@ class AppDatabase extends _$AppDatabase {
           '$_lastBottleneckPrefix$habitId',
           linkedBottleneck.id,
         );
-        final noteSnapshot = linkedBottleneck.solutionNotes.trim();
-        await setSetting(
-          '$_sessionBottleneckNotePrefix$sessionId',
-          noteSnapshot,
-        );
       }
 
       final todayTotal = await getTodayTotalMinutesForHabit(habitId, localDate);
@@ -1186,16 +1181,6 @@ class AppDatabase extends _$AppDatabase {
       final linkedBottleneck = bId != null
           ? await getBottleneckById(existingSession.habitId, bId)
           : null;
-      final existingNoteRow =
-          await getSetting('$_sessionBottleneckNotePrefix$sessionId');
-      if (existingNoteRow == null &&
-          linkedBottleneck != null &&
-          linkedBottleneck.solutionNotes.trim().isNotEmpty) {
-        await setSetting(
-          '$_sessionBottleneckNotePrefix$sessionId',
-          linkedBottleneck.solutionNotes.trim(),
-        );
-      }
       final bottleneckTotal = linkedBottleneck != null
           ? await getTotalMinutesForBottleneck(
               existingSession.habitId,
@@ -1842,10 +1827,9 @@ class AppDatabase extends _$AppDatabase {
     return entries;
   }
 
-  /// Resolves the bottleneck note snapshot for each session in [habitId].
-  /// Uses the exact note captured when the block was focused (`session_bn_note:`),
-  /// falling back gracefully to the linked bottleneck's current `solutionNotes`
-  /// for older sessions created prior to note snapshotting.
+  /// Resolves only notes explicitly written on focus blocks in [habitId].
+  /// Focus blocks have NO note underneath them by default (they never inherit
+  /// or fall back to the linked bottleneck's main notes).
   Future<Map<String, String>> getSessionNotesForHabit(String habitId) async {
     final habitSessions = await getSessionsForHabit(habitId);
     if (habitSessions.isEmpty) return const {};
@@ -1860,13 +1844,20 @@ class AppDatabase extends _$AppDatabase {
           ..where((t) => t.key.like('$_sessionBottleneckNotePrefix%')))
         .get();
     final savedNotes = <String, String>{};
-    final explicitNoteSessionIds = <String>{};
     for (final row in noteRows) {
       final sid = row.key.substring(_sessionBottleneckNotePrefix.length);
-      explicitNoteSessionIds.add(sid);
       if (row.value.trim().isNotEmpty) {
         savedNotes[sid] = row.value.trim();
       }
+    }
+
+    final noteAtRows = await (select(settings)
+          ..where((t) => t.key.like('$_sessionBottleneckNoteAtPrefix%')))
+        .get();
+    final explicitTsIds = <String>{};
+    for (final row in noteAtRows) {
+      final sid = row.key.substring(_sessionBottleneckNoteAtPrefix.length);
+      if (row.value.trim().isNotEmpty) explicitTsIds.add(sid);
     }
 
     final linkRows = await (select(settings)
@@ -1882,20 +1873,19 @@ class AppDatabase extends _$AppDatabase {
 
     final result = <String, String>{};
     for (final s in habitSessions) {
-      if (explicitNoteSessionIds.contains(s.id)) {
-        final direct = savedNotes[s.id];
-        if (direct != null && direct.isNotEmpty) {
-          result[s.id] = direct;
-        }
+      final direct = savedNotes[s.id];
+      if (direct == null || direct.isEmpty) continue;
+      if (explicitTsIds.contains(s.id)) {
+        result[s.id] = direct;
         continue;
       }
+      // Ignore legacy auto-snapshots that merely duplicated the bottleneck's main notes
       final linkedId = linkMap[s.id];
-      final fallbackBn = (linkedId != null ? bnById[linkedId] : null) ??
+      final bn = (linkedId != null ? bnById[linkedId] : null) ??
           bnByLowerTitle[s.title.trim().toLowerCase()];
-      final fallbackNote = fallbackBn?.solutionNotes.trim() ?? '';
-      if (fallbackNote.isNotEmpty) {
-        result[s.id] = fallbackNote;
-      }
+      final bnNotes = bn?.solutionNotes.trim() ?? '';
+      if (bnNotes.isNotEmpty && direct == bnNotes) continue;
+      result[s.id] = direct;
     }
     return result;
   }

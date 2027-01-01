@@ -111,6 +111,16 @@ html, body {
   filter: var(--wordmark-filter);
 }
 
+.home-date-title {
+  font-family: 'ZenHeading', sans-serif;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 .daily-hours {
   font-size: 13px;
   color: var(--ink3);
@@ -520,15 +530,16 @@ html, body {
 .session-bubble-title {
   flex: 1;
   font-family: 'ZenBody', sans-serif;
-  font-weight: 400;
-  font-size: 15px;
+  font-weight: 500;
+  font-size: 17px;
+  line-height: 1.32;
   color: var(--ink);
   min-width: 0;
   word-break: break-word;
 }
 
 .session-bubble-chev {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink3);
   transition: transform 0.16s ease;
   flex-shrink: 0;
@@ -542,7 +553,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 14.5px;
   color: var(--ink2);
   margin-top: 6px;
 }
@@ -551,9 +562,10 @@ html, body {
   margin-top: 10px;
   padding-top: 9px;
   border-top: 0.75px solid var(--sep);
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink2);
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: var(--ink);
+  opacity: 0.8;
   white-space: pre-wrap;
 }
 
@@ -662,9 +674,9 @@ html, body {
 
 .bn-title {
   font-family: 'ZenHeading', sans-serif;
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 500;
-  letter-spacing: -0.45px;
+  letter-spacing: -0.35px;
   line-height: 1.28;
   color: var(--ink);
 }
@@ -680,7 +692,7 @@ html, body {
 }
 
 .bn-notes {
-  font-size: 13.5px;
+  font-size: 17px;
   line-height: 1.45;
   color: var(--ink2);
   white-space: pre-wrap;
@@ -914,7 +926,7 @@ html, body {
   border: none;
   color: var(--ink);
   font-family: 'ZenBody', sans-serif;
-  font-size: 14.5px;
+  font-size: 17px;
   line-height: 1.4;
   resize: none;
   outline: none;

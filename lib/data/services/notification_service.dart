@@ -33,16 +33,35 @@ class TimerNotificationAction {
 }
 
 class AppLaunchEvent {
-  final String type; // 'open_update' | 'open_invite'
+  final String type; // 'open_update' | 'open_invite' | 'share_images'
   final String? value;
+  final String? habitId;
+  final List<String> photoPaths;
 
-  const AppLaunchEvent({required this.type, this.value});
+  const AppLaunchEvent({
+    required this.type,
+    this.value,
+    this.habitId,
+    this.photoPaths = const [],
+  });
 
   static AppLaunchEvent? fromMap(Map<dynamic, dynamic>? map) {
     if (map == null) return null;
     final type = map['type'] as String?;
     if (type == null || type.isEmpty) return null;
-    return AppLaunchEvent(type: type, value: map['value'] as String?);
+    final rawPaths = map['photoPaths'];
+    final paths = rawPaths is List
+        ? rawPaths
+            .whereType<String>()
+            .where((p) => p.trim().isNotEmpty)
+            .toList(growable: false)
+        : const <String>[];
+    return AppLaunchEvent(
+      type: type,
+      value: map['value'] as String?,
+      habitId: map['habitId'] as String?,
+      photoPaths: paths,
+    );
   }
 }
 

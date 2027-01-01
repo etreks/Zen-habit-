@@ -20,6 +20,7 @@ import 'package:habit_chats/ui/screens/habit_info_screen.dart';
 import 'package:habit_chats/ui/widgets/bottlenecks_tab_view.dart';
 import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
 import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
+import 'package:habit_chats/ui/widgets/zen_auto_list_formatter.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
 enum _ChatSection { tracker, bottlenecks }
@@ -53,7 +54,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   List<BottleneckItem> _bottlenecks = [];
   Map<String, int> _bottleneckMinutes = {};
   Map<String, String> _sessionNotes = {};
-  final Set<String> _expandedSessionIds = {};
   bool _didInitialScrollToToday = false;
   String? _selectedBottleneckId;
   String? _pinnedBottleneckId;
@@ -369,40 +369,13 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     child: SingleChildScrollView(
                       child: Column(
                         children: [
-                          InkWell(
-                            key: const Key('pick_bottleneck_general'),
-                            onTap: () => Navigator.of(ctx).pop(''),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 13,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'General session',
-                                      style: AppTheme.body.copyWith(
-                                        color: AppTheme.labelSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                  if (_selectedBottleneckId == null)
-                                    Icon(
-                                      CupertinoIcons.checkmark,
-                                      size: 16,
-                                      color: AppTheme.labelPrimary,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
                           for (int i = 0; i < active.length; i++) ...[
-                            Divider(
-                              height: 0.75,
-                              thickness: 0.75,
-                              color: AppTheme.separator,
-                            ),
+                            if (i > 0)
+                              Divider(
+                                height: 0.75,
+                                thickness: 0.75,
+                                color: AppTheme.separator,
+                              ),
                             InkWell(
                               key: Key('pick_bottleneck_${active[i].id}'),
                               onTap: () => Navigator.of(ctx).pop(active[i].id),
@@ -945,6 +918,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     await _refreshMessages();
                     unawaited(ZenWidgetService.syncFromDatabase(widget.db));
                     unawaited(_accountService.syncNow());
+                    return created;
                   },
                   onUpdate: (item, title, solutionNotes, photoPaths, milestones) async {
                     final updated = await widget.db.updateBottleneck(
@@ -1224,17 +1198,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     );
   }
 
-  void _toggleSessionNote(String sessionId) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (_expandedSessionIds.contains(sessionId)) {
-        _expandedSessionIds.remove(sessionId);
-      } else {
-        _expandedSessionIds.add(sessionId);
-      }
-    });
-  }
-
   Future<void> _openSessionActionsSheet(Session session) async {
     HapticFeedback.mediumImpact();
     final startTime = HabitDateUtils.formatTimeShort(
@@ -1374,7 +1337,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     await NotificationService.instance.cancelSessionNotification(session.id);
     await widget.db.discardTimedSession(sessionId: session.id);
     await _accountService.recordDeletedSessionId(session.id);
-    _expandedSessionIds.remove(session.id);
     if (_activeSession?.id == session.id) {
       _activeStopwatchBlockStartMs = null;
       _activeSession = null;
@@ -1420,11 +1382,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     if (savedText == null || !mounted) return;
     final trimmed = savedText.trim();
     await widget.db.setSessionBottleneckNote(session.id, trimmed);
-    if (trimmed.isNotEmpty) {
-      _expandedSessionIds.add(session.id);
-    } else {
-      _expandedSessionIds.remove(session.id);
-    }
     await _refreshMessages();
     unawaited(_accountService.syncNow());
   }
@@ -1472,9 +1429,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                             session: session,
                             accentColor: habitColor,
                             noteText: _sessionNotes[session.id],
-                            expanded: _expandedSessionIds.contains(session.id),
-                            onToggleExpand: () =>
-                                _toggleSessionNote(session.id),
                             onLongPress: () =>
                                 _openSessionActionsSheet(session),
                           ),
@@ -1533,10 +1487,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                                 session: session,
                                 accentColor: habitColor,
                                 noteText: _sessionNotes[session.id],
-                                expanded:
-                                    _expandedSessionIds.contains(session.id),
-                                onToggleExpand: () =>
-                                    _toggleSessionNote(session.id),
                                 onLongPress: () =>
                                     _openSessionActionsSheet(session),
                               ),
@@ -2313,7 +2263,7 @@ class _DateHeaderChip extends StatelessWidget {
         child: Text(
           HabitDateUtils.formatDayHeader(localDateKey),
           style: AppTheme.caption1.copyWith(
-            fontSize: 12.5,
+            fontSize: 13.5,
             color: AppTheme.labelSecondary,
           ),
         ),
@@ -2326,8 +2276,6 @@ class _TimedSessionBubble extends StatelessWidget {
   final Session session;
   final Color accentColor;
   final String? noteText;
-  final bool expanded;
-  final VoidCallback? onToggleExpand;
   final VoidCallback? onLongPress;
 
   const _TimedSessionBubble({
@@ -2335,8 +2283,6 @@ class _TimedSessionBubble extends StatelessWidget {
     required this.session,
     required this.accentColor,
     this.noteText,
-    this.expanded = false,
-    this.onToggleExpand,
     this.onLongPress,
   });
 
@@ -2357,7 +2303,6 @@ class _TimedSessionBubble extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: hasNote ? onToggleExpand : null,
           onLongPress: onLongPress,
           splashColor: Colors.transparent,
           highlightColor: AppTheme.separator.withValues(alpha: 0.35),
@@ -2374,12 +2319,13 @@ class _TimedSessionBubble extends StatelessWidget {
                     Expanded(
                       child: Text(
                         session.title,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.headline.copyWith(
-                          fontSize: 15,
+                          fontSize: 17,
                           fontWeight: FontWeight.w500,
-                          letterSpacing: -0.2,
+                          height: 1.3,
+                          letterSpacing: -0.25,
                           color: AppTheme.labelPrimary,
                         ),
                       ),
@@ -2388,7 +2334,8 @@ class _TimedSessionBubble extends StatelessWidget {
                     Text(
                       durationLabel,
                       style: AppTheme.caption1.copyWith(
-                        fontSize: 13,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
                         color: isRunning
                             ? AppTheme.systemGreen
                             : AppTheme.labelPrimary,
@@ -2399,47 +2346,25 @@ class _TimedSessionBubble extends StatelessWidget {
                     Text(
                       '· $startTime',
                       style: AppTheme.caption1.copyWith(
-                        fontSize: 13,
+                        fontSize: 14.5,
                         color: AppTheme.labelSecondary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    if (hasNote) ...[
-                      const SizedBox(width: 6),
-                      AnimatedRotation(
-                        turns: expanded ? 0.25 : 0.0,
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        child: Icon(
-                          CupertinoIcons.chevron_right,
-                          key: Key('session_note_toggle_${session.id}'),
-                          size: 12,
-                          color: AppTheme.labelSecondary,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
                 if (hasNote)
-                  AnimatedCrossFade(
-                    firstChild: const SizedBox.shrink(),
-                    secondChild: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        cleanNote,
-                        key: Key('session_note_body_${session.id}'),
-                        style: AppTheme.subheadline.copyWith(
-                          fontSize: 13.5,
-                          height: 1.4,
-                          color: AppTheme.labelSecondary,
-                        ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      cleanNote,
+                      key: Key('session_note_body_${session.id}'),
+                      style: AppTheme.subheadline.copyWith(
+                        fontSize: 15.5,
+                        height: 1.48,
+                        color: AppTheme.labelPrimary.withValues(alpha: 0.78),
                       ),
                     ),
-                    crossFadeState: expanded
-                        ? CrossFadeState.showSecond
-                        : CrossFadeState.showFirst,
-                    duration: const Duration(milliseconds: 200),
-                    sizeCurve: Curves.easeOutCubic,
                   ),
               ],
             ),
@@ -2640,16 +2565,18 @@ class _SessionNoteEditorSheetState extends State<_SessionNoteEditorSheet> {
               autofocus: true,
               minLines: 4,
               maxLines: 10,
+              keyboardType: TextInputType.multiline,
               textCapitalization: TextCapitalization.sentences,
+              inputFormatters: const [ZenAutoListTextInputFormatter()],
               style: AppTheme.body.copyWith(
-                fontSize: 15,
+                fontSize: 17,
                 height: 1.45,
                 color: AppTheme.labelPrimary,
               ),
               decoration: InputDecoration(
                 hintText: 'Write notes for this focus session…',
                 hintStyle: AppTheme.body.copyWith(
-                  fontSize: 15,
+                  fontSize: 17,
                   height: 1.45,
                   color: AppTheme.labelSecondary,
                 ),

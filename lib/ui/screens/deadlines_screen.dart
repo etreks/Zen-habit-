@@ -14,6 +14,7 @@ import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/bottleneck_page_screen.dart';
 import 'package:habit_chats/ui/screens/habit_chat_screen.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
+import 'package:habit_chats/ui/widgets/zen_voice_note_player.dart';
 import 'package:intl/intl.dart';
 
 class _DeadlineSection {
@@ -144,6 +145,69 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
     }
   }
 
+  Future<void> _changeDate(UpcomingMilestoneEntry entry) async {
+    HapticFeedback.selectionClick();
+    final now = DateTime.now();
+    DateTime current;
+    try {
+      current = HabitDateUtils.parseLocalDateKey(entry.milestone.dueDateKey);
+    } catch (_) {
+      current = now;
+    }
+    final firstDate = now.subtract(const Duration(days: 365));
+    final lastDate = now.add(const Duration(days: 365 * 3));
+    final initial = current.isBefore(firstDate)
+        ? firstDate
+        : (current.isAfter(lastDate) ? lastDate : current);
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      builder: (ctx, child) => Theme(
+        data: AppTheme.currentTheme,
+        child: child!,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final newDateKey = HabitDateUtils.toLocalDateKey(picked);
+    if (newDateKey == entry.milestone.dueDateKey) return;
+
+    final updatedMilestones = entry.bottleneck.milestones
+        .map(
+          (m) => m.id == entry.milestone.id
+              ? m.copyWith(
+                  dueDateKey: newDateKey,
+                  updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+                )
+              : m,
+        )
+        .toList()
+      ..sort((a, b) => a.dueDateKey.compareTo(b.dueDateKey));
+
+    final updated = await widget.db.updateBottleneck(
+      habitId: entry.habit.id,
+      bottleneckId: entry.bottleneck.id,
+      milestones: updatedMilestones,
+    );
+    final sharedLink = await widget.db.getSharedChatLink(entry.habit.id);
+    if (updated != null && sharedLink != null) {
+      unawaited(
+        ZenAccountService(db: widget.db).pushSharedBottleneckEdit(
+          habitId: entry.habit.id,
+          bottleneck: updated,
+        ),
+      );
+    }
+    await _load();
+    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(ZenAccountService(db: widget.db).syncNow());
+    if (widget.onChanged != null) {
+      unawaited(widget.onChanged!());
+    }
+  }
+
   Future<void> _openBottleneck(Habit habit, BottleneckItem bottleneck) async {
     final accent = GoogleCalendarColors.byId(habit.calendarColorId).color;
     final sharedLink = await widget.db.getSharedChatLink(habit.id);
@@ -161,6 +225,27 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
           canArchive: !(sharedLink?.isMember ?? false),
           canFocus: false,
           completedTrackerNotes: trackerNotes,
+          onAutoSave: (title, solutionNotes, photoPaths, milestones) async {
+            final cleanTitle = title.trim();
+            if (cleanTitle.isEmpty) return;
+            final updated = await widget.db.updateBottleneck(
+              habitId: habit.id,
+              bottleneckId: bottleneck.id,
+              title: cleanTitle,
+              solutionNotes: solutionNotes,
+              photoPaths: photoPaths,
+              milestones: milestones,
+            );
+            if (updated != null && sharedLink != null) {
+              unawaited(
+                ZenAccountService(db: widget.db).pushSharedBottleneckEdit(
+                  habitId: habit.id,
+                  bottleneck: updated,
+                ),
+              );
+            }
+            unawaited(ZenAccountService(db: widget.db).syncNow());
+          },
         ),
       ),
     );
@@ -180,7 +265,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
           bottleneckId: bottleneck.id,
           isOvercome: res.setOvercome!,
         );
-      } else if (res.title.trim().isNotEmpty) {
+      } else if (!res.alreadySaved && res.title.trim().isNotEmpty) {
         updated = await widget.db.updateBottleneck(
           habitId: habit.id,
           bottleneckId: bottleneck.id,
@@ -408,6 +493,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                                     entry: entry,
                                     dateBadge: _formatDateBadge(entry),
                                     onComplete: () => _toggleComplete(entry),
+                                    onChangeDate: () => _changeDate(entry),
                                     onTap: () => _openBottleneck(
                                       entry.habit,
                                       entry.bottleneck,
@@ -432,12 +518,14 @@ class _DeadlineCard extends StatelessWidget {
   final UpcomingMilestoneEntry entry;
   final String dateBadge;
   final VoidCallback onComplete;
+  final VoidCallback onChangeDate;
   final VoidCallback onTap;
 
   const _DeadlineCard({
     required this.entry,
     required this.dateBadge,
     required this.onComplete,
+    required this.onChangeDate,
     required this.onTap,
   });
 
@@ -478,14 +566,23 @@ class _DeadlineCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    noteText.isNotEmpty ? noteText : entry.bottleneck.title,
-                    style: AppTheme.headline.copyWith(
-                      fontSize: 15,
-                      height: 1.35,
-                      color: AppTheme.labelPrimary,
+                  if (noteText.isNotEmpty || !entry.milestone.hasAudio)
+                    Text(
+                      noteText.isNotEmpty ? noteText : entry.bottleneck.title,
+                      style: AppTheme.headline.copyWith(
+                        fontSize: 15,
+                        height: 1.35,
+                        color: AppTheme.labelPrimary,
+                      ),
                     ),
-                  ),
+                  if (entry.milestone.hasAudio) ...[
+                    if (noteText.isNotEmpty) const SizedBox(height: 6),
+                    ZenVoiceNotePlayer(
+                      path: entry.milestone.audioPath!,
+                      durationSec: entry.milestone.audioDurationSec ?? 1,
+                      compact: true,
+                    ),
+                  ],
                   const SizedBox(height: 5),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -519,19 +616,29 @@ class _DeadlineCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Text(
-                dateBadge,
-                style: AppTheme.caption1.copyWith(
-                  fontFamily: AppTheme.headingFont,
-                  fontSize: 12,
-                  color: isOverdue
-                      ? AppTheme.systemRed
-                      : (isToday
-                          ? AppTheme.labelPrimary
-                          : AppTheme.labelSecondary),
-                  fontFeatures: const [FontFeature.tabularFigures()],
+            GestureDetector(
+              key: Key('global_deadline_date_${entry.milestone.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onChangeDate,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      dateBadge,
+                      style: AppTheme.caption1.copyWith(
+                        fontFamily: AppTheme.headingFont,
+                        fontSize: 12,
+                        color: isOverdue
+                            ? AppTheme.systemRed
+                            : (isToday
+                                ? AppTheme.labelPrimary
+                                : AppTheme.labelSecondary),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

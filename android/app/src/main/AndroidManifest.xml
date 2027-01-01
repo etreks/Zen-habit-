@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
     <application
         android:label="${appName}"
@@ -53,6 +54,20 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="zen" android:host="open"/>
             </intent-filter>
+            <!-- Share screenshots & images directly into Zen/Now chats and bottlenecks -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts"/>
         </activity>
 
         <!-- Local notifications receivers for scheduled timer completion and 22:00 notifications -->
@@ -77,6 +92,55 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/zen_widget_info" />
+        </receiver>
+
+        <!-- Premade Home Screen Widgets (accessed via phone home screen long-press) -->
+        <receiver
+            android:name="com.zen.generalized.ZenTodayWidgetProvider"
+            android:exported="true"
+            android:label="@string/zen_today_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/zen_today_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.zen.generalized.ZenChatsGridWidgetProvider"
+            android:exported="true"
+            android:label="@string/zen_chats_grid_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/zen_chats_grid_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.zen.generalized.ZenDeadlinesWidgetProvider"
+            android:exported="true"
+            android:label="@string/zen_deadlines_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/zen_deadlines_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.zen.generalized.ZenObsessionWidgetProvider"
+            android:exported="true"
+            android:label="@string/zen_obsession_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/zen_obsession_widget_info" />
         </receiver>
 
         <activity

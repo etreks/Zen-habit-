@@ -711,8 +711,6 @@
     state.sessionBottleneckNotes = state.sessionBottleneckNotes || {};
     if (bn) {
       state.sessionBottlenecks[s.id] = bn.id;
-      const noteText = String(bn.solutionNotes || bn.solution || "").trim();
-      if (noteText) state.sessionBottleneckNotes[s.id] = noteText;
     }
     state.sessionBlocks.push({
       id: uid("blk"),
@@ -750,12 +748,6 @@
     session.totalMinutes = (session.totalMinutes || 0) + addMins;
     session.blockCount = (session.blockCount || 1) + 1;
     state.sessionBottleneckNotes = state.sessionBottleneckNotes || {};
-    const linkedBnId = state.sessionBottlenecks?.[session.id];
-    const linkedBn = linkedBnId ? state.bottlenecks.find((b) => b.id === linkedBnId) : null;
-    if (linkedBn) {
-      const latestNote = String(linkedBn.solutionNotes || linkedBn.solution || "").trim();
-      if (latestNote) state.sessionBottleneckNotes[session.id] = latestNote;
-    }
     state.sessionBlocks.push({
       id: uid("blk"),
       sessionId: session.id,
@@ -966,6 +958,54 @@
     return entries;
   }
 
+  function attachAutoListBehavior(ta) {
+    if (!ta || ta.dataset.autoListBound) return;
+    ta.dataset.autoListBound = "1";
+    ta.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      if (start !== end) return;
+      const val = ta.value;
+      const lineStart = val.lastIndexOf("\n", start - 1) + 1;
+      const prevLine = val.slice(lineStart, start);
+
+      if (/^([ \t]*)(\d+)[.)][ \t]*$/.test(prevLine) ||
+          /^([ \t]*)([-•*])[ \t]*$/.test(prevLine) ||
+          /^([ \t]*)\[[ xX]\][ \t]*$/.test(prevLine)) {
+        e.preventDefault();
+        ta.value = val.slice(0, lineStart) + val.slice(end);
+        ta.selectionStart = ta.selectionEnd = lineStart;
+        return;
+      }
+
+      let nextPrefix = null;
+      const nm = prevLine.match(/^([ \t]*)(\d+)([.)])([ \t]+)(.*)$/);
+      if (nm) {
+        if (!nm[5].trim()) {
+          e.preventDefault();
+          ta.value = val.slice(0, lineStart) + val.slice(end);
+          ta.selectionStart = ta.selectionEnd = lineStart;
+          return;
+        }
+        nextPrefix = `${nm[1]}${Number(nm[2]) + 1}${nm[3]} `;
+      } else {
+        const cm = prevLine.match(/^([ \t]*)\[[ xX]\]([ \t]+)(.*)$/);
+        if (cm) {
+          nextPrefix = `${cm[1]}[ ] `;
+        } else {
+          const bm = prevLine.match(/^([ \t]*)([-•*])([ \t]+)(.*)$/);
+          if (bm) nextPrefix = `${bm[1]}${bm[2]} `;
+        }
+      }
+      if (!nextPrefix) return;
+      e.preventDefault();
+      const insert = `\n${nextPrefix}`;
+      ta.value = val.slice(0, start) + insert + val.slice(end);
+      ta.selectionStart = ta.selectionEnd = start + insert.length;
+    });
+  }
+
   function openBottleneckEditor(habitId, existing = null) {
     const isMember = isMemberSharedChat(habitId);
     if (!existing && isMember) {
@@ -982,34 +1022,136 @@
       : [];
     let uploadingPhoto = false;
     let showDeadlineForm = false;
+    let webRec = null;
+    let webRecTarget = null; // "notes" | "deadline"
+    let pendingDeadlineAudio = null; // { path, durationSec }
 
-    const trackerEntries = getTrackerCompletedEntriesForBottleneck(habitId, existing);
-
-    const buildCompletedFeed = () => {
-      const feed = [...trackerEntries];
-      for (const m of milestones) {
-        if (!m.isCompleted) continue;
-        const ts = Number(m.completedAtMs || m.updatedAtMs || Date.parse(`${m.dueDateKey}T12:00:00`) || 0);
-        feed.push({
-          id: `deadline_${m.id}`,
-          kind: "deadline",
-          text: m.note,
-          timestampMs: ts,
-          dueDateKey: m.dueDateKey
-        });
+    async function toggleWebVoiceRecord(target) {
+      if (webRec && webRec.state === "recording") {
+        webRec.stop();
+        return;
       }
-      feed.sort((a, b) => a.timestampMs - b.timestampMs);
-      return feed;
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        return showToast("Voice recording is not supported in this browser.");
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks = [];
+        const startedAt = Date.now();
+        const mr = new MediaRecorder(stream);
+        webRec = mr;
+        webRecTarget = target;
+        mr.ondataavailable = (ev) => { if (ev.data?.size) chunks.push(ev.data); };
+        mr.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const dur = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+          const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+          const reader = new FileReader();
+          reader.onload = async () => {
+            const dataUrl = String(reader.result || "");
+            const recTarget = webRecTarget;
+            webRec = null;
+            webRecTarget = null;
+            if (!dataUrl) { renderEd(); return; }
+            if (recTarget === "deadline") {
+              pendingDeadlineAudio = { path: dataUrl, durationSec: dur };
+              renderEd();
+            } else {
+              const ta = document.querySelector("#bn-notes");
+              const marker = `[voice:${dur}:${dataUrl}]`;
+              if (ta) {
+                const pos = ta.selectionStart ?? ta.value.length;
+                const before = ta.value.slice(0, pos).trimEnd();
+                const after = ta.value.slice(pos).trimStart();
+                ta.value = [before, marker, after].filter(Boolean).join("\n");
+              }
+              await persistDraft(true);
+              renderEd();
+            }
+          };
+          reader.readAsDataURL(blob);
+        };
+        mr.start();
+        renderEd();
+      } catch {
+        webRec = null;
+        webRecTarget = null;
+        showToast("Allow microphone access to record voice messages.");
+      }
+    }
+
+    let liveBn = existing;
+    let autoSaveTimer = null;
+
+    const persistDraft = async (pushRemote = true) => {
+      clearTimeout(autoSaveTimer);
+      const root = document.getElementById("modal-root");
+      const titleEl = root?.querySelector("#bn-title");
+      const notesEl = root?.querySelector("#bn-notes");
+      const title = (titleEl ? titleEl.value : (liveBn?.title || "")).trim();
+      const notes = (notesEl ? notesEl.value : (liveBn?.solutionNotes || "")).trim();
+      if (!title) return null;
+      const now = Date.now();
+      if (liveBn) {
+        const titleChanged = title !== liveBn.title;
+        const notesChanged = notes !== (liveBn.solutionNotes || "");
+        liveBn.title = title;
+        liveBn.solutionNotes = notes;
+        liveBn.photoPaths = photoPaths;
+        liveBn.milestones = milestones;
+        liveBn.deletedMilestoneIds = deletedMilestoneIds;
+        liveBn.updatedAtMs = now;
+        if (titleChanged) liveBn.titleUpdatedAtMs = now;
+        if (notesChanged) liveBn.notesUpdatedAtMs = now;
+        liveBn.photosUpdatedAtMs = now;
+      } else {
+        liveBn = {
+          id: uid("bn"),
+          habitId,
+          title,
+          solutionNotes: notes,
+          photoPaths,
+          milestones,
+          deletedMilestoneIds,
+          isOvercome: false,
+          isArchived: false,
+          createdAtMs: now,
+          updatedAtMs: now,
+          titleUpdatedAtMs: now,
+          notesUpdatedAtMs: now,
+          photosUpdatedAtMs: now,
+          statusUpdatedAtMs: now
+        };
+        state.bottlenecks.push(liveBn);
+      }
+      saveState(!isMember);
+      if (pushRemote && getSharedLink(habitId)) {
+        await pushSharedBottleneck(habitId, liveBn);
+      }
+      return liveBn;
     };
 
-    const formatMeta = (entry) => {
-      if (entry.kind === "deadline") {
-        return `Deadline · ${formatDateShort(entry.dueDateKey)}`;
-      }
-      const d = new Date(entry.timestampMs || Date.now());
-      const dateStr = d.toLocaleDateString([], { month: "short", day: "numeric" });
-      const timeStr = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-      return entry.durationMinutes ? `${dateStr} · ${timeStr} · ${formatCompact(entry.durationMinutes)}` : `${dateStr} · ${timeStr}`;
+    const scheduleAutoSave = () => {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(() => { persistDraft(true); }, 350);
+    };
+
+    const closeAndSave = async () => {
+      await persistDraft(true);
+      closeModal();
+      render();
+    };
+
+    const buildCompletedDeadlines = () => {
+      return milestones
+        .filter((m) => m.isCompleted)
+        .map((m) => ({
+          id: m.id,
+          note: m.note,
+          dueDateKey: m.dueDateKey,
+          timestampMs: Number(m.completedAtMs || m.updatedAtMs || Date.parse(`${m.dueDateKey}T12:00:00`) || 0)
+        }))
+        .sort((a, b) => a.timestampMs - b.timestampMs);
     };
 
     const renderEd = () => {
@@ -1020,42 +1162,26 @@
         .map((m, idx) => ({ m, idx }))
         .filter(({ m }) => !m.isCompleted)
         .sort((a, b) => String(a.m.dueDateKey || "").localeCompare(String(b.m.dueDateKey || "")));
-      const completedFeed = buildCompletedFeed();
+      const completedDeadlines = buildCompletedDeadlines();
 
       root.innerHTML = `
         <div class="sheet-backdrop" id="sheet-bg">
           <div class="sheet" onclick="event.stopPropagation()">
             <div class="sheet-handle"></div>
             <div class="sheet-head">
-              <div class="sheet-title">${existing ? "Bottleneck" : "New bottleneck"}</div>
-              <div style="display:flex;align-items:center;gap:14px;">
-                ${existing ? `<button type="button" id="bn-focus" style="border:none;background:transparent;color:var(--ink2);font-family:'ZenHeading',sans-serif;font-size:14px;cursor:pointer;">Focus</button>` : ""}
-                <button class="sheet-save" id="bn-save">Save</button>
-              </div>
+              <div class="sheet-title">${liveBn ? "Bottleneck" : "New bottleneck"}</div>
+              <button type="button" id="bn-close" style="border:none;background:transparent;color:var(--ink2);font-size:18px;cursor:pointer;padding:2px 6px;">✕</button>
             </div>
-            <input id="bn-title" class="input-borderless" style="font-size:21px;" placeholder="Untitled bottleneck" value="${esc(curTitle)}" />
+            <input id="bn-title" class="input-borderless" style="font-size:19px;" placeholder="Untitled bottleneck" value="${esc(curTitle)}" />
             ${existing?.lastEditedBy ? `<div style="font-size:12px;color:var(--ink2);margin-top:4px;">Last edited by ${esc(existing.lastEditedBy)}</div>` : ""}
 
-            <div style="margin-top:18px;">
-              <button type="button" id="bn-toggle-ms-form" style="border:none;background:transparent;color:var(--ink);font-family:'ZenHeading',sans-serif;font-size:14px;cursor:pointer;padding:4px 0;">+ Add deadline</button>
-              ${showDeadlineForm ? `
-                <div style="display:flex;gap:8px;margin-top:10px;">
-                  <input type="date" id="bn-ms-date" class="input" style="flex:1;padding:8px 10px;font-size:13px;" />
-                  <input type="text" id="bn-ms-note" class="input" style="flex:1.6;padding:8px 10px;font-size:13px;" placeholder="Deadline note…" />
-                  <button type="button" id="bn-ms-add" class="mini-pill solid" style="padding:8px 12px;">Add</button>
-                </div>
-              ` : ""}
-              ${activeMs.map(({ m, idx }) => `
-                <div style="display:flex;align-items:center;gap:10px;padding:7px 0;">
-                  <button type="button" data-ms-complete="${idx}" style="border:none;background:transparent;color:var(--ink2);cursor:pointer;font-size:15px;">○</button>
-                  <div style="flex:1;font-size:14px;">${esc(m.note)}</div>
-                  <span class="tabular" style="font-size:12.5px;color:var(--ink2);">${esc(formatDateShort(m.dueDateKey))}</span>
-                  <button type="button" data-ms-del="${idx}" style="border:none;background:transparent;color:var(--ink3);cursor:pointer;">✕</button>
-                </div>
-              `).join("")}
-            </div>
+            ${existing ? `
+              <div style="margin-top:16px;padding:12px 0;border-top:0.5px solid var(--sep);border-bottom:0.5px solid var(--sep);">
+                <button type="button" id="bn-focus" style="border:none;background:transparent;color:var(--ink);font-family:'ZenHeading',sans-serif;font-size:15px;font-weight:500;cursor:pointer;padding:2px 0;display:inline-flex;align-items:center;gap:8px;">▶ Focus</button>
+              </div>
+            ` : `<div style="margin-top:16px;border-top:0.5px solid var(--sep);"></div>`}
 
-            <span class="field-label" style="margin-top:22px;">Notes</span>
+            <span class="field-label" style="margin-top:18px;">Notes</span>
             <textarea id="bn-notes" class="bio-borderless" rows="4" placeholder="Write freely. Start a line with [ ] for a checkpoint.">${esc(curNotes)}</textarea>
             ${photoPaths.length ? `
               <div class="bn-photo-strip">
@@ -1068,22 +1194,58 @@
                 ${uploadingPhoto ? "Uploading…" : "+ Photo"}
                 <input type="file" id="bn-photo-input" accept="image/*" style="display:none;" ${uploadingPhoto ? "disabled" : ""} />
               </label>
+              <button type="button" id="bn-add-voice" style="border:none;background:transparent;color:${webRec && webRecTarget === "notes" ? "var(--red)" : "var(--ink2)"};font-size:13.5px;cursor:pointer;padding:4px 0;">${webRec && webRecTarget === "notes" ? "■ Stop voice" : "+ Voice"}</button>
+            </div>
+            ${(() => {
+              const vMatches = String(curNotes).split("\n").map((l) => l.trim().match(/^\[voice:(\d+):(.+)\]$/)).filter(Boolean);
+              if (!vMatches.length) return "";
+              return `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">${vMatches.map((m) => `<audio controls src="${esc(m[2])}" style="width:100%;height:34px;"></audio>`).join("")}</div>`;
+            })()}
+
+            <div style="margin-top:20px;padding-top:16px;border-top:0.5px solid var(--sep);">
+              <span class="field-label" style="margin-top:0;margin-bottom:8px;">Deadlines</span>
+              <button type="button" id="bn-toggle-ms-form" style="border:none;background:transparent;color:var(--ink);font-family:'ZenHeading',sans-serif;font-size:14px;cursor:pointer;padding:4px 0;">+ Add deadline</button>
+              ${showDeadlineForm ? `
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+                  <div style="display:flex;gap:8px;">
+                    <input type="date" id="bn-ms-date" class="input" style="flex:1;padding:8px 10px;font-size:13px;" />
+                    <input type="text" id="bn-ms-note" class="input" style="flex:1.6;padding:8px 10px;font-size:13px;" placeholder="Deadline note or voice…" />
+                    <button type="button" id="bn-ms-add" class="mini-pill solid" style="padding:8px 12px;">Add</button>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <button type="button" id="bn-ms-voice" style="border:none;background:transparent;color:${webRec && webRecTarget === "deadline" ? "var(--red)" : "var(--ink2)"};font-size:13px;cursor:pointer;padding:2px 0;">${webRec && webRecTarget === "deadline" ? "■ Stop recording" : "+ Voice message"}</button>
+                    ${pendingDeadlineAudio ? `<audio controls src="${esc(pendingDeadlineAudio.path)}" style="height:30px;flex:1;"></audio>` : ""}
+                  </div>
+                </div>
+              ` : ""}
+              ${activeMs.map(({ m, idx }) => `
+                <div style="display:flex;align-items:flex-start;gap:10px;padding:7px 0;">
+                  <button type="button" data-ms-complete="${idx}" style="border:none;background:transparent;color:var(--ink2);cursor:pointer;font-size:15px;">○</button>
+                  <div style="flex:1;min-width:0;">
+                    ${m.note ? `<div style="font-size:14px;">${esc(m.note)}</div>` : ""}
+                    ${m.audioPath ? `<audio controls src="${esc(m.audioPath)}" style="width:100%;height:32px;margin-top:4px;"></audio>` : ""}
+                  </div>
+                  <label style="position:relative;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--ink2);" class="tabular" title="Change deadline date">
+                    <span>${esc(formatDateShort(m.dueDateKey))}</span>
+                    <input type="date" data-ms-date-idx="${idx}" value="${esc(m.dueDateKey)}" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;" />
+                  </label>
+                  <button type="button" data-ms-del="${idx}" style="border:none;background:transparent;color:var(--ink3);cursor:pointer;">✕</button>
+                </div>
+              `).join("")}
             </div>
 
-            ${(existing || completedFeed.length) ? `
+            ${completedDeadlines.length ? `
               <div style="margin-top:26px;padding-top:16px;border-top:0.5px solid var(--sep);">
                 <span class="field-label" style="margin-top:0;margin-bottom:10px;">Completed</span>
-                ${completedFeed.length === 0
-                  ? `<div style="font-size:13px;color:var(--ink3);">Completed deadlines and tracker notes will appear here.</div>`
-                  : completedFeed.map((entry) => `
-                      <div style="display:flex;align-items:flex-start;gap:10px;padding:6px 0;">
-                        <span style="color:var(--ink2);font-size:13px;line-height:1.45;">${entry.kind === "deadline" ? "✓" : "│"}</span>
-                        <div style="flex:1;min-width:0;">
-                          <div style="font-size:14px;line-height:1.42;color:var(--ink);opacity:0.8;white-space:pre-wrap;">${esc(entry.text)}</div>
-                          <div class="tabular" style="font-size:11.5px;color:var(--ink3);margin-top:2px;">${esc(formatMeta(entry))}</div>
-                        </div>
-                      </div>
-                    `).join("")}
+                ${completedDeadlines.map((m) => `
+                  <div style="display:flex;align-items:flex-start;gap:10px;padding:6px 0;">
+                    <span style="color:var(--ink2);font-size:13px;line-height:1.45;">✓</span>
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-size:15px;line-height:1.4;color:var(--ink);opacity:0.8;">${esc(m.note)}</div>
+                      <div class="tabular" style="font-size:12px;color:var(--ink3);margin-top:2px;">${esc(formatDateShort(m.dueDateKey))}</div>
+                    </div>
+                  </div>
+                `).join("")}
               </div>
             ` : ""}
 
@@ -1097,14 +1259,23 @@
         </div>
       `;
 
-      root.querySelector("#sheet-bg").onclick = closeModal;
+      root.querySelector("#sheet-bg").onclick = closeAndSave;
+      root.querySelector("#bn-close").onclick = closeAndSave;
+      const titleInput = root.querySelector("#bn-title");
+      const notesInput = root.querySelector("#bn-notes");
+      titleInput.addEventListener("input", scheduleAutoSave);
+      notesInput.addEventListener("input", scheduleAutoSave);
+      attachAutoListBehavior(notesInput);
       root.querySelector("#bn-toggle-ms-form").onclick = () => {
         showDeadlineForm = !showDeadlineForm;
         renderEd();
       };
-      root.querySelector("#bn-focus")?.addEventListener("click", () => {
-        state.lastBottlenecks[habitId] = existing.id;
-        saveState(true);
+      root.querySelector("#bn-focus")?.addEventListener("click", async () => {
+        await persistDraft(true);
+        if (liveBn) {
+          state.lastBottlenecks[habitId] = liveBn.id;
+          saveState(true);
+        }
         closeModal();
         chatTab = "tracker";
         render();
@@ -1114,7 +1285,10 @@
         const val = ta.value;
         ta.value = val + (val && !val.endsWith("\n") ? "\n[ ] " : "[ ] ");
         ta.focus();
+        scheduleAutoSave();
       };
+      root.querySelector("#bn-add-voice")?.addEventListener("click", () => toggleWebVoiceRecord("notes"));
+      root.querySelector("#bn-ms-voice")?.addEventListener("click", () => toggleWebVoiceRecord("deadline"));
       root.querySelector("#bn-photo-input").onchange = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -1122,7 +1296,10 @@
         renderEd();
         try {
           const url = await uploadWebPhotoFile(file);
-          if (url) photoPaths.push(url);
+          if (url) {
+            photoPaths.push(url);
+            await persistDraft(true);
+          }
         } catch (err) {
           showToast(err?.message || "Could not upload photo.");
         } finally {
@@ -1133,14 +1310,15 @@
       root.querySelectorAll("[data-photo-idx]").forEach((img) => {
         img.onclick = () => {
           const idx = Number(img.dataset.photoIdx);
-          openPhotoOverlay(photoPaths[idx], () => {
+          openPhotoOverlay(photoPaths[idx], async () => {
             photoPaths.splice(idx, 1);
+            await persistDraft(true);
             renderEd();
           });
         };
       });
       root.querySelectorAll("[data-ms-complete]").forEach((btn) => {
-        btn.onclick = () => {
+        btn.onclick = async () => {
           const idx = Number(btn.dataset.msComplete);
           const m = milestones[idx];
           if (!m) return;
@@ -1148,72 +1326,51 @@
           m.isCompleted = true;
           m.updatedAtMs = now;
           m.completedAtMs = now;
+          await persistDraft(true);
+          renderEd();
+        };
+      });
+      root.querySelectorAll("[data-ms-date-idx]").forEach((inp) => {
+        inp.onchange = async () => {
+          const idx = Number(inp.dataset.msDateIdx);
+          const m = milestones[idx];
+          const nextDate = inp.value;
+          if (!m || !nextDate || nextDate === m.dueDateKey) return;
+          m.dueDateKey = nextDate;
+          m.updatedAtMs = Date.now();
+          milestones.sort((a, b) => String(a.dueDateKey || "").localeCompare(String(b.dueDateKey || "")));
+          await persistDraft(true);
           renderEd();
         };
       });
       root.querySelectorAll("[data-ms-del]").forEach((btn) => {
-        btn.onclick = () => {
+        btn.onclick = async () => {
           const idx = Number(btn.dataset.msDel);
           const removed = milestones.splice(idx, 1)[0];
           if (removed?.id) deletedMilestoneIds.push(removed.id);
+          await persistDraft(true);
           renderEd();
         };
       });
-      root.querySelector("#bn-ms-add")?.addEventListener("click", () => {
+      root.querySelector("#bn-ms-add")?.addEventListener("click", async () => {
         const dateKey = root.querySelector("#bn-ms-date").value;
-        const note = root.querySelector("#bn-ms-note").value.trim() || "Checkpoint";
+        const noteText = root.querySelector("#bn-ms-note").value.trim();
         if (!dateKey) return showToast("Pick a deadline date first.");
-        milestones.push({ id: uid("ms"), dueDateKey: dateKey, note, isCompleted: false, updatedAtMs: Date.now() });
+        const note = noteText || (pendingDeadlineAudio ? "" : "Checkpoint");
+        milestones.push({
+          id: uid("ms"),
+          dueDateKey: dateKey,
+          note,
+          ...(pendingDeadlineAudio ? { audioPath: pendingDeadlineAudio.path, audioDurationSec: pendingDeadlineAudio.durationSec } : {}),
+          isCompleted: false,
+          updatedAtMs: Date.now()
+        });
+        pendingDeadlineAudio = null;
         milestones.sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey));
         showDeadlineForm = false;
+        await persistDraft(true);
         renderEd();
       });
-      root.querySelector("#bn-save").onclick = async () => {
-        const title = root.querySelector("#bn-title").value.trim();
-        const notes = root.querySelector("#bn-notes").value.trim();
-        if (!title) return showToast("Add a heading first.");
-        const now = Date.now();
-        let savedBn;
-        if (existing) {
-          const titleChanged = title !== existing.title;
-          const notesChanged = notes !== (existing.solutionNotes || "");
-          existing.title = title;
-          existing.solutionNotes = notes;
-          existing.photoPaths = photoPaths;
-          existing.milestones = milestones;
-          existing.deletedMilestoneIds = deletedMilestoneIds;
-          existing.updatedAtMs = now;
-          if (titleChanged) existing.titleUpdatedAtMs = now;
-          if (notesChanged) existing.notesUpdatedAtMs = now;
-          existing.photosUpdatedAtMs = now;
-          savedBn = existing;
-        } else {
-          savedBn = {
-            id: uid("bn"),
-            habitId,
-            title,
-            solutionNotes: notes,
-            photoPaths,
-            milestones,
-            deletedMilestoneIds,
-            isOvercome: false,
-            isArchived: false,
-            createdAtMs: now,
-            updatedAtMs: now,
-            titleUpdatedAtMs: now,
-            notesUpdatedAtMs: now,
-            photosUpdatedAtMs: now,
-            statusUpdatedAtMs: now
-          };
-          state.bottlenecks.push(savedBn);
-        }
-        saveState(!isMember);
-        closeModal();
-        render();
-        if (getSharedLink(habitId)) {
-          await pushSharedBottleneck(habitId, savedBn);
-        }
-      };
       if (existing) {
         root.querySelector("#bn-overcome").onclick = async () => {
           const now = Date.now();
@@ -1585,10 +1742,6 @@
           <div class="sheet-handle"></div>
           <div class="sheet-head"><div class="sheet-title">Choose Bottleneck</div></div>
           <div class="m3-stack">
-            <button class="m3-tile" data-pick="">
-              <div class="m3-tile-text"><div class="m3-tile-title" style="color:var(--ink2);font-family:'ZenBody',sans-serif;font-weight:400;">General session</div></div>
-              ${!curId ? "<span>✓</span>" : ""}
-            </button>
             ${activeBns.map((b) => `
               <button class="m3-tile" data-pick="${esc(b.id)}">
                 <span style="width:7px;height:7px;border-radius:50%;background:${col};flex-shrink:0;"></span>
@@ -1984,10 +2137,11 @@
           `;
         }).join("");
 
+    const todayDateLabel = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long" });
     return `
       <header class="home-header">
         <div class="brand-group">
-          <img class="zen-wordmark" src="/assets/images/zen_wordmark.png" alt="Zen" />
+          <span class="home-date-title">${esc(todayDateLabel)}</span>
           <span class="daily-hours tabular">${formatHHMM(todayTotalMins)}</span>
         </div>
         <div class="header-actions">
@@ -2041,7 +2195,8 @@
 
   function resolveSessionNote(session) {
     const direct = String(state.sessionBottleneckNotes?.[session.id] || "").trim();
-    if (direct) return direct;
+    if (!direct) return "";
+    if (state.sessionBottleneckNoteTimes?.[session.id]) return direct;
     const bnId = state.sessionBottlenecks?.[session.id];
     const bn =
       (bnId ? state.bottlenecks.find((b) => b.id === bnId) : null) ||
@@ -2050,28 +2205,28 @@
           b.habitId === session.habitId &&
           String(b.title || "").trim().toLowerCase() === String(session.title || "").trim().toLowerCase()
       );
-    return String(bn?.solutionNotes || bn?.solution || "").trim();
+    const bnNotes = String(bn?.solutionNotes || bn?.solution || "").trim();
+    if (bnNotes && direct === bnNotes) return "";
+    return direct;
   }
 
   function renderSessionBubble(s, col) {
     const note = resolveSessionNote(s);
     const hasNote = Boolean(note);
-    const exp = hasNote && expandedSessionIds.has(s.id);
     const durLabel = s.isStopwatch && s.status === "running"
       ? "Stopwatch running"
       : `${s.totalMinutes || 0} min`;
     const timeLabel = new Date(s.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return `
-      <div class="session-bubble ${hasNote ? "has-note" : ""} ${exp ? "expanded" : ""}" data-sess-id="${esc(s.id)}" ${hasNote ? `data-toggle-sess="${esc(s.id)}"` : ""} style="${s.status === "running" ? `border-color:${col}77;` : ""}">
+      <div class="session-bubble ${hasNote ? "has-note expanded" : ""}" data-sess-id="${esc(s.id)}" style="${s.status === "running" ? `border-color:${col}77;` : ""}">
         <div class="session-bubble-head">
           <div class="session-bubble-title">${esc(s.title)}</div>
-          ${hasNote ? `<span class="session-bubble-chev">▸</span>` : ""}
         </div>
         <div class="session-bubble-sub tabular">
           <span>${esc(durLabel)}</span>
           <span style="color:var(--ink3);">${esc(timeLabel)}</span>
         </div>
-        ${exp ? `<div class="session-bubble-note">${esc(note)}</div>` : ""}
+        ${hasNote ? `<div class="session-bubble-note">${esc(note)}</div>` : ""}
       </div>
     `;
   }
@@ -2136,6 +2291,7 @@
     `;
     root.querySelector("#sheet-bg").onclick = closeModal;
     const ta = root.querySelector("#sess-note-ta");
+    attachAutoListBehavior(ta);
     ta.focus();
     root.querySelector("#sess-note-save").onclick = () => {
       const trimmed = ta.value.trim();
@@ -2260,7 +2416,7 @@
           <div class="timer-dock">
             <div class="timer-dock-inner">
               <button class="bn-chip" id="btn-pick-bn">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${pinnedBn ? esc(pinnedBn.title) : "General session"}</span>
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${pinnedBn ? esc(pinnedBn.title) : "Choose bottleneck"}</span>
                 <span style="color:var(--ink3);">▾</span>
               </button>
               <div class="preset-row">
@@ -2292,14 +2448,18 @@
       : `
           ${activeBns.length === 0
             ? `<div style="padding:16px 0;color:var(--ink2);font-size:14px;">${isMember ? "No bottlenecks shared with you yet." : "No bottlenecks yet."}</div>`
-            : activeBns.map((bn, idx) => `
-                ${idx > 0 ? `<div class="bn-sep-subtle"></div>` : ""}
-                <div class="bn-item" style="border:none;padding:13px 0;">
-                  <div class="bn-header" data-open-bn="${esc(bn.id)}">
-                    <span class="bn-title">${esc(bn.title)}</span>
+            : activeBns.map((bn, idx) => {
+                const mins = bnMins[bn.id] || 0;
+                return `
+                  ${idx > 0 ? `<div class="bn-sep-subtle"></div>` : ""}
+                  <div class="bn-item" style="border:none;padding:13px 0;">
+                    <div class="bn-header" data-open-bn="${esc(bn.id)}">
+                      <span class="bn-title">${esc(bn.title)}</span>
+                      <span class="bn-time tabular" style="color:${mins > 0 ? "var(--ink)" : "var(--ink3)"};">${esc(formatCompact(mins))}</span>
+                    </div>
                   </div>
-                </div>
-              `).join("")}
+                `;
+              }).join("")}
           ${!isMember ? `
             <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 0;">
               <button id="btn-add-bn" style="border:none;background:transparent;color:var(--ink2);font-size:14px;cursor:pointer;padding:0;">+ Add new bottleneck</button>
@@ -2503,13 +2663,25 @@
     const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
     const archivedCount = state.bottlenecks.filter((b) => b.isArchived).length;
 
+    const customEmblemImg = localStorage.getItem("zen_settings_emblem_img") || "";
+    const customEmblemLbl = localStorage.getItem("zen_settings_emblem_lbl") || "";
+    const emblemSrc = customEmblemImg || "/assets/images/zen_settings_emblem.png";
+
     return `
       <header class="sub-header">
         <button class="back-btn" id="btn-settings-back">‹</button>
-        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.2</span>
+        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.3</span>
       </header>
       <div class="settings-wrap">
         <div class="settings-title-lg">Settings</div>
+
+        <div style="display:flex;flex-direction:column;align-items:center;margin:8px 0 28px 0;">
+          <button type="button" id="btn-settings-emblem" aria-label="Edit emblem" style="position:relative;width:88px;height:88px;padding:0;border:0.8px solid rgba(255,255,255,0.14);border-radius:24px;background:transparent;cursor:pointer;box-shadow:0 8px 20px rgba(0,0,0,0.35);">
+            <img src="${esc(emblemSrc)}" alt="Zen" style="width:100%;height:100%;object-fit:cover;border-radius:23px;display:block;" />
+            <span style="position:absolute;right:-4px;bottom:-4px;width:24px;height:24px;border-radius:50%;background:var(--elevated);border:2px solid var(--bg);color:var(--ink);font-size:11px;display:flex;align-items:center;justify-content:center;">✎</span>
+          </button>
+          ${customEmblemLbl ? `<div class="h" style="margin-top:12px;font-size:15.5px;">${esc(customEmblemLbl)}</div>` : ""}
+        </div>
 
         <div class="m3-group">
           <div class="m3-group-title">Account &amp; Sync</div>
@@ -2573,12 +2745,10 @@
             <button class="m3-tile" id="btn-open-archive">
               <div class="m3-tile-text">
                 <div class="m3-tile-title">Archived bottlenecks</div>
-                <div class="m3-tile-sub">${archivedCount === 0 ? "No archived bottlenecks" : `${archivedCount} archived ${archivedCount === 1 ? "bottleneck" : "bottlenecks"}`}</div>
               </div>
               <span style="color:var(--ink3);">›</span>
             </button>
           </div>
-          <div class="m3-footer">Restore archived bottlenecks or permanently delete them here.</div>
         </div>
 
         ${isIOS && !isStandalone ? `
@@ -2650,13 +2820,12 @@
             <div class="m3-tile" style="cursor:default;">
               <div class="m3-tile-text">
                 <div class="m3-tile-title">App version</div>
-                <div class="m3-tile-sub">Zen 5.0.2 (Web &amp; Desktop)</div>
+                <div class="m3-tile-sub">Zen 5.0.3 (Web &amp; Desktop)</div>
               </div>
             </div>
             <button class="m3-tile" id="btn-send-feedback">
               <div class="m3-tile-text">
                 <div class="m3-tile-title">Send feedback</div>
-                <div class="m3-tile-sub">Send straight to the Zen team</div>
               </div>
               <span style="color:var(--ink3);">›</span>
             </button>
@@ -2738,6 +2907,134 @@
     `;
   }
 
+  function buildAiAnalysisContextWeb(now, sortedSessions, sortedBlocks) {
+    const round1 = (n) => Math.round(n * 10) / 10;
+    const fmtLocal = (ms) => {
+      const d = new Date(ms);
+      return `${localDateKey(d)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    };
+    const dailyTarget = Number(state.dailyZenTargetMinutes || 240);
+    const habitById = Object.fromEntries((state.habits || []).map((h) => [h.id, h]));
+    const bnById = Object.fromEntries((state.bottlenecks || []).map((b) => [b.id, b]));
+    const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const last7 = new Set(Array.from({ length: 7 }, (_, i) => { const d = new Date(today0); d.setDate(d.getDate() - i); return localDateKey(d); }));
+    const last30 = new Set(Array.from({ length: 30 }, (_, i) => { const d = new Date(today0); d.setDate(d.getDate() - i); return localDateKey(d); }));
+
+    let allMins = 0, last7Mins = 0, last30Mins = 0;
+    const byHour = Array(24).fill(0);
+    const byChatAll = {}, byChat7 = {}, byChat30 = {}, byBn = {}, byDay = {}, byDayChat = {}, byDaySessions = {};
+
+    for (const s of sortedSessions) {
+      const m = Number(s.totalMinutes || 0);
+      allMins += m;
+      const dk = s.localDate || localDateKey(new Date(s.startedAt || now.getTime()));
+      const hName = habitById[s.habitId]?.name || s.habitId;
+      byChatAll[s.habitId] = (byChatAll[s.habitId] || 0) + m;
+      if (last7.has(dk)) { last7Mins += m; byChat7[s.habitId] = (byChat7[s.habitId] || 0) + m; }
+      if (last30.has(dk)) { last30Mins += m; byChat30[s.habitId] = (byChat30[s.habitId] || 0) + m; }
+      const bnId = state.sessionBottlenecks?.[s.id];
+      if (bnId) byBn[bnId] = (byBn[bnId] || 0) + m;
+      byDay[dk] = (byDay[dk] || 0) + m;
+      byDayChat[dk] = byDayChat[dk] || {};
+      byDayChat[dk][hName] = (byDayChat[dk][hName] || 0) + m;
+      byDaySessions[dk] = byDaySessions[dk] || [];
+      byDaySessions[dk].push(s);
+      byHour[new Date(s.startedAt || now.getTime()).getHours()] += m;
+    }
+
+    const overdue = [], dueToday = [], upcoming = [];
+    let completedDeadlinesCount = 0;
+    const chatsDetailed = (state.habits || []).map((h) => {
+      const hSessions = sortedSessions.filter((s) => s.habitId === h.id);
+      const hBns = (state.bottlenecks || []).filter((b) => b.habitId === h.id).map((b) => {
+        const prose = [], items = [];
+        for (const line of String(b.solutionNotes || "").split("\n")) {
+          const tr = line.trimLeft();
+          if (tr.startsWith("[ ] ")) items.push({ text: tr.slice(4), done: false });
+          else if (tr.startsWith("[x] ") || tr.startsWith("[X] ")) items.push({ text: tr.slice(4), done: true });
+          else if (line.trim()) prose.push(line);
+        }
+        const deadlines = (b.milestones || []).map((ms) => {
+          const dLeft = daysUntilDueKey(ms.dueDateKey);
+          if (ms.isCompleted) completedDeadlinesCount++;
+          else {
+            const row = { chatName: h.name, bottleneckTitle: b.title, note: ms.note, dueDate: ms.dueDateKey, daysUntilDue: dLeft };
+            if (dLeft < 0) overdue.push(row);
+            else if (dLeft === 0) dueToday.push(row);
+            else upcoming.push(row);
+          }
+          return { id: ms.id, note: ms.note, dueDate: ms.dueDateKey, isCompleted: Boolean(ms.isCompleted), daysUntilDue: ms.isCompleted ? null : dLeft };
+        });
+        const bm = byBn[b.id] || 0;
+        return {
+          id: b.id, title: b.title,
+          status: b.isArchived ? "archived" : (b.isOvercome ? "overcome" : "active"),
+          isPinned: state.pinnedBottlenecks?.[h.id] === b.id,
+          dedicatedMinutes: bm, dedicatedHours: round1(bm / 60),
+          notesProse: prose.join("\n"),
+          checklist: { total: items.length, completed: items.filter((x) => x.done).length, items },
+          deadlines, photoCount: (b.photoPaths || []).length
+        };
+      });
+      const hm = byChatAll[h.id] || 0;
+      return {
+        id: h.id, name: h.name, bio: h.purpose || "", dailyGoal: h.goal || 60,
+        isPrimaryObsession: state.obsessionHabitId === h.id,
+        stats: { allTimeMinutes: hm, allTimeHours: round1(hm / 60), last7DaysMinutes: byChat7[h.id] || 0, last30DaysMinutes: byChat30[h.id] || 0, sessionCount: hSessions.length },
+        bottlenecks: hBns,
+        sessions: hSessions.map((s) => {
+          const note = resolveSessionNote(s);
+          const bn = state.sessionBottlenecks?.[s.id] ? bnById[state.sessionBottlenecks[s.id]] : null;
+          return {
+            id: s.id, localDate: s.localDate, startedAtLocal: fmtLocal(s.startedAt),
+            ...(s.endedAt ? { endedAtLocal: fmtLocal(s.endedAt) } : {}),
+            durationMinutes: s.totalMinutes || 0, blockCount: s.blockCount || 1,
+            mode: s.isStopwatch ? "stopwatch" : "timed", status: s.status, title: s.title,
+            ...(bn ? { bottleneckTitle: bn.title } : {}),
+            ...(note ? { sessionNote: note } : {})
+          };
+        })
+      };
+    });
+
+    const dailyLedger = Object.keys(byDay).sort((a, b) => b.localeCompare(a)).map((dk) => ({
+      date: dk, totalMinutes: byDay[dk], totalHours: round1(byDay[dk] / 60),
+      hitDailyTarget: byDay[dk] >= dailyTarget,
+      minutesByChat: byDayChat[dk] || {},
+      sessions: (byDaySessions[dk] || []).map((s) => {
+        const note = resolveSessionNote(s);
+        return { startTime: fmtLocal(s.startedAt).slice(11), chat: habitById[s.habitId]?.name || s.habitId, title: s.title, durationMinutes: s.totalMinutes || 0, ...(note ? { note } : {}) };
+      })
+    }));
+
+    return {
+      aboutZen: {
+        description: "Complete personal focus, habit, bottleneck, note, deadline, and time-tracking export from Zen. Structured for direct AI coaching and behavioral analysis.",
+        glossary: {
+          chat: "A core life pillar with a daily focus goal in minutes.",
+          primaryObsession: "The single chat prioritized for asymmetric deep work.",
+          bottleneck: "A high-leverage project or obstacle with notes, checklists, and deadlines.",
+          session: "A focus block logged under a chat and optionally a bottleneck."
+        }
+      },
+      profileOverview: {
+        exportedAtLocal: fmtLocal(now.getTime()),
+        exportedLocalDate: localDateKey(now),
+        dailyZenTargetMinutes: dailyTarget,
+        primaryObsessionChat: state.obsessionHabitId ? (habitById[state.obsessionHabitId]?.name || state.obsessionHabitId) : null,
+        allTimeTotalMinutes: allMins, allTimeTotalHours: round1(allMins / 60),
+        totalFocusSessions: sortedSessions.length, totalFocusBlocks: sortedBlocks.length,
+        totalActiveDays: Object.values(byDay).filter((v) => v > 0).length,
+        last7DaysTotalMinutes: last7Mins, last30DaysTotalMinutes: last30Mins,
+        averageDailyMinutesLast30Days: round1(last30Mins / 30),
+        minutesByHour0To23: Object.fromEntries(byHour.map((v, h) => [`${String(h).padStart(2, "0")}:00`, v]))
+      },
+      deadlinesOverview: { overdueCount: overdue.length, dueTodayCount: dueToday.length, upcomingCount: upcoming.length, completedCount: completedDeadlinesCount, overdue, dueToday, upcoming },
+      chats: chatsDetailed,
+      dailyLedger
+    };
+  }
+
   async function exportBackupJson() {
     reconcileTimers();
     if (auth?.token) await syncWithServer({ showFeedback: false });
@@ -2752,6 +3049,7 @@
         schemaVersion: 3,
         exportedAt: now.toISOString(),
         exportedLocalDate: localDateKey(now),
+        aiAnalysisContext: buildAiAnalysisContextWeb(now, sortedSessions, sortedBlocks),
         ...buildSyncPayloadForServer(),
         sessions: sortedSessions,
         sessionBlocks: sortedBlocks
@@ -3183,6 +3481,56 @@
 
     // Settings events
     document.getElementById("btn-settings-back")?.addEventListener("click", () => { route = { name: "home" }; render(); });
+    document.getElementById("btn-settings-emblem")?.addEventListener("click", () => {
+      const curLbl = localStorage.getItem("zen_settings_emblem_lbl") || "";
+      const hasCustom = Boolean(localStorage.getItem("zen_settings_emblem_img") || curLbl);
+      const root = document.getElementById("modal-root");
+      root.innerHTML = `
+        <div class="sheet-backdrop" id="sheet-bg">
+          <div class="sheet" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head"><div class="sheet-title">Edit button</div></div>
+            <label style="display:block;padding:13px 4px;font-size:15.5px;cursor:pointer;color:var(--ink);">
+              Change image
+              <input type="file" id="emblem-file-input" accept="image/*" style="display:none;" />
+            </label>
+            <div class="hairline"></div>
+            <div style="padding:12px 4px;">
+              <input id="emblem-lbl-input" class="input" placeholder="Name or title…" value="${esc(curLbl)}" />
+              <button type="button" id="emblem-lbl-save" class="primary-pill" style="margin-top:10px;">Save name</button>
+            </div>
+            ${hasCustom ? `<div class="hairline"></div><button type="button" id="emblem-reset" style="width:100%;text-align:left;padding:13px 4px;border:none;background:transparent;color:var(--red);font-size:15.5px;cursor:pointer;">Reset to default</button>` : ""}
+          </div>
+        </div>
+      `;
+      root.querySelector("#sheet-bg").onclick = closeModal;
+      root.querySelector("#emblem-file-input").onchange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            localStorage.setItem("zen_settings_emblem_img", String(reader.result || ""));
+            closeModal();
+            render();
+          } catch { showToast("Image too large for browser storage."); }
+        };
+        reader.readAsDataURL(file);
+      };
+      root.querySelector("#emblem-lbl-save").onclick = () => {
+        const v = root.querySelector("#emblem-lbl-input").value.trim();
+        if (v) localStorage.setItem("zen_settings_emblem_lbl", v);
+        else localStorage.removeItem("zen_settings_emblem_lbl");
+        closeModal();
+        render();
+      };
+      root.querySelector("#emblem-reset")?.addEventListener("click", () => {
+        localStorage.removeItem("zen_settings_emblem_img");
+        localStorage.removeItem("zen_settings_emblem_lbl");
+        closeModal();
+        render();
+      });
+    });
     document.getElementById("btn-auth-action")?.addEventListener("click", () => {
       if (auth) {
         auth = null;

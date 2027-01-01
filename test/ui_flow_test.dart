@@ -8,11 +8,13 @@ import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/database_manager.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/data/models/shared_chat.dart';
+import 'package:habit_chats/data/services/export_import_service.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/main.dart';
 import 'package:habit_chats/ui/screens/deadlines_screen.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
+import 'package:habit_chats/ui/widgets/zen_auto_list_formatter.dart';
 
 import 'acceptance_test.dart';
 
@@ -111,26 +113,32 @@ void main() {
       expect(find.text('Clean minimalist layout'), findsNothing);
       expect(find.text('Ship v4.0'), findsOneWidget);
 
-      // Single tap opens Bottleneck Page with strict order: Deadlines -> Notes -> Completed
+      // Single tap opens Bottleneck Page with strict order: Title -> Focus -> Notes -> Deadlines (no Save button, autosaves)
       await tester.tap(find.byKey(Key('bottleneck_row_${bn.id}')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bottleneck_title_input')), findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_page_focus_button')),
+          findsOneWidget);
+      expect(find.byKey(const Key('bottleneck_save_button')), findsNothing);
       expect(find.byKey(const Key('bottleneck_editor_tab_tracker')),
           findsOneWidget);
       expect(find.byKey(const Key('bottleneck_editor_tab_bottlenecks')),
           findsOneWidget);
       expect(find.byKey(const Key('bottleneck_add_photo_button')),
           findsOneWidget);
-      final addDeadlineTop = tester
-          .getTopLeft(find.byKey(const Key('bottleneck_add_milestone_button')))
+      final titleTop =
+          tester.getTopLeft(find.byKey(const Key('bottleneck_title_input'))).dy;
+      final focusTop = tester
+          .getTopLeft(find.byKey(const Key('bottleneck_page_focus_button')))
           .dy;
       final notesLabelTop =
           tester.getTopLeft(find.byKey(const Key('bottleneck_notes_label'))).dy;
-      final completedTop = tester
-          .getTopLeft(find.byKey(const Key('bottleneck_completed_section')))
+      final addDeadlineTop = tester
+          .getTopLeft(find.byKey(const Key('bottleneck_add_milestone_button')))
           .dy;
-      expect(addDeadlineTop, lessThan(notesLabelTop));
-      expect(notesLabelTop, lessThan(completedTop));
+      expect(titleTop, lessThan(focusTop));
+      expect(focusTop, lessThan(notesLabelTop));
+      expect(notesLabelTop, lessThan(addDeadlineTop));
       final notesLeft =
           tester.getTopLeft(find.byKey(const Key('bottleneck_notes_label'))).dx;
       final checklistBox = tester
@@ -142,6 +150,11 @@ void main() {
         (checklistBox.center.dy - photoBox.center.dy).abs(),
         lessThanOrEqualTo(1.0),
       );
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('bottleneck_overcome_button')),
+        250,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.byKey(const Key('bottleneck_overcome_button')),
           findsOneWidget);
       expect(find.byKey(const Key('bottleneck_archive_button')),
@@ -151,9 +164,10 @@ void main() {
       expect(find.byKey(const Key('bottleneck_delete_button')), findsNothing);
       expect(find.text('Deep Work'), findsOneWidget);
       expect(find.text('+ Add deadline'), findsOneWidget);
-      expect(find.text('Completed'), findsOneWidget);
+      // Completed section is hidden when there are 0 completed deadlines
+      expect(find.byKey(const Key('bottleneck_completed_section')), findsNothing);
       expect(find.text('Edited today'), findsNothing);
-      await tester.tap(find.byKey(const Key('bottleneck_save_button')));
+      await tester.tap(find.byKey(const Key('bottleneck_editor_tab_bottlenecks')));
       await tester.pumpAndSettle();
 
       // Re-open page with 1 tap and verify tapping chevron back returns straight to Home!
@@ -190,7 +204,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 5.0.2'), findsOneWidget);
+      expect(find.text('Zen 5.0.3'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -490,7 +504,9 @@ void main() {
 
       expect(find.text('Delete bottleneck'), findsNothing);
       await tester.ensureVisible(
-          find.byKey(const Key('bottleneck_archive_button')));
+        find.byKey(const Key('bottleneck_archive_button')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('bottleneck_archive_button')));
       await tester.pumpAndSettle();
 
@@ -511,7 +527,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('1 archived bottleneck'), findsOneWidget);
+      expect(find.text('1 archived bottleneck'), findsNothing);
       await tester.tap(find.byKey(const Key('settings_archive_button')));
       await tester.pumpAndSettle();
 
@@ -606,7 +622,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bottleneck_overcome_button')), findsOneWidget);
       expect(find.byKey(const Key('bottleneck_archive_button')), findsNothing);
-      await tester.tap(find.byKey(const Key('bottleneck_save_button')));
+      await tester.tap(find.byKey(const Key('bottleneck_editor_tab_bottlenecks')));
       await tester.pumpAndSettle();
 
       // Open Info & Stats -> verify People list shows both Admin & Member
@@ -732,21 +748,16 @@ void main() {
       expect(find.byKey(const Key('active_deadline_ms_active_top')), findsOneWidget);
       expect(find.byKey(const Key('active_deadline_ms_done_mid')), findsNothing);
 
-      // Verify strict chronological (first come, first serve) order inside Completed:
-      // t=1000 (First tracker note) -> t=2000 (Shipped schema v1 deadline) -> t=3000 (Second tracker note)
-      final y1 = tester
-          .getTopLeft(find.byKey(Key('completed_entry_tracker_${s1.id}')))
-          .dy;
-      final y2 = tester
-          .getTopLeft(find.byKey(const Key('completed_entry_deadline_ms_done_mid')))
-          .dy;
-      final y3 = tester
-          .getTopLeft(find.byKey(Key('completed_entry_tracker_${s2.id}')))
-          .dy;
-      expect(y1, lessThan(y2));
-      expect(y2, lessThan(y3));
+      // Verify ONLY completed deadlines appear in Completed (NO tracker notes!)
+      expect(
+        find.byKey(const Key('completed_entry_deadline_ms_done_mid')),
+        findsOneWidget,
+      );
+      expect(find.text('First tracker block note'), findsNothing);
+      expect(find.text('Second tracker block note'), findsNothing);
 
-      // Completing the active deadline removes it from top and moves it into Completed at the bottom
+      // Completing the active deadline moves it into Completed at the bottom and autosaves
+      await tester.ensureVisible(find.byKey(const Key('deadline_toggle_ms_active_top')));
       await tester.tap(find.byKey(const Key('deadline_toggle_ms_active_top')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('active_deadline_ms_active_top')), findsNothing);
@@ -754,6 +765,41 @@ void main() {
         find.byKey(const Key('completed_entry_deadline_ms_active_top')),
         findsOneWidget,
       );
+
+      // Verify AI-ready export includes structured aiAnalysisContext
+      final exported = await ExportImportService.exportToJson(db);
+      expect(exported, contains('"aiAnalysisContext"'));
+      expect(exported, contains('"profileOverview"'));
+      expect(exported, contains('"dailyLedger"'));
+      expect(exported, contains('"deadlinesOverview"'));
+
+      // Verify WhatsApp-style auto-numbered list formatter
+      const fmt = ZenAutoListTextInputFormatter();
+      final nextNum = fmt.formatEditUpdate(
+        const TextEditingValue(
+          text: '1. First item',
+          selection: TextSelection.collapsed(offset: 13),
+        ),
+        const TextEditingValue(
+          text: '1. First item\n',
+          selection: TextSelection.collapsed(offset: 14),
+        ),
+      );
+      expect(nextNum.text, '1. First item\n2. ');
+      expect(nextNum.selection.baseOffset, 17);
+
+      final exitList = fmt.formatEditUpdate(
+        const TextEditingValue(
+          text: '1. First item\n2. ',
+          selection: TextSelection.collapsed(offset: 17),
+        ),
+        const TextEditingValue(
+          text: '1. First item\n2. \n',
+          selection: TextSelection.collapsed(offset: 18),
+        ),
+      );
+      expect(exitList.text, '1. First item\n');
+      expect(exitList.selection.baseOffset, 14);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();
