@@ -1,15 +1,24 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:habit_chats/core/app_theme.dart';
+import 'package:habit_chats/core/calendar_colors.dart';
+import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/services/concentration_service.dart';
 import 'package:habit_chats/data/services/weekly_wrapped_service.dart';
 import 'package:habit_chats/ui/widgets/particle_wave_glyph.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
+import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 /// Personal Zen Weekly Wrap-Up:
 /// Browse every tracked week independently to view:
@@ -30,13 +39,33 @@ class WeeklyWrappedScreen extends StatefulWidget {
   State<WeeklyWrappedScreen> createState() => _WeeklyWrappedScreenState();
 }
 
+class _TodayZenInsight {
+  final String dateLabel;
+  final int totalMinutes;
+  final int blockCount;
+  final int targetMinutes;
+  final String? topFocusLabel;
+  final List<WrappedChatSlice> slices;
+
+  const _TodayZenInsight({
+    required this.dateLabel,
+    required this.totalMinutes,
+    required this.blockCount,
+    required this.targetMinutes,
+    this.topFocusLabel,
+    this.slices = const [],
+  });
+}
+
 class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
   WeeklyWrappedHistory? _history;
+  _TodayZenInsight? _todayInsight;
   bool _loading = true;
+  bool _sharingToday = false;
   int _selectedWeekIndex = 0;
   int _selectedTabIndex = 0; // 0 = Overview, 1 = Obsession
   int? _selectedDayIndex;
-  int? _selectedHour;
+  final GlobalKey _todayShareCardKey = GlobalKey();
 
   @override
   void initState() {
@@ -44,11 +73,113 @@ class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
     _load();
   }
 
+  Future<_TodayZenInsight> _buildTodayInsight(DateTime now) async {
+    final todayKey = HabitDateUtils.toLocalDateKey(now);
+    final habits = await widget.db.getTopLevelHabits();
+    final targetMinutes = await widget.db.getDailyZenTargetMinutes();
+    final nowMs = now.millisecondsSinceEpoch;
+
+    int totalMinutes = 0;
+    int blockCount = 0;
+    final slices = <WrappedChatSlice>[];
+    final titleMinutes = <String, int>{};
+
+    for (final h in habits) {
+      if (h.type != 'timed') continue;
+      final sessions = await widget.db.getSessionsForHabit(h.id);
+      int chatMins = 0;
+      for (final s in sessions) {
+        if (s.localDate != todayKey) continue;
+        final mins = (s.isStopwatch && s.status == 'running')
+            ? math.max(s.totalMinutes, ((nowMs - s.startedAt) ~/ 60000))
+            : s.totalMinutes;
+        if (mins <= 0 && s.status != 'running') continue;
+        chatMins += mins;
+        blockCount++;
+        final title = s.title.trim().isNotEmpty ? s.title.trim() : h.name;
+        titleMinutes[title] = (titleMinutes[title] ?? 0) + math.max(1, mins);
+      }
+      if (chatMins > 0) {
+        totalMinutes += chatMins;
+        slices.add(
+          WrappedChatSlice(
+            habitId: h.id,
+            name: h.name,
+            color: GoogleCalendarColors.byId(h.calendarColorId).color,
+            minutes: chatMins,
+          ),
+        );
+      }
+    }
+    slices.sort((a, b) => b.minutes.compareTo(a.minutes));
+
+    String? topLabel;
+    if (titleMinutes.isNotEmpty) {
+      final sorted = titleMinutes.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      topLabel = sorted.first.key;
+    } else if (slices.isNotEmpty) {
+      topLabel = slices.first.name;
+    }
+
+    return _TodayZenInsight(
+      dateLabel: DateFormat('d MMMM, EEEE').format(now),
+      totalMinutes: totalMinutes,
+      blockCount: blockCount,
+      targetMinutes: targetMinutes > 0 ? targetMinutes : 240,
+      topFocusLabel: topLabel,
+      slices: slices,
+    );
+  }
+
+  Future<void> _shareTodayZenCard() async {
+    if (_sharingToday) return;
+    HapticFeedback.selectionClick();
+    setState(() => _sharingToday = true);
+    try {
+      final boundary = _todayShareCardKey.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null) return;
+      final image = await boundary.toImage(pixelRatio: 3.0);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) return;
+      final bytes = byteData.buffer.asUint8List();
+      final tempDir = await getTemporaryDirectory();
+      final dateStamp =
+          HabitDateUtils.toLocalDateKey(widget.referenceNow ?? DateTime.now());
+      final file = File(p.join(tempDir.path, 'todays_zen_$dateStamp.png'));
+      await file.writeAsBytes(bytes, flush: true);
+
+      final ins = _todayInsight;
+      final caption = ins != null && ins.totalMinutes > 0
+          ? "Today's Zen · ${WeeklyWrappedService.formatHHMM(ins.totalMinutes)} focused (${ins.dateLabel})"
+          : "Today's Zen · ${ins?.dateLabel ?? ''}";
+
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'image/png')],
+        text: caption,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not export card right now.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sharingToday = false);
+    }
+  }
+
   Future<void> _load() async {
+    final now = widget.referenceNow ?? DateTime.now();
     final history = await WeeklyWrappedService.buildHistory(
       widget.db,
-      now: widget.referenceNow,
+      now: now,
     );
+    final todayInsight = await _buildTodayInsight(now);
     unawaited(
       WeeklyWrappedService.markWeekViewed(
         widget.db,
@@ -58,9 +189,9 @@ class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
     if (mounted) {
       setState(() {
         _history = history;
+        _todayInsight = todayInsight;
         _selectedWeekIndex = history.defaultSelectedIndex;
         _selectedDayIndex = null;
-        _selectedHour = null;
         _loading = false;
       });
     }
@@ -75,7 +206,6 @@ class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
     setState(() {
       _selectedWeekIndex = clamped;
       _selectedDayIndex = null;
-      _selectedHour = null;
     });
   }
 
@@ -242,20 +372,17 @@ class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
 
                       const SizedBox(height: 28),
 
-                      // 3. Daily Rhythm / Average Day (distinct block)
-                      ZenFadeSlideIn(
-                        index: 2,
-                        child: _AverageDayCard(
-                          week: week,
-                          selectedHour: _selectedHour,
-                          onSelectHour: (h) {
-                            HapticFeedback.selectionClick();
-                            setState(() {
-                              _selectedHour = _selectedHour == h ? null : h;
-                            });
-                          },
+                      // 3. Shareable Insight of Today's Zen (replaces Daily Rhythm)
+                      if (_todayInsight != null)
+                        ZenFadeSlideIn(
+                          index: 2,
+                          child: _TodayZenShareCard(
+                            repaintKey: _todayShareCardKey,
+                            insight: _todayInsight!,
+                            sharing: _sharingToday,
+                            onShare: _shareTodayZenCard,
+                          ),
                         ),
-                      ),
                     ],
                   ),
           ),
@@ -1024,357 +1151,434 @@ class _TopBottleneckCard extends StatelessWidget {
   }
 }
 
-/// 3. How Your Day Looked Based Upon Average of That Week
-class _AverageDayCard extends StatelessWidget {
-  final WrappedWeekReport week;
-  final int? selectedHour;
-  final ValueChanged<int> onSelectHour;
+/// 3. Shareable Insight of Today's Zen (captures to crisp 3x PNG for sharing)
+class _TodayZenShareCard extends StatelessWidget {
+  final GlobalKey repaintKey;
+  final _TodayZenInsight insight;
+  final bool sharing;
+  final VoidCallback onShare;
 
-  const _AverageDayCard({
-    required this.week,
-    required this.selectedHour,
-    required this.onSelectHour,
+  const _TodayZenShareCard({
+    required this.repaintKey,
+    required this.insight,
+    required this.sharing,
+    required this.onShare,
   });
 
   @override
   Widget build(BuildContext context) {
-    final maxHourAvg = week.hourlyAverage.fold<double>(
-      1.0,
-      (m, slot) => slot.avgMinutes > m ? slot.avgMinutes : m,
-    );
-    final maxPeriodAvg = week.periodAverages.fold<double>(
-      1.0,
-      (m, p) => p.avgMinutes > m ? p.avgMinutes : m,
-    );
-    final activeSlot =
-        selectedHour != null ? week.hourlyAverage[selectedHour!] : null;
+    final zenPct = insight.targetMinutes > 0
+        ? ((insight.totalMinutes / insight.targetMinutes) * 100)
+            .clamp(0, 100)
+            .round()
+        : 0;
 
-    return Container(
-      key: const Key('wrapped_average_day_card'),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        color: AppTheme.tertiarySystemBackground,
-      ),
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(
-                'Daily rhythm',
-                style: AppTheme.subheadline.copyWith(
-                  fontSize: 13.5,
-                  color: AppTheme.labelSecondary,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${week.activeDaysCount}/${week.elapsedDays} days',
-                style: AppTheme.caption1.copyWith(
-                  fontSize: 12.5,
-                  color: AppTheme.labelSecondary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          if (!week.hasData)
-            Text(
-              'Track focus sessions to see your average day unfold.',
-              style: AppTheme.subheadline.copyWith(
-                color: AppTheme.labelSecondary,
-              ),
-            )
-          else ...[
-            // Summary line: active day window & peak hour
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+    return Column(
+      key: const Key('wrapped_today_zen_share_section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RepaintBoundary(
+          key: repaintKey,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Stack(
               children: [
-                Text(
-                  WeeklyWrappedService.formatHHMM(
-                    week.dailyAvgMinutes.round(),
-                  ),
-                  style: AppTheme.title2.copyWith(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w300,
-                    letterSpacing: -0.6,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                Positioned.fill(
+                  child: Image.asset(
+                    'assets/images/zen_gradient_bg.png',
+                    fit: BoxFit.cover,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  'average per day',
-                  style: AppTheme.subheadline.copyWith(
-                    fontSize: 13.5,
-                    color: AppTheme.labelSecondary,
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          const Color(0xFF101012).withValues(alpha: 0.70),
+                          const Color(0xFF0A0A0C).withValues(alpha: 0.84),
+                          const Color(0xFF080A09).withValues(alpha: 0.88),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ],
-            ),
-            if (week.avgStartMinuteOfDay != null &&
-                week.avgEndMinuteOfDay != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Typical window: ${WeeklyWrappedService.formatMinuteOfDay(week.avgStartMinuteOfDay!)} – ${WeeklyWrappedService.formatMinuteOfDay(week.avgEndMinuteOfDay!)}${week.peakHour != null ? ' · Peak ${WeeklyWrappedService.formatHourShort(week.peakHour!)}' : ''}',
-                style: AppTheme.caption1.copyWith(
-                  fontSize: 12.5,
-                  color: AppTheme.labelSecondary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: 0.8,
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Brand row: Flower + ZEN on left, date on right
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          ColorFiltered(
+                            colorFilter: const ColorFilter.mode(
+                              Colors.white,
+                              BlendMode.srcIn,
+                            ),
+                            child: Image.asset(
+                              'assets/images/zen_lotus.png',
+                              width: 22,
+                              height: 22,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ColorFiltered(
+                            colorFilter: const ColorFilter.mode(
+                              Colors.white,
+                              BlendMode.srcIn,
+                            ),
+                            child: Image.asset(
+                              'assets/images/zen_wordmark.png',
+                              height: 16,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            "Today's Zen",
+                            style: AppTheme.caption1.copyWith(
+                              fontSize: 12.5,
+                              color: Colors.white.withValues(alpha: 0.72),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          insight.dateLabel,
+                          style: AppTheme.caption1.copyWith(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.48),
+                          ),
+                        ),
+                      ),
 
-            const SizedBox(height: 28),
+                      const SizedBox(height: 22),
 
-            // 24-hour average day bar timeline
-            SizedBox(
-              height: 92,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (final slot in week.hourlyAverage)
-                    Expanded(
-                      child: GestureDetector(
-                        key: Key('wrapped_hour_slot_${slot.hour}'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onSelectHour(slot.hour),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: AnimatedOpacity(
-                              duration: const Duration(milliseconds: 140),
-                              opacity: selectedHour != null &&
-                                      selectedHour != slot.hour
-                                  ? 0.32
-                                  : 1.0,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: SizedBox(
-                                  width: double.infinity,
-                                  height: slot.avgMinutes <= 0
-                                      ? 3.0
-                                      : math.max(
-                                          7.0,
-                                          (slot.avgMinutes / maxHourAvg) * 86.0,
-                                        ),
-                                  child: slot.slices.isEmpty
-                                      ? Container(
-                                          color: AppTheme.separator,
-                                        )
-                                      : Column(
-                                          children: [
-                                            for (final sl in slot.slices)
-                                              Expanded(
-                                                flex: math.max(1, sl.minutes),
-                                                child: Container(
-                                                  color: sl.color,
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                ),
+                      // Concentric chat-proportion rings hero
+                      Center(
+                        child: SizedBox(
+                          width: 148,
+                          height: 148,
+                          child: CustomPaint(
+                            painter: _ZenConcentricRingsPainter(
+                              slices: insight.slices,
+                              totalMinutes: insight.totalMinutes,
+                            ),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    WeeklyWrappedService.formatHHMM(
+                                      insight.totalMinutes,
+                                    ),
+                                    key: const Key('today_zen_share_hours'),
+                                    style: AppTheme.title2.copyWith(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white,
+                                      letterSpacing: -0.5,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '$zenPct% of goal',
+                                    style: AppTheme.caption2.copyWith(
+                                      fontSize: 11.5,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.60),
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            // 24h axis markers
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                for (final lbl in ['12a', '6a', '12p', '6p', '12a'])
-                  Text(
-                    lbl,
-                    style: AppTheme.caption2.copyWith(
-                      fontSize: 11,
-                      color: AppTheme.labelSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+
+                      if (insight.slices.isNotEmpty) ...[
+                        const SizedBox(height: 20),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 14,
+                          runSpacing: 8,
+                          children: [
+                            for (final sl in insight.slices.take(4))
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: sl.color,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${sl.name} ${WeeklyWrappedService.formatCompact(sl.minutes)}',
+                                    style: AppTheme.caption1.copyWith(
+                                      fontSize: 12.5,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.84),
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ],
+
+                      const SizedBox(height: 22),
+                      Divider(
+                        height: 1,
+                        thickness: 0.6,
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Clean 3-metric insight footer
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Conscious time',
+                                  style: AppTheme.caption2.copyWith(
+                                    fontSize: 11.5,
+                                    color: Colors.white.withValues(alpha: 0.54),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  WeeklyWrappedService.formatCompact(
+                                    insight.totalMinutes,
+                                  ),
+                                  style: AppTheme.headline.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Focus blocks',
+                                  style: AppTheme.caption2.copyWith(
+                                    fontSize: 11.5,
+                                    color: Colors.white.withValues(alpha: 0.54),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${insight.blockCount}',
+                                  style: AppTheme.headline.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Top focus',
+                                  style: AppTheme.caption2.copyWith(
+                                    fontSize: 11.5,
+                                    color: Colors.white.withValues(alpha: 0.54),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  insight.topFocusLabel ?? '—',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.headline.copyWith(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
+                ),
               ],
             ),
-
-            // Selected hour tooltip when tapped
-            if (activeSlot != null) ...[
-              const SizedBox(height: 14),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: AppTheme.quaternarySystemFill,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
+          ),
+        ),
+        const SizedBox(height: 14),
+        FilledButton(
+          key: const Key('wrapped_share_today_zen_button'),
+          onPressed: sharing ? null : onShare,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppTheme.labelPrimary,
+            foregroundColor: AppTheme.systemBackground,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: const StadiumBorder(),
+          ),
+          child: sharing
+              ? SizedBox(
+                  width: 17,
+                  height: 17,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.systemBackground,
+                  ),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      '${WeeklyWrappedService.formatHourShort(activeSlot.hour)} – ${WeeklyWrappedService.formatHourShort(activeSlot.hour + 1)}',
-                      style: AppTheme.body.copyWith(
-                        fontSize: 13,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                    Icon(
+                      CupertinoIcons.share,
+                      size: 16,
+                      color: AppTheme.systemBackground,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        activeSlot.avgMinutes > 0
-                            ? 'avg ${WeeklyWrappedService.formatCompact(activeSlot.avgMinutes.round())}/day${activeSlot.slices.isNotEmpty ? ' · ${activeSlot.slices.first.name}' : ''}'
-                            : 'Usually quiet',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: AppTheme.caption1.copyWith(
-                          fontSize: 12.5,
-                          color: AppTheme.labelSecondary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                    Text(
+                      "Share today's Zen",
+                      style: AppTheme.headline.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppTheme.systemBackground,
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-
-            const SizedBox(height: 28),
-
-            // Morning / Afternoon / Evening / Night average breakdown (lineless Row 8)
-            for (int i = 0; i < week.periodAverages.length; i++) ...[
-              if (i > 0) const SizedBox(height: 18),
-              _DayPeriodRow(
-                period: week.periodAverages[i],
-                maxPeriodAvg: maxPeriodAvg,
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _DayPeriodRow extends StatelessWidget {
-  final WrappedDayPeriodAverage period;
-  final double maxPeriodAvg;
-
-  const _DayPeriodRow({
-    required this.period,
-    required this.maxPeriodAvg,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final avgRounded = period.avgMinutes.round();
-    final ratio = period.avgMinutes <= 0
-        ? 0.0
-        : (period.avgMinutes / maxPeriodAvg).clamp(0.04, 1.0);
-    final fillColor = period.topChatColor ?? AppTheme.labelPrimary;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Text(
-              period.label,
-              style: AppTheme.headline.copyWith(
-                fontSize: 13.5,
-                color: avgRounded > 0
-                    ? AppTheme.labelPrimary
-                    : AppTheme.labelTertiary,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              period.windowLabel,
-              style: AppTheme.caption2.copyWith(
-                fontSize: 11,
-                color: AppTheme.labelTertiary,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (period.topChatName != null && avgRounded > 0) ...[
-                    Container(
-                      width: 6.5,
-                      height: 6.5,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: fillColor,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        '${period.topChatName!} · ',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTheme.caption1.copyWith(
-                          fontSize: 12,
-                          color: AppTheme.labelSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                  Text(
-                    avgRounded > 0
-                        ? 'avg ${WeeklyWrappedService.formatCompact(avgRounded)}'
-                        : '0m',
-                    style: AppTheme.caption1.copyWith(
-                      fontFamily: avgRounded > 0
-                          ? AppTheme.headingFont
-                          : AppTheme.bodyFont,
-                      fontWeight:
-                          avgRounded > 0 ? FontWeight.w500 : FontWeight.w400,
-                      fontSize: 12.5,
-                      color: avgRounded > 0
-                          ? AppTheme.labelPrimary
-                          : AppTheme.labelTertiary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(100),
-          child: Container(
-            height: 4.5,
-            color: AppTheme.quaternarySystemFill,
-            alignment: Alignment.centerLeft,
-            child: ratio > 0
-                ? FractionallySizedBox(
-                    widthFactor: ratio,
-                    heightFactor: 1,
-                    child: Row(
-                      children: [
-                        for (final sl in period.slices)
-                          Expanded(
-                            flex: math.max(1, sl.minutes),
-                            child: Container(color: sl.color),
-                          ),
-                      ],
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
         ),
       ],
     );
   }
+}
+
+class _ZenConcentricRingsPainter extends CustomPainter {
+  final List<WrappedChatSlice> slices;
+  final int totalMinutes;
+
+  const _ZenConcentricRingsPainter({
+    required this.slices,
+    required this.totalMinutes,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final maxR = size.width * 0.46;
+
+    // Subtle outer ambient halo ring
+    canvas.drawCircle(
+      center,
+      maxR,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = Colors.white.withValues(alpha: 0.14),
+    );
+
+    if (slices.isEmpty || totalMinutes <= 0) {
+      canvas.drawCircle(
+        center,
+        maxR * 0.78,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Colors.white.withValues(alpha: 0.10),
+      );
+      return;
+    }
+
+    final topSlices = slices.take(4).toList();
+    for (int i = 0; i < topSlices.length; i++) {
+      final sl = topSlices[i];
+      final ratio = (sl.minutes / totalMinutes).clamp(0.12, 1.0);
+      final r = maxR - i * 11.5;
+      if (r <= 18) break;
+
+      // Soft translucent fill tint
+      canvas.drawCircle(
+        center,
+        r,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = sl.color.withValues(alpha: 0.08),
+      );
+
+      // Track ring
+      canvas.drawCircle(
+        center,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.0
+          ..color = sl.color.withValues(alpha: 0.18),
+      );
+
+      // Proportional arc
+      final sweep = math.pi * 2 * ratio;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: r),
+        -math.pi / 2 + i * 0.45,
+        sweep,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.4
+          ..strokeCap = StrokeCap.round
+          ..color = sl.color.withValues(alpha: 0.92),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ZenConcentricRingsPainter oldDelegate) =>
+      oldDelegate.totalMinutes != totalMinutes ||
+      oldDelegate.slices.length != slices.length;
 }
 
 class _DashedLinePainter extends CustomPainter {

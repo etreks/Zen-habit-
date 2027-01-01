@@ -7,7 +7,9 @@ import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/data/database/database_manager.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/notification_service.dart';
+import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/ui/screens/home_screen.dart';
+import 'package:habit_chats/ui/screens/onboarding_landing_screen.dart';
 import 'package:habit_chats/ui/screens/recovery_screen.dart';
 
 Future<void> main() async {
@@ -16,8 +18,35 @@ Future<void> main() async {
   await NotificationService.instance.initialize();
   final initResult = await DatabaseManager.initialize();
   AppTheme.setThemeMode(ThemeMode.dark);
+  bool showOnboarding = false;
+  if (initResult.isReady && initResult.database != null) {
+    final db = initResult.database!;
+    final savedScale =
+        double.tryParse((await db.getSetting(AppTheme.textScaleSettingKey)) ?? '');
+    if (savedScale != null) {
+      AppTheme.setTextScale(savedScale);
+    }
+    final completed = await db.getSetting('onboarding_completed');
+    if (completed != '1') {
+      final hasToken =
+          ((await db.getSetting(ZenAccountService.keyToken)) ?? '').trim().isNotEmpty;
+      final existingSessions = await db.select(db.sessions).get();
+      final existingReps = await db.select(db.repLogs).get();
+      if (hasToken || existingSessions.isNotEmpty || existingReps.isNotEmpty) {
+        // Existing user upgrading to v5.1.0 -> go straight to Home with zero friction
+        await db.setSetting('onboarding_completed', '1');
+      } else {
+        showOnboarding = true;
+      }
+    }
+  }
   SystemChrome.setSystemUIOverlayStyle(AppTheme.systemOverlayStyle);
-  runApp(HabitChatsApp(initialResult: initResult));
+  runApp(
+    HabitChatsApp(
+      initialResult: initResult,
+      initialShowOnboarding: showOnboarding,
+    ),
+  );
 }
 
 class HabitChatsApp extends StatefulWidget {
@@ -26,6 +55,7 @@ class HabitChatsApp extends StatefulWidget {
   final int targetSchemaVersion;
   final bool forceMigrationFailure;
   final CalendarRemoteGateway? calendarGateway;
+  final bool initialShowOnboarding;
 
   const HabitChatsApp({
     super.key,
@@ -34,6 +64,7 @@ class HabitChatsApp extends StatefulWidget {
     this.targetSchemaVersion = 1,
     this.forceMigrationFailure = false,
     this.calendarGateway,
+    this.initialShowOnboarding = false,
   });
 
   @override
@@ -44,10 +75,12 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
   DatabaseInitResult? _initResult;
   GoogleCalendarService? _calendarService;
   bool _initializing = false;
+  late bool _showOnboarding;
 
   @override
   void initState() {
     super.initState();
+    _showOnboarding = widget.initialShowOnboarding;
     if (widget.initialResult != null) {
       _applyResult(widget.initialResult!);
     } else {
@@ -62,13 +95,13 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
         db: result.database!,
         gateway: widget.calendarGateway,
       );
-      unawaited(_syncSavedThemeMode(result.database!));
+      unawaited(_syncSavedThemeAndScale(result.database!));
     } else {
       _calendarService = null;
     }
   }
 
-  Future<void> _syncSavedThemeMode(dynamic db) async {
+  Future<void> _syncSavedThemeAndScale(dynamic db) async {
     try {
       final saved = await db.getSetting(AppTheme.themeModeSettingKey) as String?;
       if (AppBrand.isNow) {
@@ -77,6 +110,12 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
         );
       } else {
         AppTheme.setThemeMode(ThemeMode.dark);
+      }
+      final savedScaleRaw =
+          await db.getSetting(AppTheme.textScaleSettingKey) as String?;
+      final parsedScale = double.tryParse(savedScaleRaw ?? '');
+      if (parsedScale != null) {
+        AppTheme.setTextScale(parsedScale);
       }
     } catch (_) {}
   }
@@ -104,11 +143,25 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
       valueListenable: AppTheme.modeNotifier,
       builder: (context, mode, _) {
         SystemChrome.setSystemUIOverlayStyle(AppTheme.systemOverlayStyle);
-        return MaterialApp(
-          title: AppBrand.appName,
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.currentTheme,
-          home: _buildRootScreen(),
+        return ValueListenableBuilder<double>(
+          valueListenable: AppTheme.textScaleNotifier,
+          builder: (context, textScale, _) {
+            return MaterialApp(
+              title: AppBrand.appName,
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.currentTheme,
+              builder: (ctx, child) {
+                final mq = MediaQuery.of(ctx);
+                return MediaQuery(
+                  data: mq.copyWith(
+                    textScaler: TextScaler.linear(textScale),
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                );
+              },
+              home: _buildRootScreen(),
+            );
+          },
         );
       },
     );
@@ -126,6 +179,15 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
       return RecoveryScreen(
         initResult: result,
         onRetry: () => _runInitialization(forceFailure: false),
+      );
+    }
+
+    if (_showOnboarding) {
+      return OnboardingLandingScreen(
+        db: result.database!,
+        onComplete: () {
+          if (mounted) setState(() => _showOnboarding = false);
+        },
       );
     }
 

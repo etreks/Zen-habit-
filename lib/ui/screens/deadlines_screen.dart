@@ -76,7 +76,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
-    final dateFmt = DateFormat('EEE, MMM d');
+    final dateFmt = DateFormat('d MMMM, EEEE');
 
     final overdue = <UpcomingMilestoneEntry>[];
     final dueToday = <UpcomingMilestoneEntry>[];
@@ -379,26 +379,43 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                               ),
                               const SizedBox(width: 4),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
                                   children: [
                                     Text(
                                       'Deadlines',
                                       key: const Key('deadlines_screen_title'),
-                                      style: AppTheme.largeTitle.copyWith(
-                                        fontSize: 25,
+                                      style: AppTheme.title3.copyWith(
+                                        fontFamily: AppTheme.headingFont,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w500,
+                                        letterSpacing: -0.35,
+                                        color: AppTheme.labelPrimary,
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      summaryParts.join(' · '),
-                                      style: AppTheme.caption1.copyWith(
-                                        color: overdueCount > 0
-                                            ? AppTheme.systemRed
-                                            : AppTheme.labelSecondary,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        summaryParts.join(' · '),
+                                        key: const Key(
+                                          'deadlines_summary_inline',
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTheme.title3.copyWith(
+                                          fontFamily: AppTheme.headingFont,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w400,
+                                          letterSpacing: -0.2,
+                                          color: overdueCount > 0
+                                              ? AppTheme.systemRed
+                                              : AppTheme.labelSecondary,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -451,32 +468,44 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                                padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
                                 child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
                                   children: [
                                     Text(
                                       section.title,
-                                      style: AppTheme.footnote.copyWith(
+                                      style: AppTheme.headline.copyWith(
                                         fontFamily: AppTheme.headingFont,
                                         fontWeight: FontWeight.w500,
-                                        fontSize: 13,
+                                        fontSize: 16,
                                         color: section.titleColor ??
                                             AppTheme.labelPrimary,
                                       ),
                                     ),
                                     if (section.subtitle != null) ...[
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        section.subtitle!,
-                                        style: AppTheme.caption1.copyWith(
-                                          color: AppTheme.labelSecondary,
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          section.subtitle!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTheme.body.copyWith(
+                                            fontFamily: AppTheme.headingFont,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w400,
+                                            color: AppTheme.labelSecondary,
+                                          ),
                                         ),
                                       ),
-                                    ],
-                                    const Spacer(),
+                                    ] else
+                                      const Spacer(),
+                                    const SizedBox(width: 8),
                                     Text(
                                       '${section.entries.length}',
-                                      style: AppTheme.caption1.copyWith(
+                                      style: AppTheme.body.copyWith(
+                                        fontSize: 14.5,
                                         color: AppTheme.labelSecondary,
                                         fontFeatures: const [
                                           FontFeature.tabularFigures(),
@@ -538,6 +567,7 @@ class _DeadlineCard extends StatelessWidget {
 
     return ZenPressable(
       onTap: onTap,
+      onLongPress: onChangeDate,
       pressedScale: 0.985,
       child: Container(
         decoration: BoxDecoration(
@@ -552,7 +582,7 @@ class _DeadlineCard extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onComplete,
               child: Padding(
-                padding: const EdgeInsets.only(top: 1, right: 12),
+                padding: const EdgeInsets.only(top: 2, right: 12),
                 child: Icon(
                   CupertinoIcons.circle,
                   size: 20,
@@ -569,9 +599,10 @@ class _DeadlineCard extends StatelessWidget {
                   if (noteText.isNotEmpty || !entry.milestone.hasAudio)
                     Text(
                       noteText.isNotEmpty ? noteText : entry.bottleneck.title,
-                      style: AppTheme.headline.copyWith(
-                        fontSize: 15,
-                        height: 1.35,
+                      style: AppTheme.body.copyWith(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w400,
+                        height: 1.38,
                         color: AppTheme.labelPrimary,
                       ),
                     ),
@@ -583,12 +614,12 @@ class _DeadlineCard extends StatelessWidget {
                       compact: true,
                     ),
                   ],
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 6),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.only(top: 5),
+                        padding: const EdgeInsets.only(top: 6),
                         child: Container(
                           width: 7,
                           height: 7,
@@ -605,7 +636,8 @@ class _DeadlineCard extends StatelessWidget {
                                   noteText != entry.bottleneck.title
                               ? '${entry.bottleneck.title} · ${entry.habit.name}'
                               : entry.habit.name,
-                          style: AppTheme.caption1.copyWith(
+                          style: AppTheme.subheadline.copyWith(
+                            fontSize: 14,
                             color: AppTheme.labelSecondary,
                           ),
                         ),
@@ -615,33 +647,29 @@ class _DeadlineCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 10),
-            GestureDetector(
-              key: Key('global_deadline_date_${entry.milestone.id}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onChangeDate,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      dateBadge,
-                      style: AppTheme.caption1.copyWith(
-                        fontFamily: AppTheme.headingFont,
-                        fontSize: 12,
-                        color: isOverdue
-                            ? AppTheme.systemRed
-                            : (isToday
-                                ? AppTheme.labelPrimary
-                                : AppTheme.labelSecondary),
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+            if (!isToday) ...[
+              const SizedBox(width: 10),
+              GestureDetector(
+                key: Key('global_deadline_date_${entry.milestone.id}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onChangeDate,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Text(
+                    dateBadge,
+                    style: AppTheme.subheadline.copyWith(
+                      fontFamily: AppTheme.headingFont,
+                      fontSize: 14,
+                      color: isOverdue
+                          ? AppTheme.systemRed
+                          : AppTheme.labelSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),

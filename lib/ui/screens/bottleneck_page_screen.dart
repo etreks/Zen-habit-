@@ -12,6 +12,7 @@ import 'package:habit_chats/data/services/bottleneck_media_service.dart';
 import 'package:habit_chats/data/services/voice_note_service.dart';
 import 'package:habit_chats/ui/widgets/zen_auto_list_formatter.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
+import 'package:habit_chats/ui/widgets/zen_rich_text_controller.dart';
 import 'package:habit_chats/ui/widgets/zen_voice_note_player.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -44,39 +45,48 @@ class BottleneckPageResult {
   });
 }
 
-class _CheckpointDraft {
-  final String id;
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  bool isChecked;
-
-  _CheckpointDraft({
-    required this.id,
-    required String text,
-    required this.isChecked,
-  })  : controller = TextEditingController(text: text),
-        focusNode = FocusNode();
-
-  void dispose() {
-    controller.dispose();
-    focusNode.dispose();
-  }
-}
+enum _NoteBlockType { text, checklist, photo, voice }
 
 class _NoteBlock {
   final String id;
-  final bool isVoice;
-  final TextEditingController? controller;
+  final _NoteBlockType type;
+  final ZenRichTextEditingController? controller;
   final FocusNode? focusNode;
+  bool isChecked;
+  final String? photoPath;
   final String? audioPath;
   final int audioDurationSec;
 
   _NoteBlock.text({
     required this.id,
     required String initialText,
-  })  : isVoice = false,
-        controller = TextEditingController(text: initialText),
+  })  : type = _NoteBlockType.text,
+        controller = ZenRichTextEditingController(text: initialText),
         focusNode = FocusNode(),
+        isChecked = false,
+        photoPath = null,
+        audioPath = null,
+        audioDurationSec = 0;
+
+  _NoteBlock.checklist({
+    required this.id,
+    required String initialText,
+    required this.isChecked,
+  })  : type = _NoteBlockType.checklist,
+        controller = ZenRichTextEditingController(text: initialText),
+        focusNode = FocusNode(),
+        photoPath = null,
+        audioPath = null,
+        audioDurationSec = 0;
+
+  _NoteBlock.photo({
+    required this.id,
+    required String path,
+  })  : type = _NoteBlockType.photo,
+        controller = null,
+        focusNode = null,
+        isChecked = false,
+        photoPath = path,
         audioPath = null,
         audioDurationSec = 0;
 
@@ -84,11 +94,18 @@ class _NoteBlock {
     required this.id,
     required String path,
     required int durationSec,
-  })  : isVoice = true,
+  })  : type = _NoteBlockType.voice,
         controller = null,
         focusNode = null,
+        isChecked = false,
+        photoPath = null,
         audioPath = path,
         audioDurationSec = durationSec;
+
+  bool get isText => type == _NoteBlockType.text;
+  bool get isChecklist => type == _NoteBlockType.checklist;
+  bool get isPhoto => type == _NoteBlockType.photo;
+  bool get isVoice => type == _NoteBlockType.voice;
 
   void dispose() {
     controller?.dispose();
@@ -146,10 +163,8 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
 
   late final TextEditingController _titleCtrl;
   late final List<_NoteBlock> _noteBlocks;
-  late final List<_CheckpointDraft> _checkpoints;
-  late final List<String> _photoPaths;
   late final List<BottleneckMilestone> _milestones;
-  String? _activeTextBlockId;
+  String? _activeBlockId;
   bool _recordingInNotes = false;
   Timer? _autoSaveTimer;
   bool _saveInFlight = false;
@@ -163,10 +178,35 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     block.controller!.addListener(_scheduleAutoSave);
     block.focusNode!.addListener(() {
       if (block.focusNode!.hasFocus) {
-        _activeTextBlockId = block.id;
+        _activeBlockId = block.id;
       }
     });
     return block;
+  }
+
+  _NoteBlock _createChecklistBlock(String initialText, bool isChecked) {
+    final block = _NoteBlock.checklist(
+      id: _uuid.v4(),
+      initialText: initialText,
+      isChecked: isChecked,
+    );
+    block.controller!.addListener(_scheduleAutoSave);
+    block.focusNode!.addListener(() {
+      if (block.focusNode!.hasFocus) {
+        _activeBlockId = block.id;
+      }
+    });
+    return block;
+  }
+
+  List<String> _collectPhotoPaths() {
+    final paths = <String>[];
+    for (final b in _noteBlocks) {
+      if (b.isPhoto && b.photoPath != null && b.photoPath!.trim().isNotEmpty) {
+        paths.add(b.photoPath!.trim());
+      }
+    }
+    return paths;
   }
 
   @override
@@ -174,10 +214,12 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.existing?.title ?? '');
     _noteBlocks = <_NoteBlock>[];
-    _checkpoints = <_CheckpointDraft>[];
 
-    // Parse solutionNotes into interleaved text blocks, inline voice notes, and checkpoints
+    // Parse solutionNotes into interleaved text, checklist, photo, and voice blocks
+    // in exact top-to-bottom order.
     final buffer = <String>[];
+    final seenInlinePhotos = <String>{};
+
     void flushTextBuffer() {
       if (buffer.isEmpty) return;
       final joined = buffer.join('\n').trim();
@@ -192,23 +234,20 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
       for (final line in rawNotes.split('\n')) {
         final trimmed = line.trimLeft();
         if (trimmed.startsWith('[ ] ')) {
-          final cp = _CheckpointDraft(
-            id: _uuid.v4(),
-            text: trimmed.substring(4),
-            isChecked: false,
-          );
-          cp.controller.addListener(_scheduleAutoSave);
-          _checkpoints.add(cp);
+          flushTextBuffer();
+          _noteBlocks.add(_createChecklistBlock(trimmed.substring(4), false));
           continue;
         }
         if (trimmed.startsWith('[x] ') || trimmed.startsWith('[X] ')) {
-          final cp = _CheckpointDraft(
-            id: _uuid.v4(),
-            text: trimmed.substring(4),
-            isChecked: true,
-          );
-          cp.controller.addListener(_scheduleAutoSave);
-          _checkpoints.add(cp);
+          flushTextBuffer();
+          _noteBlocks.add(_createChecklistBlock(trimmed.substring(4), true));
+          continue;
+        }
+        final photo = BottleneckPhotoMarker.tryParseLine(line);
+        if (photo != null) {
+          flushTextBuffer();
+          seenInlinePhotos.add(photo.path);
+          _noteBlocks.add(_NoteBlock.photo(id: _uuid.v4(), path: photo.path));
           continue;
         }
         final voice = BottleneckVoiceMarker.tryParseLine(line);
@@ -228,15 +267,23 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     }
     flushTextBuffer();
 
-    // Ensure there is always an editable text block at the start/end so users can
-    // type freely before, in-between, and after any voice message.
-    if (_noteBlocks.isEmpty || _noteBlocks.last.isVoice) {
+    // Preserve any legacy attached photos that weren't yet encoded inline.
+    for (final p in widget.existing?.photoPaths ?? const <String>[]) {
+      final clean = p.trim();
+      if (clean.isEmpty || seenInlinePhotos.contains(clean)) continue;
+      seenInlinePhotos.add(clean);
+      _noteBlocks.add(_NoteBlock.photo(id: _uuid.v4(), path: clean));
+    }
+
+    // Ensure an editable text block always exists at the bottom so users can write
+    // freely underneath checklists, photos, and voice notes.
+    if (_noteBlocks.isEmpty || !_noteBlocks.last.isText) {
       _noteBlocks.add(_createTextBlock(''));
     }
-    _activeTextBlockId =
-        _noteBlocks.firstWhere((b) => !b.isVoice, orElse: () => _noteBlocks.last).id;
+    _activeBlockId = _noteBlocks
+        .firstWhere((b) => b.isText, orElse: () => _noteBlocks.last)
+        .id;
 
-    _photoPaths = List<String>.from(widget.existing?.photoPaths ?? const []);
     _milestones =
         List<BottleneckMilestone>.from(widget.existing?.milestones ?? const [])
           ..sort((a, b) => a.dueDateKey.compareTo(b.dueDateKey));
@@ -256,10 +303,6 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
       b.controller?.removeListener(_scheduleAutoSave);
       b.dispose();
     }
-    for (final cp in _checkpoints) {
-      cp.controller.removeListener(_scheduleAutoSave);
-      cp.dispose();
-    }
     _titleCtrl.dispose();
     super.dispose();
   }
@@ -268,7 +311,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     return jsonEncode({
       't': _titleCtrl.text.trim(),
       'n': _serializeNotes(),
-      'p': _photoPaths,
+      'p': _collectPhotoPaths(),
       'm': _milestones.map((m) => m.toJson()).toList(),
     });
   }
@@ -299,7 +342,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
     _saveInFlight = true;
     try {
       final notes = _serializeNotes();
-      final photos = List<String>.from(_photoPaths);
+      final photos = _collectPhotoPaths();
       final milestones = List<BottleneckMilestone>.from(_milestones);
       await cb(title, notes, photos, milestones);
       _lastSavedSignature = sig;
@@ -315,21 +358,145 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
   String _serializeNotes() {
     final parts = <String>[];
     for (final b in _noteBlocks) {
-      if (b.isVoice) {
-        if (b.audioPath != null && b.audioPath!.isNotEmpty) {
-          parts.add(BottleneckVoiceMarker.encode(b.audioDurationSec, b.audioPath!));
-        }
-      } else {
-        final t = b.controller!.text.trim();
-        if (t.isNotEmpty) parts.add(t);
+      switch (b.type) {
+        case _NoteBlockType.text:
+          final t = b.controller!.text.trim();
+          if (t.isNotEmpty) parts.add(t);
+          break;
+        case _NoteBlockType.checklist:
+          final t = b.controller!.text.trim();
+          if (t.isNotEmpty) {
+            parts.add('${b.isChecked ? '[x]' : '[ ]'} $t');
+          }
+          break;
+        case _NoteBlockType.photo:
+          if (b.photoPath != null && b.photoPath!.trim().isNotEmpty) {
+            parts.add(BottleneckPhotoMarker.encode(b.photoPath!));
+          }
+          break;
+        case _NoteBlockType.voice:
+          if (b.audioPath != null && b.audioPath!.trim().isNotEmpty) {
+            parts.add(
+              BottleneckVoiceMarker.encode(b.audioDurationSec, b.audioPath!),
+            );
+          }
+          break;
       }
     }
-    for (final cp in _checkpoints) {
-      final text = cp.controller.text.trim();
-      if (text.isEmpty) continue;
-      parts.add('${cp.isChecked ? '[x]' : '[ ]'} $text');
-    }
     return parts.join('\n');
+  }
+
+  /// Inserts one or more blocks right where the user's cursor currently sits
+  /// (splitting the active text block around it so writing can continue above
+  /// and below checklists, photos, and voice notes).
+  void _insertBlocksAtCursor(
+    List<_NoteBlock> newBlocks, {
+    bool focusFirstNew = false,
+  }) {
+    if (newBlocks.isEmpty) return;
+
+    int idx = _noteBlocks.indexWhere(
+      (b) => (b.isText || b.isChecklist) && b.id == _activeBlockId,
+    );
+    if (idx == -1) {
+      idx = _noteBlocks.lastIndexWhere((b) => b.isText);
+    }
+
+    _NoteBlock? blockToFocus;
+
+    setState(() {
+      if (idx == -1) {
+        _noteBlocks.addAll(newBlocks);
+        final tail = _createTextBlock('');
+        _noteBlocks.add(tail);
+        blockToFocus = focusFirstNew ? newBlocks.first : tail;
+      } else {
+        final target = _noteBlocks[idx];
+        if (target.isText) {
+          final ctrl = target.controller!;
+          final full = ctrl.text;
+          final sel = ctrl.selection;
+          final cursor = sel.isValid &&
+                  sel.baseOffset >= 0 &&
+                  sel.baseOffset <= full.length
+              ? sel.baseOffset
+              : full.length;
+          final before = full.substring(0, cursor).trimRight();
+          final after = full.substring(cursor).trimLeft();
+
+          if (before.isEmpty && after.isEmpty) {
+            // Insert directly before the empty text block so typing continues below
+            _noteBlocks.insertAll(idx, newBlocks);
+            blockToFocus = focusFirstNew ? newBlocks.first : target;
+          } else {
+            ctrl.text = before;
+            _noteBlocks.insertAll(idx + 1, newBlocks);
+            final afterIdx = idx + 1 + newBlocks.length;
+            if (after.isNotEmpty ||
+                afterIdx >= _noteBlocks.length ||
+                !_noteBlocks[afterIdx].isText) {
+              final trailing = _createTextBlock(after);
+              _noteBlocks.insert(afterIdx, trailing);
+              blockToFocus = focusFirstNew ? newBlocks.first : trailing;
+            } else {
+              blockToFocus =
+                  focusFirstNew ? newBlocks.first : _noteBlocks[afterIdx];
+            }
+          }
+        } else {
+          // Active block is a checklist row -> insert immediately after it
+          final insertAt = idx + 1;
+          _noteBlocks.insertAll(insertAt, newBlocks);
+          if (!_noteBlocks.last.isText) {
+            _noteBlocks.add(_createTextBlock(''));
+          }
+          blockToFocus = focusFirstNew
+              ? newBlocks.first
+              : _noteBlocks.lastWhere((b) => b.isText);
+        }
+      }
+
+      if (_noteBlocks.isEmpty || !_noteBlocks.last.isText) {
+        _noteBlocks.add(_createTextBlock(''));
+      }
+      _activeBlockId = blockToFocus?.id ?? _noteBlocks.last.id;
+    });
+
+    unawaited(_flushAutoSave());
+    if (blockToFocus?.focusNode != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) blockToFocus!.focusNode!.requestFocus();
+      });
+    }
+  }
+
+  void _removeBlockAt(int index) {
+    if (index < 0 || index >= _noteBlocks.length) return;
+    final removed = _noteBlocks.removeAt(index);
+    removed.controller?.removeListener(_scheduleAutoSave);
+    removed.dispose();
+
+    // Seamlessly merge adjacent text blocks when a non-text block between them is removed
+    if (index > 0 &&
+        index < _noteBlocks.length &&
+        _noteBlocks[index - 1].isText &&
+        _noteBlocks[index].isText) {
+      final prev = _noteBlocks[index - 1];
+      final next = _noteBlocks.removeAt(index);
+      final left = prev.controller!.text.trimRight();
+      final right = next.controller!.text.trimLeft();
+      prev.controller!.text = left.isEmpty
+          ? right
+          : (right.isEmpty ? left : '$left\n$right');
+      next.controller?.removeListener(_scheduleAutoSave);
+      next.dispose();
+    }
+
+    if (_noteBlocks.isEmpty || !_noteBlocks.last.isText) {
+      _noteBlocks.add(_createTextBlock(''));
+    }
+    setState(() {});
+    unawaited(_flushAutoSave());
   }
 
   Future<void> _startVoiceNoteRecording() async {
@@ -350,114 +517,19 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
   }
 
   void _insertVoiceNoteInline(VoiceRecordingResult res) {
-    // Find the active text block (or last text block) and split at cursor so the
-    // voice message lands directly in-between text!
-    int idx = _noteBlocks.indexWhere((b) => !b.isVoice && b.id == _activeTextBlockId);
-    if (idx == -1) {
-      idx = _noteBlocks.lastIndexWhere((b) => !b.isVoice);
-    }
-
+    setState(() => _recordingInNotes = false);
     final voiceBlock = _NoteBlock.voice(
       id: _uuid.v4(),
       path: res.path,
       durationSec: res.durationSec,
     );
-
-    _NoteBlock? trailingText;
-    setState(() {
-      _recordingInNotes = false;
-      if (idx == -1) {
-        _noteBlocks.add(voiceBlock);
-        trailingText = _createTextBlock('');
-        _noteBlocks.add(trailingText!);
-      } else {
-        final target = _noteBlocks[idx];
-        final ctrl = target.controller!;
-        final full = ctrl.text;
-        final sel = ctrl.selection;
-        final cursor = sel.isValid && sel.baseOffset >= 0 && sel.baseOffset <= full.length
-            ? sel.baseOffset
-            : full.length;
-        final before = full.substring(0, cursor).trimRight();
-        final after = full.substring(cursor).trimLeft();
-
-        if (before.isEmpty && after.isEmpty) {
-          // Insert voice right before this empty text block so typing continues underneath
-          _noteBlocks.insert(idx, voiceBlock);
-          trailingText = target;
-        } else {
-          ctrl.text = before;
-          _noteBlocks.insert(idx + 1, voiceBlock);
-          if (after.isNotEmpty || idx + 2 >= _noteBlocks.length || _noteBlocks[idx + 2].isVoice) {
-            trailingText = _createTextBlock(after);
-            _noteBlocks.insert(idx + 2, trailingText!);
-          } else {
-            trailingText = _noteBlocks[idx + 2];
-          }
-        }
-      }
-      _activeTextBlockId = trailingText?.id;
-    });
-
-    unawaited(_flushAutoSave());
-    if (trailingText != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) trailingText!.focusNode?.requestFocus();
-      });
-    }
-  }
-
-  void _removeVoiceBlock(int index) {
-    if (index < 0 || index >= _noteBlocks.length) return;
-    final removed = _noteBlocks.removeAt(index);
-    removed.dispose();
-
-    // Merge adjacent text blocks seamlessly when removing an in-between voice message
-    if (index > 0 &&
-        index < _noteBlocks.length &&
-        !_noteBlocks[index - 1].isVoice &&
-        !_noteBlocks[index].isVoice) {
-      final prev = _noteBlocks[index - 1];
-      final next = _noteBlocks.removeAt(index);
-      final left = prev.controller!.text.trimRight();
-      final right = next.controller!.text.trimLeft();
-      prev.controller!.text = left.isEmpty
-          ? right
-          : (right.isEmpty ? left : '$left\n$right');
-      next.controller?.removeListener(_scheduleAutoSave);
-      next.dispose();
-    }
-
-    if (_noteBlocks.isEmpty || _noteBlocks.last.isVoice) {
-      _noteBlocks.add(_createTextBlock(''));
-    }
-    setState(() {});
-    unawaited(_flushAutoSave());
+    _insertBlocksAtCursor([voiceBlock], focusFirstNew: false);
   }
 
   void _addCheckpoint() {
-    final draft = _CheckpointDraft(
-      id: _uuid.v4(),
-      text: '',
-      isChecked: false,
-    );
-    draft.controller.addListener(_scheduleAutoSave);
-    setState(() {
-      _checkpoints.add(draft);
-    });
     HapticFeedback.selectionClick();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) draft.focusNode.requestFocus();
-    });
-  }
-
-  void _removeCheckpoint(int index) {
-    if (index < 0 || index >= _checkpoints.length) return;
-    final removed = _checkpoints.removeAt(index);
-    removed.controller.removeListener(_scheduleAutoSave);
-    setState(() {});
-    removed.dispose();
-    unawaited(_flushAutoSave());
+    final checklistBlock = _createChecklistBlock('', false);
+    _insertBlocksAtCursor([checklistBlock], focusFirstNew: true);
   }
 
   Future<void> _addMilestone() async {
@@ -551,13 +623,14 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
   Future<void> _pickPhoto() async {
     final paths = await BottleneckMediaService.pickAndPersistPhotos();
     if (paths.isNotEmpty && mounted) {
-      setState(() => _photoPaths.addAll(paths));
-      unawaited(_flushAutoSave());
+      final photoBlocks = paths
+          .map((p) => _NoteBlock.photo(id: _uuid.v4(), path: p))
+          .toList(growable: false);
+      _insertBlocksAtCursor(photoBlocks, focusFirstNew: false);
     }
   }
 
-  void _openPhotoViewer(int index) {
-    final path = _photoPaths[index];
+  void _openPhotoViewerForBlock(String blockId, String path) {
     showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -601,11 +674,10 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                       onTap: () {
                         HapticFeedback.selectionClick();
                         Navigator.of(ctx).pop();
-                        if (mounted &&
-                            index >= 0 &&
-                            index < _photoPaths.length) {
-                          setState(() => _photoPaths.removeAt(index));
-                          unawaited(_flushAutoSave());
+                        if (mounted) {
+                          final idx = _noteBlocks
+                              .indexWhere((b) => b.id == blockId);
+                          if (idx != -1) _removeBlockAt(idx);
                         }
                       },
                       child: Padding(
@@ -660,7 +732,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
       BottleneckPageResult(
         title: title,
         solutionNotes: _serializeNotes(),
-        photoPaths: _photoPaths,
+        photoPaths: _collectPhotoPaths(),
         milestones: _milestones,
         navigateToHome: navigateToHome,
         switchToTracker: switchToTracker,
@@ -1004,14 +1076,67 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                       path: _noteBlocks[i].audioPath!,
                                       durationSec:
                                           _noteBlocks[i].audioDurationSec,
-                                      onDelete: () => _removeVoiceBlock(i),
+                                      onDelete: () => _removeBlockAt(i),
                                     ),
+                                  ),
+                                ] else if (_noteBlocks[i].isPhoto) ...[
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: ZenPressable(
+                                        key: Key(
+                                            'bottleneck_photo_${_noteBlocks[i].id}'),
+                                        onTap: () => _openPhotoViewerForBlock(
+                                          _noteBlocks[i].id,
+                                          _noteBlocks[i].photoPath!,
+                                        ),
+                                        pressedScale: 0.97,
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 260,
+                                              maxHeight: 200,
+                                            ),
+                                            child: ZenPhotoImage(
+                                              pathOrUrl:
+                                                  _noteBlocks[i].photoPath!,
+                                              fit: BoxFit.cover,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ] else if (_noteBlocks[i].isChecklist) ...[
+                                  _ChecklistBlockRow(
+                                    key: Key(
+                                        'bottleneck_checkpoint_${_noteBlocks[i].id}'),
+                                    block: _noteBlocks[i],
+                                    onToggle: () {
+                                      HapticFeedback.selectionClick();
+                                      setState(() {
+                                        _noteBlocks[i].isChecked =
+                                            !_noteBlocks[i].isChecked;
+                                      });
+                                      unawaited(_flushAutoSave());
+                                    },
+                                    onSaveDone: () {
+                                      HapticFeedback.selectionClick();
+                                      _noteBlocks[i].focusNode?.unfocus();
+                                      unawaited(_flushAutoSave());
+                                    },
+                                    onRemove: () => _removeBlockAt(i),
                                   ),
                                 ] else ...[
                                   TextField(
                                     key: i ==
-                                            _noteBlocks.indexWhere(
-                                                (b) => !b.isVoice)
+                                            _noteBlocks
+                                                .indexWhere((b) => b.isText)
                                         ? const Key('bottleneck_solution_input')
                                         : Key(
                                             'bottleneck_text_block_${_noteBlocks[i].id}'),
@@ -1061,55 +1186,6 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                   onDone: (res) async {
                                     if (mounted) _insertVoiceNoteInline(res);
                                   },
-                                ),
-                              ],
-                              if (_checkpoints.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                for (int i = 0; i < _checkpoints.length; i++)
-                                  _CheckpointEditorRow(
-                                    key: Key(
-                                        'bottleneck_checkpoint_${_checkpoints[i].id}'),
-                                    draft: _checkpoints[i],
-                                    onToggle: () {
-                                      HapticFeedback.selectionClick();
-                                      setState(() {
-                                        _checkpoints[i].isChecked =
-                                            !_checkpoints[i].isChecked;
-                                      });
-                                      unawaited(_flushAutoSave());
-                                    },
-                                    onRemove: () => _removeCheckpoint(i),
-                                  ),
-                              ],
-
-                              // Attached photos strip inside Notes
-                              if (_photoPaths.isNotEmpty) ...[
-                                const SizedBox(height: 14),
-                                SizedBox(
-                                  height: 76,
-                                  child: ListView.separated(
-                                    scrollDirection: Axis.horizontal,
-                                    itemCount: _photoPaths.length,
-                                    separatorBuilder: (_, __) =>
-                                        const SizedBox(width: 10),
-                                    itemBuilder: (_, idx) {
-                                      final path = _photoPaths[idx];
-                                      return ZenPressable(
-                                        onTap: () => _openPhotoViewer(idx),
-                                        pressedScale: 0.96,
-                                        child: ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          child: ZenPhotoImage(
-                                            pathOrUrl: path,
-                                            width: 96,
-                                            height: 76,
-                                            fit: BoxFit.cover,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
                                 ),
                               ],
 
@@ -1407,38 +1483,79 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                             alignment: Alignment.bottomCenter,
                             child: Padding(
                               padding:
-                                  const EdgeInsets.fromLTRB(22, 24, 22, 22),
+                                  const EdgeInsets.fromLTRB(22, 28, 22, 24),
                               child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  TextButton(
-                                    key: const Key('bottleneck_overcome_button'),
-                                    onPressed: _confirmOvercome,
-                                    child: Text(
-                                      (widget.existing?.isOvercome ?? false)
-                                          ? 'Reopen'
-                                          : 'Overcome',
-                                      style: AppTheme.caption1.copyWith(
-                                        fontFamily: AppTheme.headingFont,
-                                        fontWeight: FontWeight.w500,
-                                        fontSize: 13.5,
-                                        color: AppTheme.labelPrimary,
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      key: const Key(
+                                          'bottleneck_overcome_button'),
+                                      onPressed: _confirmOvercome,
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: AppTheme.isDark
+                                            ? const Color(0xFF1A1A1C)
+                                            : const Color(0xFFEBEBE8),
+                                        foregroundColor: AppTheme.labelPrimary,
+                                        side: BorderSide(
+                                          color: AppTheme.isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.12)
+                                              : Colors.black
+                                                  .withValues(alpha: 0.10),
+                                          width: 0.8,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 13,
+                                        ),
+                                        shape: const StadiumBorder(),
+                                      ),
+                                      child: Text(
+                                        (widget.existing?.isOvercome ?? false)
+                                            ? 'Reopen'
+                                            : 'Overcome',
+                                        style: AppTheme.headline.copyWith(
+                                          fontFamily: AppTheme.headingFont,
+                                          fontWeight: FontWeight.w500,
+                                          fontSize: 14.5,
+                                          color: AppTheme.labelPrimary,
+                                        ),
                                       ),
                                     ),
                                   ),
                                   if (widget.canArchive) ...[
-                                    const SizedBox(width: 24),
-                                    TextButton(
-                                      key: const Key(
-                                          'bottleneck_archive_button'),
-                                      onPressed: _confirmArchive,
-                                      child: Text(
-                                        'Archive',
-                                        style: AppTheme.caption1.copyWith(
-                                          fontFamily: AppTheme.headingFont,
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 13.5,
-                                          color: AppTheme.labelSecondary,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        key: const Key(
+                                            'bottleneck_archive_button'),
+                                        onPressed: _confirmArchive,
+                                        style: OutlinedButton.styleFrom(
+                                          backgroundColor: AppTheme.isDark
+                                              ? const Color(0xFF1A1A1C)
+                                              : const Color(0xFFEBEBE8),
+                                          foregroundColor:
+                                              AppTheme.labelPrimary,
+                                          side: BorderSide(
+                                            color: AppTheme.isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.12)
+                                                : Colors.black
+                                                    .withValues(alpha: 0.10),
+                                            width: 0.8,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 13,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                        ),
+                                        child: Text(
+                                          'Archive',
+                                          style: AppTheme.headline.copyWith(
+                                            fontFamily: AppTheme.headingFont,
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: 14.5,
+                                            color: AppTheme.labelPrimary,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1460,20 +1577,60 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
   }
 }
 
-class _CheckpointEditorRow extends StatelessWidget {
-  final _CheckpointDraft draft;
+class _ChecklistBlockRow extends StatefulWidget {
+  final _NoteBlock block;
   final VoidCallback onToggle;
+  final VoidCallback onSaveDone;
   final VoidCallback onRemove;
 
-  const _CheckpointEditorRow({
+  const _ChecklistBlockRow({
     super.key,
-    required this.draft,
+    required this.block,
     required this.onToggle,
+    required this.onSaveDone,
     required this.onRemove,
   });
 
   @override
+  State<_ChecklistBlockRow> createState() => _ChecklistBlockRowState();
+}
+
+class _ChecklistBlockRowState extends State<_ChecklistBlockRow> {
+  bool _hasFocus = false;
+
+  void _onFocusChanged() {
+    final next = widget.block.focusNode?.hasFocus ?? false;
+    if (next != _hasFocus && mounted) {
+      setState(() => _hasFocus = next);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _hasFocus = widget.block.focusNode?.hasFocus ?? false;
+    widget.block.focusNode?.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChecklistBlockRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.block.focusNode != widget.block.focusNode) {
+      oldWidget.block.focusNode?.removeListener(_onFocusChanged);
+      _hasFocus = widget.block.focusNode?.hasFocus ?? false;
+      widget.block.focusNode?.addListener(_onFocusChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.block.focusNode?.removeListener(_onFocusChanged);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final b = widget.block;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -1481,15 +1638,15 @@ class _CheckpointEditorRow extends StatelessWidget {
         children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: onToggle,
+            onTap: widget.onToggle,
             child: Padding(
               padding: const EdgeInsets.only(right: 11, top: 4, bottom: 4),
               child: Icon(
-                draft.isChecked
+                b.isChecked
                     ? CupertinoIcons.check_mark_circled_solid
                     : CupertinoIcons.circle,
                 size: 17,
-                color: draft.isChecked
+                color: b.isChecked
                     ? AppTheme.labelPrimary
                     : AppTheme.labelSecondary,
               ),
@@ -1497,22 +1654,22 @@ class _CheckpointEditorRow extends StatelessWidget {
           ),
           Expanded(
             child: TextField(
-              controller: draft.controller,
-              focusNode: draft.focusNode,
+              controller: b.controller,
+              focusNode: b.focusNode,
               textCapitalization: TextCapitalization.sentences,
               maxLines: null,
               style: AppTheme.body.copyWith(
                 fontSize: 17,
                 height: 1.38,
-                color: draft.isChecked
+                color: b.isChecked
                     ? AppTheme.labelSecondary
                     : AppTheme.labelPrimary,
-                decoration: draft.isChecked
+                decoration: b.isChecked
                     ? TextDecoration.lineThrough
                     : TextDecoration.none,
               ),
               decoration: InputDecoration(
-                hintText: 'Checkpoint…',
+                hintText: 'Checklist item…',
                 hintStyle: AppTheme.body.copyWith(
                   fontSize: 17,
                   color: AppTheme.labelTertiary,
@@ -1526,18 +1683,34 @@ class _CheckpointEditorRow extends StatelessWidget {
               ),
             ),
           ),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onRemove,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(
-                CupertinoIcons.xmark,
-                size: 13,
-                color: AppTheme.labelTertiary,
+          if (_hasFocus)
+            GestureDetector(
+              key: Key('checklist_save_${b.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onSaveDone,
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  CupertinoIcons.checkmark,
+                  size: 16,
+                  color: AppTheme.labelPrimary,
+                ),
+              ),
+            )
+          else
+            GestureDetector(
+              key: Key('checklist_remove_${b.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onRemove,
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  CupertinoIcons.xmark,
+                  size: 13,
+                  color: AppTheme.labelTertiary,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

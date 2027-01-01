@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
+import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/database_manager.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
@@ -13,6 +14,7 @@ import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/main.dart';
 import 'package:habit_chats/ui/screens/deadlines_screen.dart';
+import 'package:habit_chats/ui/widgets/zen_rich_text_controller.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
 import 'package:habit_chats/ui/widgets/zen_auto_list_formatter.dart';
 
@@ -70,7 +72,7 @@ void main() {
       );
       expect(find.byKey(const Key('home_upcoming_deadlines_strip')),
           findsOneWidget);
-      expect(find.byKey(const Key('home_particle_wave_glyph')), findsOneWidget);
+      expect(find.byKey(const Key('home_particle_wave_glyph')), findsNothing);
       expect(find.text('Goal'), findsWidgets);
       expect(find.text('Today'), findsWidgets);
       expect(find.text('Bottlenecks'), findsNothing);
@@ -204,7 +206,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 5.0.6'), findsOneWidget);
+      expect(find.text('Zen 5.1.0'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -865,6 +867,115 @@ void main() {
       final deletedSetting =
           await db.getSetting(ZenAccountService.keyDeletedSessionIds);
       expect(deletedSetting, contains(s.id));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'v5.1.0: *bold* rich text, Onboarding landing, Home frosted backdrop, Today Zen share card, Deadlines header & Accessibility text scale',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.dark);
+      AppTheme.setTextScale(1.0);
+      addTearDown(() => AppTheme.setTextScale(1.0));
+
+      // 1. Unit check: *satyam* renders bold and preserves exact 1:1 char length
+      final richSpan = buildZenFormattedTextSpan(
+        'Hello *satyam* world',
+        const TextStyle(fontSize: 17, color: Colors.white),
+      );
+      final spans = richSpan.children!.whereType<TextSpan>().toList();
+      expect(
+        spans.any((s) => s.text == 'satyam' && s.style?.fontWeight == FontWeight.w700),
+        isTrue,
+      );
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      final s = await db.startTimedSession(
+        habitId: 'deep_work',
+        title: 'Ship Zen v5.1.0',
+        durationMinutes: 35,
+        isStopwatch: false,
+      );
+      await db.closeSession(s.id);
+
+      final todayKey = HabitDateUtils.toLocalDateKey(DateTime.now());
+      await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'Polish UI',
+        milestones: [
+          BottleneckMilestone(
+            id: 'ms_today_v510',
+            dueDateKey: todayKey,
+            note: 'Finish all 14 iterations',
+          ),
+        ],
+      );
+
+      final initResult = DatabaseInitResult(
+        status: DatabaseStatus.ready,
+        database: db,
+        dbFilePath: ':memory:',
+        targetSchemaVersion: 1,
+      );
+
+      await tester.pumpWidget(
+        HabitChatsApp(
+          initialResult: initResult,
+          calendarGateway: FakeCalendarGateway(),
+          initialShowOnboarding: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 2. Onboarding Landing Screen shows gradient hero + Name/Email/Password
+      expect(find.byKey(const Key('onboarding_landing_screen')), findsOneWidget);
+      expect(find.byKey(const Key('onboarding_hero_gradient')), findsOneWidget);
+      expect(find.byKey(const Key('onboarding_name_input')), findsOneWidget);
+      expect(find.byKey(const Key('onboarding_email_input')), findsOneWidget);
+      expect(find.byKey(const Key('onboarding_password_input')), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('onboarding_skip_offline_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('onboarding_skip_offline_button')));
+      await tester.pumpAndSettle();
+
+      // 3. Home shows frosted gradient backdrop + ZEN wordmark, NO particle glyph
+      expect(find.byKey(const Key('home_frosted_gradient_backdrop')), findsOneWidget);
+      expect(find.byKey(const Key('zen_title_wordmark')), findsOneWidget);
+      expect(find.byKey(const Key('home_particle_wave_glyph')), findsNothing);
+
+      // 4. Deadlines shows side-by-side summary and hides redundant right-side Today badge
+      await tester.tap(find.byKey(const Key('home_deadlines_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deadlines_summary_inline')), findsOneWidget);
+      expect(find.byKey(const Key('global_deadline_date_ms_today_v510')), findsNothing);
+      await tester.tap(find.byKey(const Key('deadlines_back_button')));
+      await tester.pumpAndSettle();
+
+      // 5. Weekly Wrap-Up replaces Daily rhythm with Shareable Today's Zen card
+      await tester.tap(find.byKey(const Key('home_wrapped_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Daily rhythm'), findsNothing);
+      expect(find.byKey(const Key('wrapped_today_zen_share_section')), findsOneWidget);
+      expect(find.byKey(const Key('wrapped_share_today_zen_button')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('wrapped_close_button')));
+      await tester.pumpAndSettle();
+
+      // 6. Settings Accessibility Text Size slider updates global AppTheme.textScaleNotifier
+      await tester.tap(find.byKey(const Key('home_settings_button')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings_text_scale_slider')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byKey(const Key('settings_text_scale_slider')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();

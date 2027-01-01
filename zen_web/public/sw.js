@@ -1,4 +1,4 @@
-const CACHE_NAME = "zen-pwa-v15";
+const CACHE_NAME = "zen-pwa-v16";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -10,6 +10,7 @@ const SHELL_ASSETS = [
   "/assets/images/zen_lotus.png",
   "/assets/images/zen_wordmark.png",
   "/assets/images/zen_settings_emblem.png",
+  "/assets/images/zen_gradient_bg.png",
   "/assets/images/apple-touch-icon.png",
   "/assets/images/icon-192.png",
   "/assets/images/icon-512.png"

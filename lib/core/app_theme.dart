@@ -10,12 +10,22 @@ import 'package:habit_chats/core/app_brand.dart';
 ///   from `index_story.html`.
 class AppTheme {
   static const String themeModeSettingKey = 'theme_mode';
+  static const String textScaleSettingKey = 'ui_text_scale';
 
   static final ValueNotifier<ThemeMode> modeNotifier =
       ValueNotifier<ThemeMode>(ThemeMode.dark);
+  static final ValueNotifier<double> textScaleNotifier =
+      ValueNotifier<double>(1.0);
 
   static bool get isDark => !isNow || modeNotifier.value != ThemeMode.light;
   static bool get isNow => AppBrand.isNow;
+
+  static void setTextScale(double scale) {
+    final clamped = scale.clamp(0.85, 1.35).toDouble();
+    if ((textScaleNotifier.value - clamped).abs() > 0.001) {
+      textScaleNotifier.value = clamped;
+    }
+  }
 
   static void setThemeMode(ThemeMode mode) {
     final effective = isNow ? mode : ThemeMode.dark;

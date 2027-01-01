@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/cupertino.dart';
@@ -12,7 +13,6 @@ import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/database/default_habits.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/data/services/app_update_service.dart';
-import 'package:habit_chats/data/services/concentration_service.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/notification_service.dart';
 import 'package:habit_chats/data/services/weekly_wrapped_service.dart';
@@ -24,12 +24,10 @@ import 'package:habit_chats/ui/screens/settings_screen.dart';
 import 'package:habit_chats/ui/screens/weekly_wrapped_screen.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
 import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
-import 'package:habit_chats/ui/widgets/particle_wave_glyph.dart';
 import 'package:habit_chats/ui/widgets/share_image_picker_sheet.dart';
 import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
-import 'package:intl/intl.dart';
 
 class HabitChatRowPreview {
   final Habit habit;
@@ -77,7 +75,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<HabitChatRowPreview> _rows = [];
   int _todayTotalMinutes = 0;
   bool _hasUnreadWrapped = false;
-  DailyConcentrationSnapshot? _concentration;
   List<UpcomingMilestoneEntry> _upcomingMilestones = const [];
   String? _obsessionHabitId;
   AppUpdateInfo? _availableUpdate;
@@ -538,49 +535,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openConcentrationSheet() async {
-    final snap = _concentration;
-    if (snap == null) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.36),
-      builder: (ctx) {
-        return ZenGlassContainer(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          blurSigma: 26,
-          topBorderOnly: true,
-          showShadow: true,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 22, 22, 26),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _formatTotalHours(snap.todayTotalMinutes),
-                    style: AppTheme.title2.copyWith(
-                      fontFeatures: const [
-                        FontFeature.tabularFigures(),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'of ${_formatDurationCompact(snap.dailyTargetMinutes)} target',
-                    style: AppTheme.caption1,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Future<void> _restoreOngoingTimerNotifications() async {
     final topHabits = await widget.db.getTopLevelHabits();
     for (final habit in topHabits) {
@@ -708,7 +662,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final hasUnreadWrapped =
         await WeeklyWrappedService.hasUnreadWeeklyUpdate(widget.db);
-    final concentration = await ConcentrationService.computeToday(widget.db);
     final upcoming = await widget.db.getUpcomingMilestones();
 
     if (mounted) {
@@ -716,7 +669,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _rows = previews;
         _todayTotalMinutes = todayTotalMinutes;
         _hasUnreadWrapped = hasUnreadWrapped;
-        _concentration = concentration;
         _upcomingMilestones = upcoming;
         _obsessionHabitId = obsessionId;
         _loading = false;
@@ -811,6 +763,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ? const Center(child: CupertinoActivityIndicator(radius: 13))
           : Stack(
               children: [
+                // Frosted flipped-rainbow atmospheric backdrop underneath all Home chats
+                Positioned.fill(
+                  key: const Key('home_frosted_gradient_backdrop'),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        'assets/images/zen_gradient_bg.png',
+                        fit: BoxFit.cover,
+                      ),
+                      BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: isDark
+                                  ? [
+                                      const Color(0xFF1A191B)
+                                          .withValues(alpha: 0.78),
+                                      const Color(0xFF141416)
+                                          .withValues(alpha: 0.84),
+                                      const Color(0xFF101211)
+                                          .withValues(alpha: 0.88),
+                                    ]
+                                  : [
+                                      const Color(0xFFF7F6F3)
+                                          .withValues(alpha: 0.80),
+                                      const Color(0xFFF4F3F0)
+                                          .withValues(alpha: 0.86),
+                                      const Color(0xFFEFF1EE)
+                                          .withValues(alpha: 0.88),
+                                    ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 RefreshIndicator(
                   onRefresh: _refreshAndSync,
                   color: AppTheme.labelPrimary,
@@ -878,26 +871,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.end,
                                           children: [
-                                            Flexible(
-                                              flex: 0,
-                                              child: Semantics(
-                                                header: true,
-                                                child: Text(
-                                                  DateFormat('d MMMM')
-                                                      .format(DateTime.now()),
-                                                  key: const Key(
-                                                    'zen_title_wordmark',
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: AppTheme.title2
-                                                      .copyWith(
-                                                    fontSize: 22,
-                                                    fontWeight: FontWeight.w500,
-                                                    letterSpacing: -0.5,
-                                                    height: 1.1,
-                                                  ),
+                                            Semantics(
+                                              header: true,
+                                              label: 'Zen',
+                                              child: ColorFiltered(
+                                                key: const Key(
+                                                  'zen_title_wordmark',
+                                                ),
+                                                colorFilter: ColorFilter.mode(
+                                                  AppTheme.labelPrimary,
+                                                  BlendMode.srcIn,
+                                                ),
+                                                child: Image.asset(
+                                                  'assets/images/zen_wordmark.png',
+                                                  height: 22,
+                                                  fit: BoxFit.contain,
+                                                  filterQuality:
+                                                      FilterQuality.high,
                                                 ),
                                               ),
                                             ),
@@ -919,7 +909,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                       TextOverflow.ellipsis,
                                                   style: AppTheme.caption1
                                                       .copyWith(
-                                                    fontSize: 13,
+                                                    fontSize: 13.5,
                                                     color:
                                                         AppTheme.labelSecondary,
                                                     fontFeatures: const [
@@ -930,35 +920,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                 ),
                                               ),
                                             ),
-                                            if (_concentration != null) ...[
-                                              const SizedBox(width: 8),
-                                              GestureDetector(
-                                                key: const Key(
-                                                  'home_particle_wave_glyph',
-                                                ),
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: _openConcentrationSheet,
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                    bottom: 3,
-                                                  ),
-                                                  child: ParticleWaveGlyph(
-                                                    state: _concentration!
-                                                        .focusState,
-                                                    color: _concentration!
-                                                                .focusState ==
-                                                            FocusState.particle
-                                                        ? AppTheme.labelPrimary
-                                                        : AppTheme
-                                                            .labelSecondary,
-                                                    width: 18,
-                                                    height: 12,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
                                           ],
                                         ),
                                 ),
@@ -1122,25 +1083,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       ],
                                     ),
                                   ),
-                                  if (_concentration != null) ...[
-                                    const SizedBox(width: 10),
-                                    GestureDetector(
-                                      key: const Key(
-                                        'home_particle_wave_glyph',
-                                      ),
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: _openConcentrationSheet,
-                                      child: ParticleWaveGlyph(
-                                        state: _concentration!.focusState,
-                                        color: _concentration!.focusState ==
-                                                FocusState.particle
-                                            ? AppTheme.nowOrange
-                                            : AppTheme.labelTertiary,
-                                        width: 20,
-                                        height: 13,
-                                      ),
-                                    ),
-                                  ],
                                 ],
                               ),
                             ],

@@ -1307,8 +1307,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ],
                           Text(
                             isSignedIn ? 'Sign out' : 'Sign in',
-                            style: AppTheme.caption1.copyWith(
-                              fontSize: 13,
+                            style: AppTheme.body.copyWith(
+                              fontSize: 15,
                               color: isSignedIn
                                   ? AppTheme.systemRed
                                   : AppTheme.labelPrimary,
@@ -1355,8 +1355,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               : _handleConnectCalendar),
                       trailing: Text(
                         isCalendarConnected ? 'Disconnect' : 'Connect',
-                        style: AppTheme.caption1.copyWith(
-                          fontSize: 13,
+                        style: AppTheme.body.copyWith(
+                          fontSize: 15,
                           color: isCalendarConnected
                               ? AppTheme.systemRed
                               : AppTheme.labelPrimary,
@@ -1491,7 +1491,121 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 const SizedBox(height: 36),
 
-                // 5. About
+                // 5. Accessibility (Global Text Scale Slider)
+                _M3SettingsGroup(
+                  title: 'Accessibility',
+                  children: [
+                    ValueListenableBuilder<double>(
+                      valueListenable: AppTheme.textScaleNotifier,
+                      builder: (context, scale, _) {
+                        const stops = [0.85, 0.92, 1.0, 1.1, 1.2, 1.3];
+                        int closest = 2;
+                        double bestDiff = 999;
+                        for (int i = 0; i < stops.length; i++) {
+                          final d = (stops[i] - scale).abs();
+                          if (d < bestDiff) {
+                            bestDiff = d;
+                            closest = i;
+                          }
+                        }
+                        final pct = (stops[closest] * 100).round();
+                        return Padding(
+                          key: const Key('settings_accessibility_text_scale'),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Text size',
+                                      style: AppTheme.body.copyWith(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    pct == 100 ? 'Default (100%)' : '$pct%',
+                                    style: AppTheme.subheadline.copyWith(
+                                      fontSize: 14.5,
+                                      color: AppTheme.labelSecondary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Text(
+                                    'A',
+                                    style: AppTheme.body.copyWith(
+                                      fontSize: 13,
+                                      color: AppTheme.labelSecondary,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        activeTrackColor: AppTheme.labelPrimary,
+                                        inactiveTrackColor:
+                                            AppTheme.quaternarySystemFill,
+                                        thumbColor: AppTheme.labelPrimary,
+                                        overlayColor: AppTheme.labelPrimary
+                                            .withValues(alpha: 0.14),
+                                        trackHeight: 3,
+                                        thumbShape: const RoundSliderThumbShape(
+                                          enabledThumbRadius: 8,
+                                        ),
+                                      ),
+                                      child: Slider(
+                                        key: const Key(
+                                          'settings_text_scale_slider',
+                                        ),
+                                        value: closest.toDouble(),
+                                        min: 0,
+                                        max: (stops.length - 1).toDouble(),
+                                        divisions: stops.length - 1,
+                                        onChanged: (idxVal) {
+                                          final nextScale =
+                                              stops[idxVal.round()];
+                                          HapticFeedback.selectionClick();
+                                          AppTheme.setTextScale(nextScale);
+                                          unawaited(
+                                            widget.db.setSetting(
+                                              AppTheme.textScaleSettingKey,
+                                              nextScale.toStringAsFixed(2),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    'A',
+                                    style: AppTheme.body.copyWith(
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppTheme.labelPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 36),
+
+                // 6. About
                 _M3SettingsGroup(
                   title: 'About',
                   children: [
@@ -1577,8 +1691,10 @@ class _M3SettingsGroup extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 10),
           child: Text(
             title,
-            style: AppTheme.caption1.copyWith(
-              fontSize: 12.5,
+            style: AppTheme.subheadline.copyWith(
+              fontFamily: AppTheme.headingFont,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
               color: AppTheme.labelSecondary,
             ),
           ),
@@ -1592,9 +1708,9 @@ class _M3SettingsGroup extends StatelessWidget {
             padding: const EdgeInsets.only(top: 10),
             child: Text(
               footer!,
-              style: AppTheme.caption1.copyWith(
-                fontSize: 12.5,
-                height: 1.4,
+              style: AppTheme.subheadline.copyWith(
+                fontSize: 14,
+                height: 1.42,
                 color: AppTheme.labelSecondary,
               ),
             ),
@@ -1640,9 +1756,9 @@ class _M3SettingsTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTheme.body.copyWith(
-                    fontSize: 15.5,
+                    fontSize: 17,
                     fontWeight: FontWeight.w400,
-                    height: 1.25,
+                    height: 1.28,
                   ),
                 ),
                 if (subtitle != null && subtitle!.isNotEmpty) ...[
@@ -1651,10 +1767,11 @@ class _M3SettingsTile extends StatelessWidget {
                     subtitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTheme.caption1.copyWith(
-                      fontSize: 13,
+                    style: AppTheme.subheadline.copyWith(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w400,
                       color: AppTheme.labelSecondary,
-                      height: 1.3,
+                      height: 1.32,
                     ),
                   ),
                 ],

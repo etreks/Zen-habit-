@@ -291,17 +291,9 @@ Future<SharedInviteCreated?> showCreateSharedInviteSheet({
                       ),
                     ] else ...[
                       Text(
-                        'One-time invite ready',
+                        'One-time Invite link',
+                        key: const Key('one_time_invite_ready_title'),
                         style: AppTheme.title3.copyWith(fontSize: 19),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Unlocks ${created!.bottleneckCount} ${created!.bottleneckCount == 1 ? 'bottleneck' : 'bottlenecks'} in ${habit.name}. Expires automatically once one person joins.',
-                        style: AppTheme.caption1.copyWith(
-                          fontSize: 13,
-                          height: 1.4,
-                          color: AppTheme.labelSecondary,
-                        ),
                       ),
                       const SizedBox(height: 14),
                       Container(

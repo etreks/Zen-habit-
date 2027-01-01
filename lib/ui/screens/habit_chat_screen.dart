@@ -22,6 +22,7 @@ import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
 import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/zen_auto_list_formatter.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
+import 'package:habit_chats/ui/widgets/zen_rich_text_controller.dart';
 
 enum _ChatSection { tracker, bottlenecks }
 
@@ -404,6 +405,15 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                                       ),
                                     ),
                                     const SizedBox(width: 10),
+                                    if (_selectedBottleneckId ==
+                                        active[i].id) ...[
+                                      Icon(
+                                        CupertinoIcons.checkmark,
+                                        size: 16,
+                                        color: AppTheme.labelPrimary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
                                     Text(
                                       BottleneckItem.formatDedicatedTime(
                                         _bottleneckMinutes[active[i].id] ?? 0,
@@ -414,15 +424,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                                         ],
                                       ),
                                     ),
-                                    if (_selectedBottleneckId ==
-                                        active[i].id) ...[
-                                      const SizedBox(width: 8),
-                                      Icon(
-                                        CupertinoIcons.checkmark,
-                                        size: 16,
-                                        color: AppTheme.labelPrimary,
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -833,13 +834,23 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                         )
                       else ...[
                         Expanded(
-                          child: habit.type == 'timed'
-                              ? _buildTimedMessagesList(habit, habitColor, unit)
-                              : _buildCountedMessagesList(
-                                  habit,
-                                  habitColor,
-                                  unit,
-                                ),
+                          child: Container(
+                            key: const Key('chat_tracker_feed_bg'),
+                            color: AppTheme.isDark
+                                ? const Color(0xFF1A1A1A)
+                                : const Color(0xFFF2F2F0),
+                            child: habit.type == 'timed'
+                                ? _buildTimedMessagesList(
+                                    habit,
+                                    habitColor,
+                                    unit,
+                                  )
+                                : _buildCountedMessagesList(
+                                    habit,
+                                    habitColor,
+                                    unit,
+                                  ),
+                          ),
                         ),
                         habit.type == 'timed'
                             ? _buildTimedBottomBar(habit, habitColor)
@@ -1106,95 +1117,114 @@ class _HabitChatScreenState extends State<HabitChatScreen>
         ? _formatCompactMinutes(remaining)
         : '$remaining $unit';
 
-    return Column(
+    return Container(
       key: const Key('chat_daily_goal_progress'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 8, 22, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Expanded(
-                    child: Text(
-                      doneLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTheme.headline.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: -0.2,
-                        color: AppTheme.labelPrimary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  if (goalMet)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          CupertinoIcons.checkmark_alt,
-                          size: 13.5,
-                          color: AppTheme.systemGreen,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          'Goal met',
-                          style: AppTheme.caption1.copyWith(
-                            fontSize: 13,
-                            color: AppTheme.systemGreen,
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    Text(
-                      '$remainingLabel left',
-                      style: AppTheme.caption1.copyWith(
-                        fontSize: 13,
-                        color: AppTheme.labelSecondary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(100),
-                child: Container(
-                  height: 2,
-                  width: double.infinity,
-                  color: AppTheme.quaternarySystemFill,
-                  alignment: Alignment.centerLeft,
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: visualRatio),
-                    duration: const Duration(milliseconds: 380),
-                    curve: Curves.easeOutCubic,
-                    builder: (context, value, _) {
-                      return FractionallySizedBox(
-                        widthFactor: value,
-                        heightFactor: 1,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: habitColor,
-                            borderRadius: BorderRadius.circular(100),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
+      decoration: BoxDecoration(
+        color: AppTheme.isDark
+            ? const Color(0xFF0B0B0D)
+            : AppTheme.systemBackground,
+        border: Border(
+          bottom: BorderSide(
+            color: AppTheme.isDark
+                ? Colors.white.withValues(alpha: 0.11)
+                : Colors.black.withValues(alpha: 0.09),
+            width: 0.75,
           ),
         ),
-      ],
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black
+                .withValues(alpha: AppTheme.isDark ? 0.34 : 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 10, 22, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: Text(
+                    doneLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.headline.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: -0.2,
+                      color: AppTheme.labelPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (goalMet)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        CupertinoIcons.checkmark_alt,
+                        size: 13.5,
+                        color: AppTheme.systemGreen,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'Goal met',
+                        style: AppTheme.caption1.copyWith(
+                          fontSize: 13,
+                          color: AppTheme.systemGreen,
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Text(
+                    '$remainingLabel left',
+                    style: AppTheme.caption1.copyWith(
+                      fontSize: 13,
+                      color: AppTheme.labelSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(100),
+              child: Container(
+                height: 2.5,
+                width: double.infinity,
+                color: AppTheme.quaternarySystemFill,
+                alignment: Alignment.centerLeft,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(end: visualRatio),
+                  duration: const Duration(milliseconds: 380),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) {
+                    return FractionallySizedBox(
+                      widthFactor: value,
+                      heightFactor: 1,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: habitColor,
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2356,14 +2386,16 @@ class _TimedSessionBubble extends StatelessWidget {
                 if (hasNote)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      cleanNote,
-                      key: Key('session_note_body_${session.id}'),
-                      style: AppTheme.subheadline.copyWith(
-                        fontSize: 15.5,
-                        height: 1.48,
-                        color: AppTheme.labelPrimary.withValues(alpha: 0.78),
+                    child: Text.rich(
+                      buildZenFormattedTextSpan(
+                        cleanNote,
+                        AppTheme.subheadline.copyWith(
+                          fontSize: 15.5,
+                          height: 1.48,
+                          color: AppTheme.labelPrimary.withValues(alpha: 0.78),
+                        ),
                       ),
+                      key: Key('session_note_body_${session.id}'),
                     ),
                   ),
               ],
@@ -2456,12 +2488,12 @@ class _SessionNoteEditorSheet extends StatefulWidget {
 }
 
 class _SessionNoteEditorSheetState extends State<_SessionNoteEditorSheet> {
-  late final TextEditingController _ctrl;
+  late final ZenRichTextEditingController _ctrl;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: widget.initialNote);
+    _ctrl = ZenRichTextEditingController(text: widget.initialNote);
     _ctrl.selection = TextSelection.fromPosition(
       TextPosition(offset: _ctrl.text.length),
     );

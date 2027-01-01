@@ -165,20 +165,32 @@ class ZenAccountService {
   Future<ZenAuthResult> continueWithEmail({
     required String email,
     required String password,
+    String? name,
   }) async {
+    final cleanName = name?.trim() ?? '';
     return _postAuth(
       '/api/auth/continue',
-      {'email': email.trim().toLowerCase(), 'password': password},
+      {
+        'email': email.trim().toLowerCase(),
+        'password': password,
+        if (cleanName.isNotEmpty) 'name': cleanName,
+      },
     );
   }
 
   Future<ZenAuthResult> signUp({
     required String email,
     required String password,
+    String? name,
   }) async {
+    final cleanName = name?.trim() ?? '';
     return _postAuth(
       '/api/auth/signup',
-      {'email': email.trim().toLowerCase(), 'password': password},
+      {
+        'email': email.trim().toLowerCase(),
+        'password': password,
+        if (cleanName.isNotEmpty) 'name': cleanName,
+      },
     );
   }
 
@@ -245,6 +257,9 @@ class ZenAccountService {
         final user = body['user'] as Map<String, dynamic>?;
         final email = user?['email']?.toString() ?? '';
         final userId = user?['id']?.toString() ?? '';
+        final userName =
+            (user?['name']?.toString() ?? payload['name']?.toString() ?? '')
+                .trim();
         if (token.isEmpty || email.isEmpty) {
           return const ZenAuthResult(
             ok: false,
@@ -257,6 +272,13 @@ class ZenAccountService {
           token: token,
         );
         await _saveSession(session);
+        if (userName.isNotEmpty) {
+          final existingLabel =
+              (await db.getSetting('settings_header_label'))?.trim() ?? '';
+          if (existingLabel.isEmpty) {
+            await db.setSetting('settings_header_label', userName);
+          }
+        }
         unawaited(syncNow());
         return ZenAuthResult(ok: true, session: session);
       }

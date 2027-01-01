@@ -142,6 +142,26 @@ class BottleneckVoiceMarker {
       '[voice:${durationSec.clamp(1, 35999)}:${path.trim()}]';
 }
 
+/// Helper for encoding/decoding inline photo lines inside bottleneck notes:
+/// `[photo:<filePathOrUrl>]`
+class BottleneckPhotoMarker {
+  final String path;
+
+  const BottleneckPhotoMarker({required this.path});
+
+  static final RegExp _pattern = RegExp(r'^\[photo:(.+)\]$');
+
+  static BottleneckPhotoMarker? tryParseLine(String line) {
+    final match = _pattern.firstMatch(line.trim());
+    if (match == null) return null;
+    final p = (match.group(1) ?? '').trim();
+    if (p.isEmpty) return null;
+    return BottleneckPhotoMarker(path: p);
+  }
+
+  static String encode(String path) => '[photo:${path.trim()}]';
+}
+
 class BottleneckItem {
   final String id;
   final String habitId;

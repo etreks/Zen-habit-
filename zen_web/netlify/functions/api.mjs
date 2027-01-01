@@ -624,7 +624,7 @@ export default async (req, context) => {
       return json({
         ok: true,
         service: "zen-focus-app",
-        version: "5.0.6",
+        version: "5.1.0",
         otpEnabled: Boolean(getEnv("RESEND_API_KEY")),
         sharedChatsEnabled: true,
       });
@@ -699,8 +699,8 @@ export default async (req, context) => {
       if (ghRelease) return json(ghRelease);
 
       return json({
-        version: "5.0.6",
-        notes: "Zen 5.0.6",
+        version: "5.1.0",
+        notes: "Zen 5.1.0",
         downloadUrl: "",
         channel,
         source: "netlify",
@@ -796,6 +796,7 @@ export default async (req, context) => {
       const body = await req.json();
       const email = normalizeEmail(body.email);
       const password = String(body.password || "");
+      const displayName = String(body.name || "").trim().slice(0, 80);
       if (!isValidEmail(email)) return json({ error: "Enter a valid email address." }, 400);
       if (password.length < 6) {
         return json({ error: "Password must be at least 6 characters." }, 400);
@@ -806,18 +807,23 @@ export default async (req, context) => {
         if (!verifyPassword(password, existing.passwordHash)) {
           return json({ error: "Incorrect password for this account." }, 401);
         }
+        if (displayName && !existing.name) {
+          existing.name = displayName;
+          await usersStore.setJSON(`email:${email}`, existing);
+        }
         await recordUserInIndex(usersStore, existing);
         const token = signToken({ sub: existing.id, email: existing.email });
         return json({
           token,
           isNewUser: false,
-          user: { id: existing.id, email: existing.email, createdAt: existing.createdAt },
+          user: { id: existing.id, email: existing.email, name: existing.name || "", createdAt: existing.createdAt },
         });
       }
 
       const user = {
         id: crypto.randomUUID(),
         email,
+        name: displayName,
         passwordHash: hashPassword(password),
         createdAt: new Date().toISOString(),
       };
@@ -828,7 +834,7 @@ export default async (req, context) => {
       return json({
         token,
         isNewUser: true,
-        user: { id: user.id, email: user.email, createdAt: user.createdAt },
+        user: { id: user.id, email: user.email, name: user.name || "", createdAt: user.createdAt },
       }, 201);
     }
 
@@ -836,6 +842,7 @@ export default async (req, context) => {
       const body = await req.json();
       const email = normalizeEmail(body.email);
       const password = String(body.password || "");
+      const displayName = String(body.name || "").trim().slice(0, 80);
       if (!isValidEmail(email)) return json({ error: "Enter a valid email address." }, 400);
       if (password.length < 6) {
         return json({ error: "Password must be at least 6 characters." }, 400);
@@ -844,12 +851,16 @@ export default async (req, context) => {
       const existing = await usersStore.get(`email:${email}`, { type: "json" });
       if (existing) {
         if (verifyPassword(password, existing.passwordHash)) {
+          if (displayName && !existing.name) {
+            existing.name = displayName;
+            await usersStore.setJSON(`email:${email}`, existing);
+          }
           await recordUserInIndex(usersStore, existing);
           const token = signToken({ sub: existing.id, email: existing.email });
           return json({
             token,
             isNewUser: false,
-            user: { id: existing.id, email: existing.email, createdAt: existing.createdAt },
+            user: { id: existing.id, email: existing.email, name: existing.name || "", createdAt: existing.createdAt },
           });
         }
         return json({ error: "Incorrect password for this account." }, 401);
@@ -858,6 +869,7 @@ export default async (req, context) => {
       const user = {
         id: crypto.randomUUID(),
         email,
+        name: displayName,
         passwordHash: hashPassword(password),
         createdAt: new Date().toISOString(),
       };
@@ -868,7 +880,7 @@ export default async (req, context) => {
       return json({
         token,
         isNewUser: true,
-        user: { id: user.id, email: user.email, createdAt: user.createdAt },
+        user: { id: user.id, email: user.email, name: user.name || "", createdAt: user.createdAt },
       }, 201);
     }
 
@@ -887,7 +899,7 @@ export default async (req, context) => {
       const token = signToken({ sub: user.id, email: user.email });
       return json({
         token,
-        user: { id: user.id, email: user.email, createdAt: user.createdAt },
+        user: { id: user.id, email: user.email, name: user.name || "", createdAt: user.createdAt },
       });
     }
 

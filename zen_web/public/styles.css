@@ -1449,3 +1449,53 @@ html, body {
   padding: 2px 4px;
   line-height: 1;
 }
+
+
+/* v5.1.0: Frosted flipped-gradient Home backdrop, distinct #1A1A1A Tracker feed, matching Overcome/Archive pill buttons & respectable Settings typography */
+.home-frosted-stage {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background:
+    linear-gradient(180deg, rgba(24, 23, 26, 0.78) 0%, rgba(18, 18, 20, 0.85) 55%, rgba(14, 16, 15, 0.90) 100%),
+    url('/assets/images/zen_gradient_bg.png') center / cover no-repeat;
+}
+
+.goal-progress-strip {
+  background: #0B0B0D;
+  border-bottom: 0.75px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
+  position: relative;
+  z-index: 2;
+}
+
+.chat-body.tracker-feed {
+  background: #1A1A1A;
+}
+
+.bn-footer-btn {
+  flex: 1;
+  padding: 13px 16px;
+  border-radius: 999px;
+  background: #1A1A1C;
+  border: 0.8px solid rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+  font-family: 'ZenHeading', sans-serif;
+  font-size: 14.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.m3-group-title {
+  font-size: 14px !important;
+}
+
+.m3-tile-title {
+  font-size: 17px !important;
+  font-weight: 400 !important;
+}
+
+.m3-tile-sub {
+  font-size: 14.5px !important;
+}

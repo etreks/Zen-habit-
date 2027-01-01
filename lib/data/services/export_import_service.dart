@@ -774,11 +774,15 @@ class ExportImportService {
         for (final line in b.solutionNotes.split('\n')) {
           final tr = line.trimLeft();
           final voice = BottleneckVoiceMarker.tryParseLine(line);
+          final inlinePhoto = BottleneckPhotoMarker.tryParseLine(line);
           if (voice != null) {
             voiceNotes.add({
               'durationSec': voice.durationSec,
               'path': voice.path,
             });
+          } else if (inlinePhoto != null) {
+            // Photo is already captured in photoCount / photoPaths
+            continue;
           } else if (tr.startsWith('[ ] ')) {
             checklistItems.add({'text': tr.substring(4), 'done': false});
           } else if (tr.startsWith('[x] ') || tr.startsWith('[X] ')) {

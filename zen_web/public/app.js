@@ -2,7 +2,25 @@
   const STORAGE_KEY = "zen_web_state_v1";
   const AUTH_KEY = "zen_web_auth_v1";
   const THEME_KEY = "zen_web_theme_v1";
+  const TEXT_SCALE_KEY = "zen_web_text_scale_v1";
   const WRAPPED_VIEWED_KEY = "zen_web_last_wrapped_week_v1";
+
+  function applyTextScale(scale) {
+    const clamped = Math.min(1.3, Math.max(0.85, Number(scale) || 1));
+    document.documentElement.style.setProperty("--text-scale", String(clamped));
+    document.documentElement.style.zoom = clamped === 1 ? "" : String(clamped);
+    try { localStorage.setItem(TEXT_SCALE_KEY, clamped.toFixed(2)); } catch {}
+    return clamped;
+  }
+  applyTextScale(parseFloat(localStorage.getItem(TEXT_SCALE_KEY) || "1") || 1);
+
+  function renderFormattedInline(raw) {
+    return esc(String(raw || ""))
+      .replace(/\*([^\s*](?:[^*\n]*?[^\s*])?)\*/g, "<strong>$1</strong>")
+      .replace(/_([^\s_](?:[^_\n]*?[^\s_])?)_/g, "<em>$1</em>")
+      .replace(/~([^\s~](?:[^~\n]*?[^\s~])?)~/g, "<s>$1</s>")
+      .replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  }
   const KEEP_GOING_MS = 2 * 60 * 1000;
   const APK_DOWNLOAD_URL = "https://github.com/etreks/Zen-habit-/releases/latest/download/Zen.apk";
   const GITHUB_RELEASES_URL = "https://github.com/etreks/Zen-habit-/releases/latest";
@@ -1250,9 +1268,9 @@
             ` : ""}
 
             ${existing ? `
-              <div style="display:flex;justify-content:center;gap:24px;margin-top:24px;padding-top:10px;">
-                <button type="button" id="bn-overcome" style="border:none;background:transparent;color:var(--ink);font-family:'ZenHeading',sans-serif;font-size:13.5px;cursor:pointer;">${existing.isOvercome ? "Reopen" : "Overcome"}</button>
-                ${!isMember ? `<button type="button" id="bn-archive" style="border:none;background:transparent;color:var(--ink2);font-family:'ZenHeading',sans-serif;font-size:13.5px;cursor:pointer;">Archive</button>` : ""}
+              <div style="display:flex;gap:12px;margin-top:26px;padding-top:10px;">
+                <button type="button" id="bn-overcome" class="bn-footer-btn">${existing.isOvercome ? "Reopen" : "Overcome"}</button>
+                ${!isMember ? `<button type="button" id="bn-archive" class="bn-footer-btn">Archive</button>` : ""}
               </div>
             ` : ""}
           </div>
@@ -1283,8 +1301,15 @@
       root.querySelector("#bn-add-check").onclick = () => {
         const ta = root.querySelector("#bn-notes");
         const val = ta.value;
-        ta.value = val + (val && !val.endsWith("\n") ? "\n[ ] " : "[ ] ");
+        const pos = typeof ta.selectionStart === "number" ? ta.selectionStart : val.length;
+        const before = val.slice(0, pos);
+        const after = val.slice(pos);
+        const prefix = before && !before.endsWith("\n") ? "\n[ ] " : "[ ] ";
+        const suffix = after && !after.startsWith("\n") ? "\n" : "";
+        ta.value = before + prefix + suffix + after;
+        const nextPos = before.length + prefix.length;
         ta.focus();
+        ta.setSelectionRange(nextPos, nextPos);
         scheduleAutoSave();
       };
       root.querySelector("#bn-add-voice")?.addEventListener("click", () => toggleWebVoiceRecord("notes"));
@@ -1444,9 +1469,8 @@
               </button>
             ` : `
               <div class="sheet-head">
-                <div class="sheet-title">One-time invite ready</div>
+                <div class="sheet-title">One-time Invite link</div>
               </div>
-              <p style="font-size:13px;line-height:1.45;color:var(--ink2);">Unlocks ${created.bottleneckCount} ${created.bottleneckCount === 1 ? "bottleneck" : "bottlenecks"} in ${esc(habit.name)}. Expires automatically once one person joins.</p>
               <div class="invite-url-box">${esc(created.inviteUrl)}</div>
               <div style="display:flex;gap:10px;">
                 <button class="mini-pill" id="inv-copy" style="flex:1;padding:12px;">Copy link</button>
@@ -1746,8 +1770,8 @@
               <button class="m3-tile" data-pick="${esc(b.id)}">
                 <span style="width:7px;height:7px;border-radius:50%;background:${col};flex-shrink:0;"></span>
                 <div class="m3-tile-text"><div class="m3-tile-title">${esc(b.title)}</div></div>
+                ${curId === b.id ? `<span style="margin-right:6px;">✓</span>` : ""}
                 <span class="tabular" style="font-size:12.5px;color:var(--ink2);">${formatCompact(bnMins[b.id] || 0)}</span>
-                ${curId === b.id ? "<span>✓</span>" : ""}
               </button>
             `).join("")}
           </div>
@@ -2137,11 +2161,11 @@
           `;
         }).join("");
 
-    const todayDateLabel = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long" });
     return `
+      <div class="home-frosted-stage">
       <header class="home-header">
         <div class="brand-group">
-          <span class="home-date-title">${esc(todayDateLabel)}</span>
+          <img class="zen-wordmark" src="/assets/images/zen_wordmark.png" alt="Zen" style="height:22px;" />
           <span class="daily-hours tabular">${formatHHMM(todayTotalMins)}</span>
         </div>
         <div class="header-actions">
@@ -2181,6 +2205,7 @@
       ` : ""}
       <main class="frosted-cards-list">${cardsHtml}</main>
       <button class="fab" id="btn-add-chat" aria-label="New chat">+</button>
+      </div>
     `;
   }
 
@@ -2226,7 +2251,7 @@
           <span>${esc(durLabel)}</span>
           <span style="color:var(--ink3);">${esc(timeLabel)}</span>
         </div>
-        ${hasNote ? `<div class="session-bubble-note">${esc(note)}</div>` : ""}
+        ${hasNote ? `<div class="session-bubble-note">${renderFormattedInline(note)}</div>` : ""}
       </div>
     `;
   }
@@ -2518,7 +2543,7 @@
         </div>
       </div>
       ${progressStripHtml}
-      <div class="chat-body">${bodyHtml}</div>
+      <div class="chat-body ${chatTab === "tracker" ? "tracker-feed" : ""}">${bodyHtml}</div>
       ${dockHtml}
     `;
   }
@@ -2670,7 +2695,7 @@
     return `
       <header class="sub-header">
         <button class="back-btn" id="btn-settings-back">‹</button>
-        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.6</span>
+        <span class="tabular" style="font-size:13.5px;color:var(--ink2);">5.1.0</span>
       </header>
       <div class="settings-wrap">
         <div class="settings-title-lg">Settings</div>
@@ -2815,12 +2840,37 @@
         </div>
 
         <div class="m3-group">
+          <div class="m3-group-title">Accessibility</div>
+          <div class="m3-stack" style="padding:14px 16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+              <span class="m3-tile-title">Text size</span>
+              <span class="tabular" id="settings-text-scale-label" style="font-size:14px;color:var(--ink2);">${(() => {
+                const s = parseFloat(localStorage.getItem(TEXT_SCALE_KEY) || "1") || 1;
+                const p = Math.round(s * 100);
+                return p === 100 ? "Default (100%)" : `${p}%`;
+              })()}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;">
+              <span style="font-size:13px;color:var(--ink2);">A</span>
+              <input type="range" id="settings-text-scale-slider" min="0" max="5" step="1" value="${(() => {
+                const stops = [0.85, 0.92, 1.0, 1.1, 1.2, 1.3];
+                const cur = parseFloat(localStorage.getItem(TEXT_SCALE_KEY) || "1") || 1;
+                let bi = 2, bd = 99;
+                stops.forEach((v, idx) => { const d = Math.abs(v - cur); if (d < bd) { bd = d; bi = idx; } });
+                return bi;
+              })()}" style="flex:1;accent-color:var(--ink);cursor:pointer;" />
+              <span style="font-size:20px;font-weight:500;color:var(--ink);">A</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="m3-group">
           <div class="m3-group-title">About</div>
           <div class="m3-stack">
             <div class="m3-tile" style="cursor:default;">
               <div class="m3-tile-text">
                 <div class="m3-tile-title">App version</div>
-                <div class="m3-tile-sub">Zen 5.0.6 (Web &amp; Desktop)</div>
+                <div class="m3-tile-sub">Zen 5.1.0 (Web &amp; Desktop)</div>
               </div>
             </div>
             <button class="m3-tile" id="btn-send-feedback">
@@ -3558,6 +3608,14 @@
     document.getElementById("btn-open-archive")?.addEventListener("click", () => { route = { name: "archive" }; render(); });
     document.getElementById("btn-export-json")?.addEventListener("click", exportBackupJson);
     document.getElementById("btn-import-json")?.addEventListener("click", openImportSheet);
+    document.getElementById("settings-text-scale-slider")?.addEventListener("input", (e) => {
+      const stops = [0.85, 0.92, 1.0, 1.1, 1.2, 1.3];
+      const next = stops[Number(e.target.value) || 2] || 1.0;
+      applyTextScale(next);
+      const lbl = document.getElementById("settings-text-scale-label");
+      const pct = Math.round(next * 100);
+      if (lbl) lbl.textContent = pct === 100 ? "Default (100%)" : `${pct}%`;
+    });
     document.getElementById("btn-send-feedback")?.addEventListener("click", openFeedbackSheet);
 
     // Wrapped events
