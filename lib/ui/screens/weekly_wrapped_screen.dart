@@ -247,11 +247,7 @@ class _WeeklyWrappedScreenState extends State<WeeklyWrappedScreen> {
                           child: Text(
                             'Weekly Wrap-Up',
                             textAlign: TextAlign.center,
-                            style: AppTheme.title3.copyWith(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: -0.32,
-                            ),
+                            style: AppTheme.navTitle,
                           ),
                         ),
                         const SizedBox(width: 48),

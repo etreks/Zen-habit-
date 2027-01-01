@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/cupertino.dart';
@@ -763,47 +762,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ? const Center(child: CupertinoActivityIndicator(radius: 13))
           : Stack(
               children: [
-                // Frosted flipped-rainbow atmospheric backdrop underneath all Home chats
-                Positioned.fill(
-                  key: const Key('home_frosted_gradient_backdrop'),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.asset(
-                        'assets/images/zen_gradient_bg.png',
-                        fit: BoxFit.cover,
-                      ),
-                      BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: isDark
-                                  ? [
-                                      const Color(0xFF1A191B)
-                                          .withValues(alpha: 0.78),
-                                      const Color(0xFF141416)
-                                          .withValues(alpha: 0.84),
-                                      const Color(0xFF101211)
-                                          .withValues(alpha: 0.88),
-                                    ]
-                                  : [
-                                      const Color(0xFFF7F6F3)
-                                          .withValues(alpha: 0.80),
-                                      const Color(0xFFF4F3F0)
-                                          .withValues(alpha: 0.86),
-                                      const Color(0xFFEFF1EE)
-                                          .withValues(alpha: 0.88),
-                                    ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 RefreshIndicator(
                   onRefresh: _refreshAndSync,
                   color: AppTheme.labelPrimary,
@@ -869,54 +827,52 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                         )
                                       : Row(
                                           crossAxisAlignment:
-                                              CrossAxisAlignment.end,
+                                              CrossAxisAlignment.baseline,
+                                          textBaseline:
+                                              TextBaseline.alphabetic,
                                           children: [
-                                            Semantics(
-                                              header: true,
-                                              label: 'Zen',
-                                              child: ColorFiltered(
-                                                key: const Key(
-                                                  'zen_title_wordmark',
-                                                ),
-                                                colorFilter: ColorFilter.mode(
-                                                  AppTheme.labelPrimary,
-                                                  BlendMode.srcIn,
-                                                ),
-                                                child: Image.asset(
-                                                  'assets/images/zen_wordmark.png',
-                                                  height: 22,
-                                                  fit: BoxFit.contain,
-                                                  filterQuality:
-                                                      FilterQuality.high,
+                                            Baseline(
+                                              baseline: 21.5,
+                                              baselineType:
+                                                  TextBaseline.alphabetic,
+                                              child: Semantics(
+                                                header: true,
+                                                label: 'Zen',
+                                                child: ColorFiltered(
+                                                  key: const Key(
+                                                    'zen_title_wordmark',
+                                                  ),
+                                                  colorFilter: ColorFilter.mode(
+                                                    AppTheme.labelPrimary,
+                                                    BlendMode.srcIn,
+                                                  ),
+                                                  child: Image.asset(
+                                                    'assets/images/zen_wordmark.png',
+                                                    height: 22,
+                                                    fit: BoxFit.contain,
+                                                    filterQuality:
+                                                        FilterQuality.high,
+                                                  ),
                                                 ),
                                               ),
                                             ),
                                             const SizedBox(width: 10),
                                             Flexible(
-                                              child: Padding(
-                                                padding: const EdgeInsets.only(
-                                                  bottom: 1,
+                                              child: Text(
+                                                _formatTotalHours(
+                                                  _todayTotalMinutes,
                                                 ),
-                                                child: Text(
-                                                  _formatTotalHours(
-                                                    _todayTotalMinutes,
-                                                  ),
-                                                  key: const Key(
-                                                    'zen_total_hours_label',
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: AppTheme.caption1
-                                                      .copyWith(
-                                                    fontSize: 13.5,
-                                                    color:
-                                                        AppTheme.labelSecondary,
-                                                    fontFeatures: const [
-                                                      FontFeature
-                                                          .tabularFigures(),
-                                                    ],
-                                                  ),
+                                                key: const Key(
+                                                  'zen_total_hours_label',
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTheme.meta.copyWith(
+                                                  height: 1.0,
+                                                  fontFeatures: const [
+                                                    FontFeature
+                                                        .tabularFigures(),
+                                                  ],
                                                 ),
                                               ),
                                             ),
@@ -1093,111 +1049,131 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
 
-                // Frameless Swiss deadline line (aligned with header, no clunky gray box)
+                // Breathable, full-width Home "Up next" deadline panel
                 if (_upcomingMilestones.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-                      child: ZenPressable(
-                        key: const Key('home_upcoming_deadlines_strip'),
-                        pressedScale: 0.985,
-                        onTap: _openDeadlinesScreen,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _upcomingMilestones.first.daysUntilDue <
-                                          0
-                                      ? AppTheme.systemRed
-                                      : GoogleCalendarColors.byId(
-                                          _upcomingMilestones
-                                              .first.habit.calendarColorId,
-                                        ).color,
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+                      child: Builder(
+                        builder: (ctx) {
+                          final first = _upcomingMilestones.first;
+                          final isOverdue = first.daysUntilDue < 0;
+                          final isToday = first.daysUntilDue == 0;
+                          final dotColor = isOverdue
+                              ? AppTheme.systemRed
+                              : GoogleCalendarColors.byId(
+                                  first.habit.calendarColorId,
+                                ).color;
+                          final headlineText =
+                              first.milestone.note.trim().isNotEmpty ||
+                                      first.milestone.hasAudio
+                                  ? first.milestone.displayLabel
+                                  : first.bottleneck.title;
+                          final metaLineH =
+                              AppTheme.firstLineHeight(ctx, AppTheme.meta);
+
+                          return ZenPressable(
+                            key: const Key('home_upcoming_deadlines_strip'),
+                            pressedScale: 0.985,
+                            onTap: _openDeadlinesScreen,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: AppTheme.isDark
+                                    ? const Color(0xFF111113)
+                                    : const Color(0xFFF3F3F0),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: AppTheme.isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.black.withValues(alpha: 0.07),
+                                  width: 0.75,
                                 ),
                               ),
-                              const SizedBox(width: 9),
-                              Expanded(
-                                child: Text.rich(
-                                  TextSpan(
+                              padding:
+                                  const EdgeInsets.fromLTRB(18, 15, 16, 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
                                     children: [
-                                      TextSpan(
-                                        text: 'Up next  ',
-                                        style: AppTheme.caption1.copyWith(
-                                          fontSize: 12.5,
-                                          color: AppTheme.labelSecondary,
+                                      SizedBox(
+                                        height: metaLineH,
+                                        child: Center(
+                                          child: Container(
+                                            width: 7,
+                                            height: 7,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: dotColor,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                      TextSpan(
-                                        text: _upcomingMilestones
-                                                    .first.milestone.note
-                                                    .trim()
-                                                    .isNotEmpty ||
-                                                _upcomingMilestones
-                                                    .first.milestone.hasAudio
-                                            ? _upcomingMilestones
-                                                .first.milestone.displayLabel
-                                            : _upcomingMilestones
-                                                .first.bottleneck.title,
-                                        style: AppTheme.caption1.copyWith(
-                                          fontSize: 13,
-                                          fontFamily: AppTheme.headingFont,
-                                          fontWeight: FontWeight.w500,
-                                          color: AppTheme.labelPrimary,
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'Up next',
+                                        style: AppTheme.meta,
+                                      ),
+                                      Text(
+                                        ' · ',
+                                        style: AppTheme.meta,
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          BottleneckMilestone.formatDaysLabel(
+                                            first.daysUntilDue,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTheme.meta.copyWith(
+                                            fontFamily: AppTheme.headingFont,
+                                            fontWeight: FontWeight.w500,
+                                            color: isOverdue
+                                                ? AppTheme.systemRed
+                                                : (isToday
+                                                    ? AppTheme.labelPrimary
+                                                    : AppTheme.labelSecondary),
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
                                         ),
+                                      ),
+                                      if (_upcomingMilestones.length > 1) ...[
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          '+${_upcomingMilestones.length - 1} more',
+                                          style: AppTheme.meta.copyWith(
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        CupertinoIcons.chevron_right,
+                                        size: 14,
+                                        color: AppTheme.labelSecondary,
                                       ),
                                     ],
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                BottleneckMilestone.formatDaysLabel(
-                                  _upcomingMilestones.first.daysUntilDue,
-                                ),
-                                style: AppTheme.caption1.copyWith(
-                                  fontSize: 12,
-                                  fontFamily: AppTheme.headingFont,
-                                  color:
-                                      _upcomingMilestones.first.daysUntilDue < 0
-                                          ? AppTheme.systemRed
-                                          : (_upcomingMilestones
-                                                      .first.daysUntilDue ==
-                                                  0
-                                              ? AppTheme.labelPrimary
-                                              : AppTheme.labelSecondary),
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                              if (_upcomingMilestones.length > 1) ...[
-                                const SizedBox(width: 5),
-                                Text(
-                                  '+${_upcomingMilestones.length - 1}',
-                                  style: AppTheme.caption2.copyWith(
-                                    color: AppTheme.labelSecondary,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    headlineText,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTheme.reading.copyWith(
+                                      height: 1.38,
+                                    ),
                                   ),
-                                ),
-                              ],
-                              const SizedBox(width: 4),
-                              Icon(
-                                CupertinoIcons.chevron_right,
-                                size: 12,
-                                color: AppTheme.labelSecondary,
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),

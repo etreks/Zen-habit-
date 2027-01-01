@@ -61,23 +61,27 @@ class _NoteBlock {
     required this.id,
     required String initialText,
   })  : type = _NoteBlockType.text,
-        controller = ZenRichTextEditingController(text: initialText),
         focusNode = FocusNode(),
+        controller = ZenRichTextEditingController(text: initialText),
         isChecked = false,
         photoPath = null,
         audioPath = null,
-        audioDurationSec = 0;
+        audioDurationSec = 0 {
+    controller!.attachFocusNode(focusNode!);
+  }
 
   _NoteBlock.checklist({
     required this.id,
     required String initialText,
     required this.isChecked,
   })  : type = _NoteBlockType.checklist,
-        controller = ZenRichTextEditingController(text: initialText),
         focusNode = FocusNode(),
+        controller = ZenRichTextEditingController(text: initialText),
         photoPath = null,
         audioPath = null,
-        audioDurationSec = 0;
+        audioDurationSec = 0 {
+    controller!.attachFocusNode(focusNode!);
+  }
 
   _NoteBlock.photo({
     required this.id,
@@ -857,11 +861,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                       ? AppTheme.editorialItalic.copyWith(
                                           fontSize: 22,
                                         )
-                                      : AppTheme.title3.copyWith(
-                                          fontSize: 16.5,
-                                          fontWeight: FontWeight.w500,
-                                          letterSpacing: -0.32,
-                                        ),
+                                      : AppTheme.navTitle,
                                 ),
                               ),
                               const SizedBox(width: 40),
@@ -871,7 +871,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                       ),
                       // Unified Tracker | Bottlenecks ▲ strip
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -884,10 +884,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                 children: [
                                   Text(
                                     'Tracker',
-                                    style: AppTheme.body.copyWith(
-                                      fontFamily: AppTheme.headingFont,
-                                      fontSize: 14.5,
-                                      height: 1.3,
+                                    style: AppTheme.action.copyWith(
                                       fontWeight: FontWeight.w400,
                                       color: AppTheme.labelSecondary,
                                     ),
@@ -908,13 +905,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                 children: [
                                   Text(
                                     'Bottlenecks',
-                                    style: AppTheme.body.copyWith(
-                                      fontFamily: AppTheme.headingFont,
-                                      fontSize: 14.5,
-                                      height: 1.3,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppTheme.labelPrimary,
-                                    ),
+                                    style: AppTheme.action,
                                   ),
                                   const SizedBox(height: 5),
                                   ZenTriangleIndicator(
@@ -941,7 +932,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                     ),
                     slivers: [
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                         sliver: SliverToBoxAdapter(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -991,10 +982,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                 const SizedBox(height: 6),
                                 Text(
                                   'Last edited by ${widget.existing!.lastEditedBy}',
-                                  style: AppTheme.caption1.copyWith(
-                                    fontSize: 12,
-                                    color: AppTheme.labelSecondary,
-                                  ),
+                                  style: AppTheme.meta,
                                 ),
                               ],
 
@@ -1034,9 +1022,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                           const SizedBox(width: 8),
                                           Text(
                                             'Focus',
-                                            style: AppTheme.headline.copyWith(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w500,
+                                            style: AppTheme.action.copyWith(
                                               color: AppBrand.isNow
                                                   ? AppTheme.nowOrange
                                                   : AppTheme.labelPrimary,
@@ -1058,10 +1044,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                               Text(
                                 'Notes',
                                 key: const Key('bottleneck_notes_label'),
-                                style: AppTheme.caption1.copyWith(
-                                  fontSize: 12.5,
-                                  color: AppTheme.labelSecondary,
-                                ),
+                                style: AppTheme.sectionLabel,
                               ),
                               const SizedBox(height: 10),
                               for (int i = 0; i < _noteBlocks.length; i++) ...[
@@ -1150,17 +1133,12 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                     inputFormatters: const [
                                       ZenAutoListTextInputFormatter(),
                                     ],
-                                    style: AppTheme.body.copyWith(
-                                      fontSize: 17,
-                                      height: 1.4,
-                                    ),
+                                    style: AppTheme.reading,
                                     decoration: InputDecoration(
                                       hintText: i == 0
                                           ? 'Write freely…'
                                           : 'Continue writing…',
-                                      hintStyle: AppTheme.body.copyWith(
-                                        fontSize: 17,
-                                        height: 1.4,
+                                      hintStyle: AppTheme.reading.copyWith(
                                         color: AppTheme.labelSecondary,
                                       ),
                                       border: InputBorder.none,
@@ -1215,10 +1193,8 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                           const SizedBox(width: 5),
                                           Text(
                                             'Checklist',
-                                            style:
-                                                AppTheme.subheadline.copyWith(
-                                              fontSize: 13.5,
-                                              height: 1.2,
+                                            style: AppTheme.action.copyWith(
+                                              fontWeight: FontWeight.w400,
                                               color: AppTheme.labelSecondary,
                                             ),
                                           ),
@@ -1248,10 +1224,8 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                           const SizedBox(width: 5),
                                           Text(
                                             'Photo',
-                                            style:
-                                                AppTheme.subheadline.copyWith(
-                                              fontSize: 13.5,
-                                              height: 1.2,
+                                            style: AppTheme.action.copyWith(
+                                              fontWeight: FontWeight.w400,
                                               color: AppTheme.labelSecondary,
                                             ),
                                           ),
@@ -1281,10 +1255,8 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                           const SizedBox(width: 5),
                                           Text(
                                             'Voice',
-                                            style:
-                                                AppTheme.subheadline.copyWith(
-                                              fontSize: 13.5,
-                                              height: 1.2,
+                                            style: AppTheme.action.copyWith(
+                                              fontWeight: FontWeight.w400,
                                               color: AppTheme.labelSecondary,
                                             ),
                                           ),
@@ -1303,10 +1275,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                               const SizedBox(height: 20),
                               Text(
                                 'Deadlines',
-                                style: AppTheme.caption1.copyWith(
-                                  fontSize: 12.5,
-                                  color: AppTheme.labelSecondary,
-                                ),
+                                style: AppTheme.sectionLabel,
                               ),
                               const SizedBox(height: 10),
                               Align(
@@ -1321,9 +1290,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                         const EdgeInsets.symmetric(vertical: 4),
                                     child: Text(
                                       '+ Add deadline',
-                                      style: AppTheme.headline.copyWith(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w500,
+                                      style: AppTheme.action.copyWith(
                                         color: AppBrand.isNow
                                             ? AppTheme.nowOrange
                                             : AppTheme.labelPrimary,
@@ -1386,10 +1353,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                 Text(
                                   'Completed',
                                   key: const Key('bottleneck_completed_section'),
-                                  style: AppTheme.caption1.copyWith(
-                                    fontSize: 12.5,
-                                    color: AppTheme.labelSecondary,
-                                  ),
+                                  style: AppTheme.sectionLabel,
                                 ),
                                 const SizedBox(height: 12),
                                 for (int i = 0;
@@ -1403,16 +1367,20 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: 3,
-                                          right: 10,
+                                      SizedBox(
+                                        width: 28,
+                                        height: AppTheme.firstLineHeight(
+                                          context,
+                                          AppTheme.reading,
                                         ),
-                                        child: Icon(
-                                          CupertinoIcons
-                                              .check_mark_circled_solid,
-                                          size: 16,
-                                          color: AppTheme.labelSecondary,
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: Icon(
+                                            CupertinoIcons
+                                                .check_mark_circled_solid,
+                                            size: 18,
+                                            color: AppTheme.labelSecondary,
+                                          ),
                                         ),
                                       ),
                                       Expanded(
@@ -1426,9 +1394,8 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                                 .isNotEmpty)
                                               Text(
                                                 completedMilestones[i].note,
-                                                style: AppTheme.body.copyWith(
-                                                  fontSize: 15,
-                                                  height: 1.4,
+                                                style:
+                                                    AppTheme.reading.copyWith(
                                                   color: AppTheme.labelPrimary
                                                       .withValues(alpha: 0.78),
                                                 ),
@@ -1456,9 +1423,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                                 completedMilestones[i]
                                                     .dueDateKey,
                                               ),
-                                              style:
-                                                  AppTheme.caption2.copyWith(
-                                                fontSize: 12,
+                                              style: AppTheme.meta.copyWith(
                                                 color: AppTheme.labelTertiary,
                                                 fontFeatures: const [
                                                   FontFeature.tabularFigures(),
@@ -1483,7 +1448,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                             alignment: Alignment.bottomCenter,
                             child: Padding(
                               padding:
-                                  const EdgeInsets.fromLTRB(22, 28, 22, 24),
+                                  const EdgeInsets.fromLTRB(20, 28, 20, 24),
                               child: Row(
                                 children: [
                                   Expanded(
@@ -1513,12 +1478,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                         (widget.existing?.isOvercome ?? false)
                                             ? 'Reopen'
                                             : 'Overcome',
-                                        style: AppTheme.headline.copyWith(
-                                          fontFamily: AppTheme.headingFont,
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14.5,
-                                          color: AppTheme.labelPrimary,
-                                        ),
+                                        style: AppTheme.action,
                                       ),
                                     ),
                                   ),
@@ -1550,12 +1510,7 @@ class _BottleneckPageScreenState extends State<BottleneckPageScreen> {
                                         ),
                                         child: Text(
                                           'Archive',
-                                          style: AppTheme.headline.copyWith(
-                                            fontFamily: AppTheme.headingFont,
-                                            fontWeight: FontWeight.w500,
-                                            fontSize: 14.5,
-                                            color: AppTheme.labelPrimary,
-                                          ),
+                                          style: AppTheme.action,
                                         ),
                                       ),
                                     ),
@@ -1631,24 +1586,32 @@ class _ChecklistBlockRowState extends State<_ChecklistBlockRow> {
   @override
   Widget build(BuildContext context) {
     final b = widget.block;
+    final lineH = AppTheme.firstLineHeight(context, AppTheme.reading);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onToggle,
             child: Padding(
-              padding: const EdgeInsets.only(right: 11, top: 4, bottom: 4),
-              child: Icon(
-                b.isChecked
-                    ? CupertinoIcons.check_mark_circled_solid
-                    : CupertinoIcons.circle,
-                size: 17,
-                color: b.isChecked
-                    ? AppTheme.labelPrimary
-                    : AppTheme.labelSecondary,
+              padding: const EdgeInsets.only(top: 4),
+              child: SizedBox(
+                width: 28,
+                height: lineH,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Icon(
+                    b.isChecked
+                        ? CupertinoIcons.check_mark_circled_solid
+                        : CupertinoIcons.circle,
+                    size: 18,
+                    color: b.isChecked
+                        ? AppTheme.labelPrimary
+                        : AppTheme.labelSecondary,
+                  ),
+                ),
               ),
             ),
           ),
@@ -1658,9 +1621,7 @@ class _ChecklistBlockRowState extends State<_ChecklistBlockRow> {
               focusNode: b.focusNode,
               textCapitalization: TextCapitalization.sentences,
               maxLines: null,
-              style: AppTheme.body.copyWith(
-                fontSize: 17,
-                height: 1.38,
+              style: AppTheme.reading.copyWith(
                 color: b.isChecked
                     ? AppTheme.labelSecondary
                     : AppTheme.labelPrimary,
@@ -1670,8 +1631,7 @@ class _ChecklistBlockRowState extends State<_ChecklistBlockRow> {
               ),
               decoration: InputDecoration(
                 hintText: 'Checklist item…',
-                hintStyle: AppTheme.body.copyWith(
-                  fontSize: 17,
+                hintStyle: AppTheme.reading.copyWith(
                   color: AppTheme.labelTertiary,
                 ),
                 border: InputBorder.none,
@@ -1689,11 +1649,16 @@ class _ChecklistBlockRowState extends State<_ChecklistBlockRow> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onSaveDone,
               child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Icon(
-                  CupertinoIcons.checkmark,
-                  size: 16,
-                  color: AppTheme.labelPrimary,
+                padding: const EdgeInsets.only(left: 6, right: 6, top: 4),
+                child: SizedBox(
+                  height: lineH,
+                  child: Center(
+                    child: Icon(
+                      CupertinoIcons.checkmark,
+                      size: 16,
+                      color: AppTheme.labelPrimary,
+                    ),
+                  ),
                 ),
               ),
             )
@@ -1703,11 +1668,16 @@ class _ChecklistBlockRowState extends State<_ChecklistBlockRow> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onRemove,
               child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Icon(
-                  CupertinoIcons.xmark,
-                  size: 13,
-                  color: AppTheme.labelTertiary,
+                padding: const EdgeInsets.only(left: 6, right: 6, top: 4),
+                child: SizedBox(
+                  height: lineH,
+                  child: Center(
+                    child: Icon(
+                      CupertinoIcons.xmark,
+                      size: 13,
+                      color: AppTheme.labelTertiary,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1924,6 +1894,7 @@ class _MilestoneEditorRow extends StatelessWidget {
     final days = milestone.daysUntilDue();
     final isOverdue = !milestone.isCompleted && days < 0;
     final hasText = milestone.note.trim().isNotEmpty;
+    final lineH = AppTheme.firstLineHeight(context, AppTheme.reading);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 9),
@@ -1934,12 +1905,16 @@ class _MilestoneEditorRow extends StatelessWidget {
             key: Key('deadline_toggle_${milestone.id}'),
             behavior: HitTestBehavior.opaque,
             onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 12, top: 3),
-              child: Icon(
-                CupertinoIcons.circle,
-                size: 19,
-                color: AppTheme.labelTertiary,
+            child: SizedBox(
+              width: 28,
+              height: lineH,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Icon(
+                  CupertinoIcons.circle,
+                  size: 18,
+                  color: AppTheme.labelTertiary,
+                ),
               ),
             ),
           ),
@@ -1950,10 +1925,7 @@ class _MilestoneEditorRow extends StatelessWidget {
                 if (hasText)
                   Text(
                     milestone.note,
-                    style: AppTheme.body.copyWith(
-                      fontSize: 15.5,
-                      color: AppTheme.labelPrimary,
-                    ),
+                    style: AppTheme.reading,
                   ),
                 if (milestone.hasAudio) ...[
                   if (hasText) const SizedBox(height: 6),
@@ -1963,7 +1935,7 @@ class _MilestoneEditorRow extends StatelessWidget {
                     compact: true,
                   ),
                 ],
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 ZenPressable(
                   key: Key('deadline_date_${milestone.id}'),
                   onTap: onChangeDate,
@@ -1975,18 +1947,18 @@ class _MilestoneEditorRow extends StatelessWidget {
                       children: [
                         Icon(
                           CupertinoIcons.calendar,
-                          size: 11.5,
+                          size: 13.5,
                           color: isOverdue
                               ? AppTheme.systemRed
-                              : AppTheme.labelTertiary,
+                              : AppTheme.labelSecondary,
                         ),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 6),
                         Text(
                           '$dateLabel · ${BottleneckMilestone.formatDaysLabel(days)}',
-                          style: AppTheme.caption2.copyWith(
+                          style: AppTheme.meta.copyWith(
                             color: isOverdue
                                 ? AppTheme.systemRed
-                                : AppTheme.labelTertiary,
+                                : AppTheme.labelSecondary,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -1997,13 +1969,21 @@ class _MilestoneEditorRow extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            onPressed: onRemove,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              CupertinoIcons.xmark,
-              size: 14,
-              color: AppTheme.labelTertiary,
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onRemove,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 10),
+              child: SizedBox(
+                height: lineH,
+                child: Center(
+                  child: Icon(
+                    CupertinoIcons.xmark,
+                    size: 14,
+                    color: AppTheme.labelTertiary,
+                  ),
+                ),
+              ),
             ),
           ),
         ],

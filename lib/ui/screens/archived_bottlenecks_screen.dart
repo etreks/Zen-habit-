@@ -111,11 +111,7 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                           'Archive',
                           key: const Key('archive_screen_title'),
                           textAlign: TextAlign.center,
-                          style: AppTheme.title3.copyWith(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -0.32,
-                          ),
+                          style: AppTheme.navTitle,
                         ),
                       ),
                       SizedBox(
@@ -124,9 +120,7 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                             ? Text(
                                 '${_entries.length}',
                                 textAlign: TextAlign.right,
-                                style: AppTheme.caption1.copyWith(
-                                  fontSize: 12.5,
-                                  color: AppTheme.labelSecondary,
+                                style: AppTheme.meta.copyWith(
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
                                   ],
@@ -152,8 +146,8 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                             children: [
                               Text(
                                 'No archived bottlenecks',
-                                style: AppTheme.headline.copyWith(
-                                  fontSize: 15.5,
+                                style: AppTheme.reading.copyWith(
+                                  fontFamily: AppTheme.headingFont,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -161,11 +155,7 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                               Text(
                                 'Archived bottlenecks appear here. Restore them anytime or delete them permanently.',
                                 textAlign: TextAlign.center,
-                                style: AppTheme.caption1.copyWith(
-                                  fontSize: 13,
-                                  height: 1.45,
-                                  color: AppTheme.labelSecondary,
-                                ),
+                                style: AppTheme.meta.copyWith(height: 1.45),
                               ),
                             ],
                           ),
@@ -218,18 +208,13 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                                         entry.habit.name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: AppTheme.caption1.copyWith(
-                                          fontSize: 12.5,
-                                          color: AppTheme.labelSecondary,
-                                        ),
+                                        style: AppTheme.meta,
                                       ),
                                     ),
                                     if (dedicated != null)
                                       Text(
                                         dedicated,
-                                        style: AppTheme.caption1.copyWith(
-                                          fontSize: 12.5,
-                                          color: AppTheme.labelSecondary,
+                                        style: AppTheme.meta.copyWith(
                                           fontFeatures: const [
                                             FontFeature.tabularFigures(),
                                           ],
@@ -240,8 +225,8 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                                 const SizedBox(height: 6),
                                 Text(
                                   bn.title,
-                                  style: AppTheme.headline.copyWith(
-                                    fontSize: 15.5,
+                                  style: AppTheme.reading.copyWith(
+                                    fontFamily: AppTheme.headingFont,
                                     fontWeight: FontWeight.w500,
                                     letterSpacing: -0.22,
                                     height: 1.35,
@@ -253,11 +238,7 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                                     notes,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: AppTheme.body.copyWith(
-                                      fontSize: 14,
-                                      height: 1.4,
-                                      color: AppTheme.labelSecondary,
-                                    ),
+                                    style: AppTheme.meta.copyWith(height: 1.4),
                                   ),
                                 ],
                                 const SizedBox(height: 12),
@@ -273,12 +254,7 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                                         ),
                                         child: Text(
                                           'Restore',
-                                          style: AppTheme.subheadline.copyWith(
-                                            fontFamily: AppTheme.headingFont,
-                                            fontWeight: FontWeight.w500,
-                                            fontSize: 13.5,
-                                            color: AppTheme.labelPrimary,
-                                          ),
+                                          style: AppTheme.action,
                                         ),
                                       ),
                                     ),
@@ -293,10 +269,7 @@ class _ArchivedBottlenecksScreenState extends State<ArchivedBottlenecksScreen> {
                                         ),
                                         child: Text(
                                           'Delete',
-                                          style: AppTheme.subheadline.copyWith(
-                                            fontFamily: AppTheme.headingFont,
-                                            fontWeight: FontWeight.w500,
-                                            fontSize: 13.5,
+                                          style: AppTheme.action.copyWith(
                                             color: AppTheme.systemRed,
                                           ),
                                         ),

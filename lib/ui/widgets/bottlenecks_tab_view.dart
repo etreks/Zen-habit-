@@ -363,8 +363,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                           return Text(
                             BottleneckItem.formatDedicatedTime(mins),
                             key: Key('bottleneck_time_${active[i].id}'),
-                            style: AppTheme.caption1.copyWith(
-                              fontSize: 13.5,
+                            style: AppTheme.meta.copyWith(
                               fontWeight:
                                   mins > 0 ? FontWeight.w500 : FontWeight.w400,
                               color: mins > 0
@@ -396,8 +395,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                     pressedScale: 0.97,
                     child: Text(
                       '+ Add new bottleneck',
-                      style: AppTheme.subheadline.copyWith(
-                        fontSize: 14,
+                      style: AppTheme.action.copyWith(
                         fontWeight: FontWeight.w400,
                         color: AppTheme.labelSecondary,
                       ),
@@ -421,8 +419,7 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                         const SizedBox(width: 5),
                         Text(
                           'Invite',
-                          style: AppTheme.subheadline.copyWith(
-                            fontSize: 13.5,
+                          style: AppTheme.action.copyWith(
                             fontWeight: FontWeight.w400,
                             color: AppTheme.labelSecondary,
                           ),

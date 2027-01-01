@@ -206,7 +206,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 5.1.0'), findsOneWidget);
+      expect(find.text('Zen 5.1.1'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -945,8 +945,8 @@ void main() {
       await tester.tap(find.byKey(const Key('onboarding_skip_offline_button')));
       await tester.pumpAndSettle();
 
-      // 3. Home shows frosted gradient backdrop + ZEN wordmark, NO particle glyph
-      expect(find.byKey(const Key('home_frosted_gradient_backdrop')), findsOneWidget);
+      // 3. Home uses pure default background (no gradient backdrop) + ZEN wordmark, NO particle glyph
+      expect(find.byKey(const Key('home_frosted_gradient_backdrop')), findsNothing);
       expect(find.byKey(const Key('zen_title_wordmark')), findsOneWidget);
       expect(find.byKey(const Key('home_particle_wave_glyph')), findsNothing);
 

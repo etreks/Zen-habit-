@@ -745,11 +745,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                                       fontSize: 24,
                                       height: 1.1,
                                     )
-                                  : AppTheme.title3.copyWith(
-                                      fontSize: 16.5,
-                                      fontWeight: FontWeight.w500,
-                                      letterSpacing: -0.32,
-                                    ),
+                                  : AppTheme.navTitle,
                             ),
                           ),
                           ZenPressable(
@@ -1306,10 +1302,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                         const SizedBox(width: 12),
                         Text(
                           'Edit Note',
-                          style: AppTheme.body.copyWith(
-                            fontSize: 15.5,
-                            color: AppTheme.labelPrimary,
-                          ),
+                          style: AppTheme.reading,
                         ),
                       ],
                     ),
@@ -1339,8 +1332,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                         const SizedBox(width: 12),
                         Text(
                           'Delete',
-                          style: AppTheme.body.copyWith(
-                            fontSize: 15.5,
+                          style: AppTheme.reading.copyWith(
                             color: AppTheme.systemRed,
                           ),
                         ),
@@ -2220,10 +2212,7 @@ class _ZenSlidingSectionSwitcher extends StatelessWidget {
                   children: [
                     Text(
                       trackerLabel,
-                      style: AppTheme.body.copyWith(
-                        fontFamily: AppTheme.headingFont,
-                        fontSize: 14.5,
-                        height: 1.3,
+                      style: AppTheme.action.copyWith(
                         fontWeight:
                             progress < 0.5 ? FontWeight.w500 : FontWeight.w400,
                         color: trackerColor,
@@ -2251,10 +2240,7 @@ class _ZenSlidingSectionSwitcher extends StatelessWidget {
                   children: [
                     Text(
                       bottlenecksLabel,
-                      style: AppTheme.body.copyWith(
-                        fontFamily: AppTheme.headingFont,
-                        fontSize: 14.5,
-                        height: 1.3,
+                      style: AppTheme.action.copyWith(
                         fontWeight:
                             progress >= 0.5 ? FontWeight.w500 : FontWeight.w400,
                         color: bottlenecksColor,
@@ -2292,10 +2278,7 @@ class _DateHeaderChip extends StatelessWidget {
       child: Center(
         child: Text(
           HabitDateUtils.formatDayHeader(localDateKey),
-          style: AppTheme.caption1.copyWith(
-            fontSize: 13.5,
-            color: AppTheme.labelSecondary,
-          ),
+          style: AppTheme.meta,
         ),
       ),
     );
@@ -2363,8 +2346,8 @@ class _TimedSessionBubble extends StatelessWidget {
                     const SizedBox(width: 12),
                     Text(
                       durationLabel,
-                      style: AppTheme.caption1.copyWith(
-                        fontSize: 15,
+                      style: AppTheme.meta.copyWith(
+                        fontFamily: AppTheme.headingFont,
                         fontWeight: FontWeight.w500,
                         color: isRunning
                             ? AppTheme.systemGreen
@@ -2375,9 +2358,7 @@ class _TimedSessionBubble extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       '· $startTime',
-                      style: AppTheme.caption1.copyWith(
-                        fontSize: 14.5,
-                        color: AppTheme.labelSecondary,
+                      style: AppTheme.meta.copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -2389,10 +2370,8 @@ class _TimedSessionBubble extends StatelessWidget {
                     child: Text.rich(
                       buildZenFormattedTextSpan(
                         cleanNote,
-                        AppTheme.subheadline.copyWith(
-                          fontSize: 15.5,
-                          height: 1.48,
-                          color: AppTheme.labelPrimary.withValues(alpha: 0.78),
+                        AppTheme.reading.copyWith(
+                          color: AppTheme.labelPrimary.withValues(alpha: 0.84),
                         ),
                       ),
                       key: Key('session_note_body_${session.id}'),

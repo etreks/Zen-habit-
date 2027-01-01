@@ -337,6 +337,71 @@ class AppTheme {
         color: labelPrimary,
       );
 
+  // ── Unified Zen Type Scale (strict 4-tier consistency across every screen) ─
+  /// 18px Medium — Top bar & screen navigation titles everywhere.
+  static TextStyle get navTitle => TextStyle(
+        fontFamily: headingFont,
+        fontSize: 18,
+        fontWeight: FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
+        letterSpacing: -0.32,
+        height: 1.22,
+        color: labelPrimary,
+      );
+
+  /// 17px Regular — Primary reading text: Notes, Checklists, Deadlines, Focus notes, Settings rows.
+  static TextStyle get reading => TextStyle(
+        fontFamily: bodyFont,
+        fontSize: 17,
+        fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
+        letterSpacing: -0.1,
+        height: 1.4,
+        color: labelPrimary,
+      );
+
+  /// 15px Medium — Interactive actions, tabs, buttons, and group headings.
+  static TextStyle get action => TextStyle(
+        fontFamily: headingFont,
+        fontSize: 15,
+        fontWeight: FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
+        letterSpacing: -0.2,
+        height: 1.3,
+        color: labelPrimary,
+      );
+
+  /// 14px Medium secondary — Section labels (Notes, Deadlines, Completed, Account, Chats).
+  static TextStyle get sectionLabel => TextStyle(
+        fontFamily: headingFont,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
+        letterSpacing: -0.05,
+        height: 1.3,
+        color: labelSecondary,
+      );
+
+  /// 14px Regular secondary — Subtitles, dates, durations, timestamps, footers.
+  static TextStyle get meta => TextStyle(
+        fontFamily: bodyFont,
+        fontSize: 14,
+        fontWeight: FontWeight.w400,
+        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
+        letterSpacing: 0.0,
+        height: 1.35,
+        color: labelSecondary,
+      );
+
+  /// Exact scaled height of a single line of [style] under the active
+  /// Accessibility Text Size scale, so leading circles, dots, and icons stay
+  /// centered on line 1 at every text scale (`85%`–`130%`).
+  static double firstLineHeight(BuildContext context, TextStyle style) {
+    final scaledFontSize =
+        MediaQuery.textScalerOf(context).scale(style.fontSize ?? 17);
+    return scaledFontSize * (style.height ?? 1.4);
+  }
+
   static BoxDecoration obsidianCardDecoration({
     Color? accentBorderColor,
     double radius = 16,

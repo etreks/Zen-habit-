@@ -14,8 +14,50 @@ final RegExp _zenInlineTokenPattern = RegExp(
 ///
 /// Preserves exact 1:1 character length with [TextEditingValue.text] so cursor
 /// positioning, selection handles, and Android IME composing stay rock-solid.
+///
+/// Delimiters (`*`, `_`, `~`, `` ` ``) automatically vanish visually once typed
+/// or unfocused, and reappear subtly only when the user places their cursor
+/// inside that formatted word to edit it.
 class ZenRichTextEditingController extends TextEditingController {
-  ZenRichTextEditingController({super.text});
+  FocusNode? _focusNode;
+
+  ZenRichTextEditingController({super.text, FocusNode? focusNode}) {
+    if (focusNode != null) {
+      attachFocusNode(focusNode);
+    }
+  }
+
+  void attachFocusNode(FocusNode node) {
+    if (_focusNode == node) return;
+    _focusNode?.removeListener(_handleFocusChange);
+    _focusNode = node;
+    _focusNode!.addListener(_handleFocusChange);
+  }
+
+  void _handleFocusChange() {
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _focusNode?.removeListener(_handleFocusChange);
+    _focusNode = null;
+    super.dispose();
+  }
+
+  bool _isEditingToken(int start, int end) {
+    final hasFocus = _focusNode == null ? true : _focusNode!.hasFocus;
+    if (!hasFocus) return false;
+    final sel = value.selection;
+    if (!sel.isValid) return false;
+    if (!sel.isCollapsed) {
+      return sel.start < end && sel.end > start;
+    }
+    // Hide delimiters right after typing the closing marker (cursor == end)
+    // so `*satyam*` snaps cleanly to bold **satyam** immediately. Show subtle
+    // delimiters when the user taps inside the formatted word to edit it.
+    return sel.start >= start && sel.start < end;
+  }
 
   @override
   TextSpan buildTextSpan({
@@ -75,9 +117,15 @@ class ZenRichTextEditingController extends TextEditingController {
     }
 
     final baseColor = baseStyle.color ?? Colors.white;
-    final delimiterStyle = baseStyle.copyWith(
-      fontSize: ((baseStyle.fontSize ?? 16) * 0.56).clamp(8.5, 11.0),
-      color: baseColor.withValues(alpha: 0.24),
+    final visibleDelimiterStyle = baseStyle.copyWith(
+      fontSize: ((baseStyle.fontSize ?? 16) * 0.62).clamp(9.5, 11.5),
+      color: baseColor.withValues(alpha: 0.34),
+      fontWeight: FontWeight.w400,
+    );
+    final hiddenDelimiterStyle = baseStyle.copyWith(
+      fontSize: 0.01,
+      letterSpacing: 0,
+      color: Colors.transparent,
       fontWeight: FontWeight.w400,
     );
 
@@ -88,11 +136,19 @@ class ZenRichTextEditingController extends TextEditingController {
       final full = match.group(0)!;
       final marker = full[0];
       final inner = full.substring(1, full.length - 1);
+      final delimiterStyle = _isEditingToken(match.start, match.end)
+          ? visibleDelimiterStyle
+          : hiddenDelimiterStyle;
 
       TextStyle innerStyle;
       switch (marker) {
         case '*':
-          innerStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
+          innerStyle = baseStyle.copyWith(
+            fontWeight: FontWeight.w700,
+            fontVariations: baseStyle.fontVariations != null
+                ? const [FontVariation('wght', 700)]
+                : null,
+          );
           break;
         case '_':
           innerStyle = baseStyle.copyWith(fontStyle: FontStyle.italic);
@@ -105,8 +161,8 @@ class ZenRichTextEditingController extends TextEditingController {
           break;
         case '`':
           innerStyle = baseStyle.copyWith(
-            fontFamily: 'monospace',
-            fontSize: (baseStyle.fontSize ?? 16) * 0.92,
+            fontFamily: 'HeimatMono',
+            fontSize: (baseStyle.fontSize ?? 16) * 0.90,
           );
           break;
         default:
@@ -147,7 +203,12 @@ TextSpan buildZenFormattedTextSpan(String text, TextStyle baseStyle) {
     TextStyle innerStyle;
     switch (marker) {
       case '*':
-        innerStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
+        innerStyle = baseStyle.copyWith(
+          fontWeight: FontWeight.w700,
+          fontVariations: baseStyle.fontVariations != null
+              ? const [FontVariation('wght', 700)]
+              : null,
+        );
         break;
       case '_':
         innerStyle = baseStyle.copyWith(fontStyle: FontStyle.italic);
@@ -160,8 +221,8 @@ TextSpan buildZenFormattedTextSpan(String text, TextStyle baseStyle) {
         break;
       case '`':
         innerStyle = baseStyle.copyWith(
-          fontFamily: 'monospace',
-          fontSize: (baseStyle.fontSize ?? 15) * 0.92,
+          fontFamily: 'HeimatMono',
+          fontSize: (baseStyle.fontSize ?? 15) * 0.90,
         );
         break;
       default:

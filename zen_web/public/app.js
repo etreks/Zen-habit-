@@ -2162,7 +2162,6 @@
         }).join("");
 
     return `
-      <div class="home-frosted-stage">
       <header class="home-header">
         <div class="brand-group">
           <img class="zen-wordmark" src="/assets/images/zen_wordmark.png" alt="Zen" style="height:22px;" />
@@ -2205,7 +2204,6 @@
       ` : ""}
       <main class="frosted-cards-list">${cardsHtml}</main>
       <button class="fab" id="btn-add-chat" aria-label="New chat">+</button>
-      </div>
     `;
   }
 
@@ -2695,7 +2693,7 @@
     return `
       <header class="sub-header">
         <button class="back-btn" id="btn-settings-back">‹</button>
-        <span class="tabular" style="font-size:13.5px;color:var(--ink2);">5.1.0</span>
+        <span class="tabular" style="font-size:14px;color:var(--ink2);">5.1.1</span>
       </header>
       <div class="settings-wrap">
         <div class="settings-title-lg">Settings</div>
@@ -2870,7 +2868,7 @@
             <div class="m3-tile" style="cursor:default;">
               <div class="m3-tile-text">
                 <div class="m3-tile-title">App version</div>
-                <div class="m3-tile-sub">Zen 5.1.0 (Web &amp; Desktop)</div>
+                <div class="m3-tile-sub">Zen 5.1.1 (Web &amp; Desktop)</div>
               </div>
             </div>
             <button class="m3-tile" id="btn-send-feedback">

@@ -1206,11 +1206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         child: Text(
                           'Settings',
                           textAlign: TextAlign.center,
-                          style: AppTheme.title3.copyWith(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -0.32,
-                          ),
+                          style: AppTheme.navTitle,
                         ),
                       ),
                       SizedBox(
@@ -1218,9 +1214,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         child: Text(
                           _installedVersion,
                           textAlign: TextAlign.right,
-                          style: AppTheme.caption1.copyWith(
-                            fontSize: 12.5,
-                            color: AppTheme.labelSecondary,
+                          style: AppTheme.meta.copyWith(
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -1236,7 +1230,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 56),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 56),
               children: [
                 if (_statusMessage != null) ...[
                   ZenGlassContainer(
@@ -1520,17 +1514,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   Expanded(
                                     child: Text(
                                       'Text size',
-                                      style: AppTheme.body.copyWith(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w400,
-                                      ),
+                                      style: AppTheme.reading,
                                     ),
                                   ),
                                   Text(
                                     pct == 100 ? 'Default (100%)' : '$pct%',
-                                    style: AppTheme.subheadline.copyWith(
-                                      fontSize: 14.5,
-                                      color: AppTheme.labelSecondary,
+                                    style: AppTheme.meta.copyWith(
                                       fontFeatures: const [
                                         FontFeature.tabularFigures(),
                                       ],
@@ -1691,12 +1680,7 @@ class _M3SettingsGroup extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 10),
           child: Text(
             title,
-            style: AppTheme.subheadline.copyWith(
-              fontFamily: AppTheme.headingFont,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppTheme.labelSecondary,
-            ),
+            style: AppTheme.sectionLabel,
           ),
         ),
         for (int i = 0; i < children.length; i++) ...[
@@ -1708,11 +1692,7 @@ class _M3SettingsGroup extends StatelessWidget {
             padding: const EdgeInsets.only(top: 10),
             child: Text(
               footer!,
-              style: AppTheme.subheadline.copyWith(
-                fontSize: 14,
-                height: 1.42,
-                color: AppTheme.labelSecondary,
-              ),
+              style: AppTheme.meta.copyWith(height: 1.42),
             ),
           ),
       ],
@@ -1755,11 +1735,7 @@ class _M3SettingsTile extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTheme.body.copyWith(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w400,
-                    height: 1.28,
-                  ),
+                  style: AppTheme.reading.copyWith(height: 1.28),
                 ),
                 if (subtitle != null && subtitle!.isNotEmpty) ...[
                   const SizedBox(height: 3),
@@ -1767,12 +1743,7 @@ class _M3SettingsTile extends StatelessWidget {
                     subtitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTheme.subheadline.copyWith(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w400,
-                      color: AppTheme.labelSecondary,
-                      height: 1.32,
-                    ),
+                    style: AppTheme.meta.copyWith(height: 1.32),
                   ),
                 ],
               ],
