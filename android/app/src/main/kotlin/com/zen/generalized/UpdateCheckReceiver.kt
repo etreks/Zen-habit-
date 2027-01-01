@@ -185,10 +185,8 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                 if (!name.endsWith(".apk")) continue
                 val matches = when (pkgName) {
                     "com.zen.now" -> name == "now.apk" || name.contains("now")
-                    "com.satyampanwar.habitchats" ->
-                        name == "zen-personal.apk" || name.contains("personal")
                     else -> name == "zen.apk" ||
-                        (name.contains("zen") && !name.contains("personal") && !name.contains("now"))
+                        (name.contains("zen") && !name.contains("now"))
                 }
                 if (matches) {
                     hasMatchingApk = true

@@ -624,7 +624,7 @@ export default async (req, context) => {
       return json({
         ok: true,
         service: "zen-focus-app",
-        version: "5.0.5",
+        version: "5.0.6",
         otpEnabled: Boolean(getEnv("RESEND_API_KEY")),
         sharedChatsEnabled: true,
       });
@@ -632,15 +632,10 @@ export default async (req, context) => {
 
     const releasesStore = getStore("zen-releases");
 
-    // Latest Android release manifest (?channel=personal | generalized | now)
+    // Latest Android release manifest (?channel=zen | personal | generalized | now)
     if (path === "/api/release" && req.method === "GET") {
-      const rawChannel = (url.searchParams.get("channel") || "generalized").toLowerCase();
-      const channel =
-        rawChannel === "personal"
-          ? "personal"
-          : rawChannel === "now"
-            ? "now"
-            : "generalized";
+      const rawChannel = (url.searchParams.get("channel") || "zen").toLowerCase();
+      const channel = rawChannel === "now" ? "now" : "zen";
 
       const stored = await releasesStore.get(`channel:${channel}`, {
         type: "json",
@@ -660,19 +655,17 @@ export default async (req, context) => {
         if (ghRes.ok) {
           const rel = await ghRes.json();
           const assets = rel.assets || [];
-          const apk = assets.find((a) => {
-            const n = String(a.name || "").toLowerCase();
-            if (!n.endsWith(".apk")) return false;
-            if (channel === "now") return n === "now.apk" || n.includes("now");
-            if (channel === "personal") {
-              return n === "zen-personal.apk" || n.includes("personal");
-            }
-            return (
-              n === "zen.apk" ||
-              n.includes("generalized") ||
-              (n.includes("zen") && !n.includes("personal") && !n.includes("now"))
-            );
-          });
+          const apk =
+            channel === "now"
+              ? assets.find((a) => {
+                  const n = String(a.name || "").toLowerCase();
+                  return n.endsWith(".apk") && (n === "now.apk" || n.includes("now"));
+                })
+              : assets.find((a) => String(a.name || "").toLowerCase() === "zen.apk") ||
+                assets.find((a) => {
+                  const n = String(a.name || "").toLowerCase();
+                  return n.endsWith(".apk") && n.includes("zen") && !n.includes("now");
+                });
           if (rel.tag_name && apk?.browser_download_url) {
             ghRelease = {
               version: String(rel.tag_name).replace(/^[vV]/, ""),
@@ -706,8 +699,8 @@ export default async (req, context) => {
       if (ghRelease) return json(ghRelease);
 
       return json({
-        version: "5.0.5",
-        notes: "Zen 5.0.5",
+        version: "5.0.6",
+        notes: "Zen 5.0.6",
         downloadUrl: "",
         channel,
         source: "netlify",

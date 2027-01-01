@@ -204,7 +204,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 5.0.5'), findsOneWidget);
+      expect(find.text('Zen 5.0.6'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());

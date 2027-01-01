@@ -2670,7 +2670,7 @@
     return `
       <header class="sub-header">
         <button class="back-btn" id="btn-settings-back">‹</button>
-        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.5</span>
+        <span class="tabular" style="font-size:12.5px;color:var(--ink2);">5.0.6</span>
       </header>
       <div class="settings-wrap">
         <div class="settings-title-lg">Settings</div>
@@ -2820,7 +2820,7 @@
             <div class="m3-tile" style="cursor:default;">
               <div class="m3-tile-text">
                 <div class="m3-tile-title">App version</div>
-                <div class="m3-tile-sub">Zen 5.0.5 (Web &amp; Desktop)</div>
+                <div class="m3-tile-sub">Zen 5.0.6 (Web &amp; Desktop)</div>
               </div>
             </div>
             <button class="m3-tile" id="btn-send-feedback">

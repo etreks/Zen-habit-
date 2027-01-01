@@ -4,8 +4,7 @@ A calm, local-first conscious-time tracker built around Swiss minimalism, delibe
 
 ## Download Zen
 
-- **Android APK (Latest — Share with Friends):** [Download Zen.apk](https://github.com/etreks/Zen-habit-/releases/latest/download/Zen.apk)
-- **Android APK (Personal Edition):** [Download Zen-Personal.apk](https://github.com/etreks/Zen-habit-/releases/latest/download/Zen-Personal.apk)
+- **Android APK (Latest):** [Download Zen.apk](https://github.com/etreks/Zen-habit-/releases/latest/download/Zen.apk)
 - **All GitHub Releases:** https://github.com/etreks/Zen-habit-/releases/latest
 - **Web App (Desktop / iOS / Browser):** https://zen-focus-app.netlify.app *(opens the installed Android app automatically when installed)*
 
@@ -19,5 +18,5 @@ A calm, local-first conscious-time tracker built around Swiss minimalism, delibe
 - **Weekly Wrap-Up**: Per-week Zen Score progression, `#1` bottleneck, daily rhythm, and Obsession deep-dive.
 
 ## Project Structure
-- `lib/` & `android/` — Flutter + Kotlin Android app (`com.zen.generalized` & `com.satyampanwar.habitchats`)
+- `lib/` & `android/` — Flutter + Kotlin Android app (`com.satyampanwar.habitchats`)
 - `zen_web/` — Unified Netlify Functions API (`/api/*`), Verified App Links (`/.well-known/assetlinks.json`), and Synced Web PWA

@@ -29,7 +29,7 @@ enum ApkInstallStatus {
 }
 
 class AppUpdateService {
-  static const String currentVersionFallback = '5.0.5';
+  static const String currentVersionFallback = '5.0.6';
   static const String githubLatestReleaseUrl =
       'https://api.github.com/repos/etreks/Zen-habit-/releases/latest';
   static const String netlifyReleaseFallbackUrl =
@@ -139,6 +139,7 @@ class AppUpdateService {
       final assets = map['assets'] as List<dynamic>? ?? const [];
       final pkgName = await getInstalledPackageName();
       String? apkUrl;
+      String? fallbackApkUrl;
       for (final asset in assets) {
         if (asset is Map<String, dynamic>) {
           final name = (asset['name'] as String? ?? '').toLowerCase();
@@ -149,24 +150,20 @@ class AppUpdateService {
               apkUrl = url;
               break;
             }
-          } else if (pkgName == 'com.satyampanwar.habitchats') {
-            if (name == 'zen-personal.apk' || name.contains('personal')) {
+          } else {
+            if (name == 'zen.apk') {
               apkUrl = url;
               break;
             }
-          } else {
-            if (name == 'zen.apk' ||
-                name == 'zen.generalized.apk' ||
+            if (name == 'zen.generalized.apk' ||
                 name == 'zen(generalized).apk' ||
-                (name.contains('zen') &&
-                    !name.contains('personal') &&
-                    !name.contains('now'))) {
-              apkUrl = url;
-              break;
+                (name.contains('zen') && !name.contains('now'))) {
+              fallbackApkUrl ??= url;
             }
           }
         }
       }
+      apkUrl ??= fallbackApkUrl;
       if (tag.isEmpty || apkUrl == null) return null;
       return AppUpdateInfo(
         version: tag.replaceFirst(RegExp(r'^[vV]'), ''),
@@ -184,11 +181,8 @@ class AppUpdateService {
   Future<AppUpdateInfo?> _checkNetlifyRelease() async {
     try {
       final pkgName = await getInstalledPackageName();
-      final channel = (AppBrand.isNow || pkgName == 'com.zen.now')
-          ? 'now'
-          : (pkgName == 'com.satyampanwar.habitchats'
-              ? 'personal'
-              : 'generalized');
+      final channel =
+          (AppBrand.isNow || pkgName == 'com.zen.now') ? 'now' : 'zen';
       final uri = Uri.parse('$netlifyReleaseFallbackUrl?channel=$channel');
       final res = await _client.get(uri).timeout(const Duration(seconds: 7));
       if (res.statusCode != 200) return null;

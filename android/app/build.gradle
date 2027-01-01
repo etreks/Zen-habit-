@@ -62,7 +62,7 @@ android {
 
     defaultConfig {
         // NEVER change applicationId across releases: preserves SQLite DB and app storage on install-over updates.
-        applicationId = "com.zen.generalized"
+        applicationId = "com.satyampanwar.habitchats"
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutterVersionCode.toInteger()
@@ -92,20 +92,13 @@ android {
     productFlavors {
         zen {
             dimension = "brand"
-            applicationId = "com.zen.generalized"
-            manifestPlaceholders = [appName: "Zen"]
-            resValue "string", "zen_widget_label", "Zen"
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.release
-            }
-        }
-        personal {
-            dimension = "brand"
             applicationId = "com.satyampanwar.habitchats"
             manifestPlaceholders = [appName: "Zen"]
             resValue "string", "zen_widget_label", "Zen"
             if (personalKeystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.personalRelease
+            } else if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.release
             }
         }
         now {
