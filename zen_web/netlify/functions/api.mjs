@@ -400,6 +400,11 @@ function mergeSyncData(existing, incoming) {
     ...(inc.sessionBottleneckNotes || {}),
   };
 
+  for (const delSid of deletedSessionSet) {
+    delete sessionBottlenecks[delSid];
+    delete sessionBottleneckNotes[delSid];
+  }
+
   const lastBottlenecks = {
     ...(base.lastBottlenecks || {}),
     ...(inc.lastBottlenecks || {}),
@@ -619,7 +624,7 @@ export default async (req, context) => {
       return json({
         ok: true,
         service: "zen-focus-app",
-        version: "5.0.1",
+        version: "5.0.2",
         otpEnabled: Boolean(getEnv("RESEND_API_KEY")),
         sharedChatsEnabled: true,
       });
@@ -701,8 +706,8 @@ export default async (req, context) => {
       if (ghRelease) return json(ghRelease);
 
       return json({
-        version: "5.0.1",
-        notes: "Zen 5.0.1",
+        version: "5.0.2",
+        notes: "Zen 5.0.2",
         downloadUrl: "",
         channel,
         source: "netlify",

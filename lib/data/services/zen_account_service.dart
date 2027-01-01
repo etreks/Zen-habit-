@@ -686,6 +686,7 @@ class ZenAccountService {
         await (db.delete(db.sessions)..where((s) => s.id.equals(delSid))).go();
         await db.deleteSetting('session_bottleneck:$delSid');
         await db.deleteSetting('session_bn_note:$delSid');
+        await db.deleteSetting('session_bn_note_at:$delSid');
       }
 
       for (final delBnId in deletedBnIds) {

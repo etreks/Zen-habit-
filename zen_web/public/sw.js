@@ -1,4 +1,4 @@
-const CACHE_NAME = "zen-pwa-v10";
+const CACHE_NAME = "zen-pwa-v11";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

@@ -147,6 +147,10 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
   Future<void> _openBottleneck(Habit habit, BottleneckItem bottleneck) async {
     final accent = GoogleCalendarColors.byId(habit.calendarColorId).color;
     final sharedLink = await widget.db.getSharedChatLink(habit.id);
+    final trackerNotes = await widget.db.getTrackerNotesForBottleneck(
+      habit.id,
+      bottleneck.id,
+    );
     if (!mounted) return;
     final res = await Navigator.of(context).push<BottleneckPageResult>(
       CupertinoPageRoute(
@@ -155,6 +159,8 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
           accentColor: accent,
           existing: bottleneck,
           canArchive: !(sharedLink?.isMember ?? false),
+          canFocus: false,
+          completedTrackerNotes: trackerNotes,
         ),
       ),
     );

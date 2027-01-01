@@ -918,6 +918,8 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                     await _refreshMessages();
                     unawaited(_accountService.syncNow());
                   },
+                  loadCompletedTrackerNotes: (item) => widget.db
+                      .getTrackerNotesForBottleneck(habit.id, item.id),
                   onReturnHome: () {
                     if (mounted) Navigator.of(context).maybePop();
                   },
@@ -1310,10 +1312,43 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                         ),
                         const SizedBox(width: 12),
                         Text(
-                          'Edit note',
+                          'Edit Note',
                           style: AppTheme.body.copyWith(
                             fontSize: 15.5,
                             color: AppTheme.labelPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: AppTheme.separator,
+                ),
+                InkWell(
+                  key: const Key('session_action_delete'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => Navigator.of(sheetCtx).pop('delete'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          CupertinoIcons.trash,
+                          size: 18,
+                          color: AppTheme.systemRed,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          'Delete',
+                          style: AppTheme.body.copyWith(
+                            fontSize: 15.5,
+                            color: AppTheme.systemRed,
                           ),
                         ),
                       ],
@@ -1329,14 +1364,45 @@ class _HabitChatScreenState extends State<HabitChatScreen>
 
     if (action == 'edit' && mounted) {
       await _openEditSessionNoteSheet(session);
+    } else if (action == 'delete' && mounted) {
+      await _handleDeleteSession(session);
     }
+  }
+
+  Future<void> _handleDeleteSession(Session session) async {
+    HapticFeedback.mediumImpact();
+    await NotificationService.instance.cancelSessionNotification(session.id);
+    await widget.db.discardTimedSession(sessionId: session.id);
+    await _accountService.recordDeletedSessionId(session.id);
+    _expandedSessionIds.remove(session.id);
+    if (_activeSession?.id == session.id) {
+      _activeStopwatchBlockStartMs = null;
+      _activeSession = null;
+    }
+    await _refreshMessages();
+    unawaited(widget.calendarService.syncAll());
+    unawaited(ZenWidgetService.syncFromDatabase(widget.db));
+    unawaited(_accountService.syncNow());
   }
 
   Future<void> _openEditSessionNoteSheet(Session session) async {
     final startTime = HabitDateUtils.formatTimeShort(
       DateTime.fromMillisecondsSinceEpoch(session.startedAt),
     );
-    final initialNote = _sessionNotes[session.id] ?? '';
+    final hasExplicit = await widget.db.hasExplicitSessionNote(session.id);
+    String initialNote = _sessionNotes[session.id] ?? '';
+    if (!hasExplicit && initialNote.isNotEmpty) {
+      // If this note is only an auto-snapshot of the bottleneck's main notes,
+      // start blank so the user can cleanly write what they did in this block.
+      final linkedBnId = await widget.db.getSessionBottleneckId(session.id);
+      if (linkedBnId != null) {
+        final bn = await widget.db.getBottleneckById(session.habitId, linkedBnId);
+        if (bn != null && bn.solutionNotes.trim() == initialNote.trim()) {
+          initialNote = '';
+        }
+      }
+    }
+    if (!mounted) return;
 
     final savedText = await showModalBottomSheet<String>(
       context: context,

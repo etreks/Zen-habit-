@@ -605,8 +605,9 @@ class _HabitInfoScreenState extends State<HabitInfoScreen> {
                         ),
                         Expanded(
                           child: _MinimalStatCell(
-                            label: 'Longest streak',
-                            value: '${stats.longestStreak}d',
+                            label: 'Month',
+                            value: '${stats.daysShowedUpInMonth}',
+                            valueKey: const Key('monthly_days_started_value'),
                           ),
                         ),
                       ],

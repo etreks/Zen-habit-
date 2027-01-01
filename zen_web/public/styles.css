@@ -662,7 +662,10 @@ html, body {
 
 .bn-title {
   font-family: 'ZenHeading', sans-serif;
-  font-size: 15px;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.45px;
+  line-height: 1.28;
   color: var(--ink);
 }
 

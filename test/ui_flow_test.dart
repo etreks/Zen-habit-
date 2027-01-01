@@ -102,28 +102,17 @@ void main() {
       expect(find.textContaining('/ 1h goal'), findsNothing);
       expect(find.text('Today'), findsOneWidget);
 
-      // Screen 3 (Bottlenecks): 1st tap expands note inline showing Focus only (no Edit note / Overcome)
+      // Screen 3 (Bottlenecks): pure page titles (no toggles/notes inline); 1 tap opens Bottleneck Page directly!
       await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
       await tester.pumpAndSettle();
       final addBottleneckText =
           tester.widget<Text>(find.text('+ Add new bottleneck'));
       expect(addBottleneckText.style?.color, AppTheme.labelSecondary);
-      final bnToggle = find.byKey(Key('bottleneck_toggle_${bn.id}'));
-      await tester.tap(bnToggle);
-      await tester.pumpAndSettle();
-      expect(find.text('Clean minimalist layout'), findsOneWidget);
-      expect(find.byKey(Key('bottleneck_focus_${bn.id}')), findsOneWidget);
-      expect(find.text('Edit note'), findsNothing);
-      expect(find.text('Overcome'), findsNothing);
-
-      // Tapping the title while expanded closes the toggle; re-expand and tap notes to open editor
-      await tester.tap(bnToggle);
-      await tester.pumpAndSettle();
       expect(find.text('Clean minimalist layout'), findsNothing);
+      expect(find.text('Ship v4.0'), findsOneWidget);
 
-      await tester.tap(bnToggle);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Clean minimalist layout'));
+      // Single tap opens Bottleneck Page with strict order: Deadlines -> Notes -> Completed
+      await tester.tap(find.byKey(Key('bottleneck_row_${bn.id}')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bottleneck_title_input')), findsOneWidget);
       expect(find.byKey(const Key('bottleneck_editor_tab_tracker')),
@@ -132,6 +121,16 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const Key('bottleneck_add_photo_button')),
           findsOneWidget);
+      final addDeadlineTop = tester
+          .getTopLeft(find.byKey(const Key('bottleneck_add_milestone_button')))
+          .dy;
+      final notesLabelTop =
+          tester.getTopLeft(find.byKey(const Key('bottleneck_notes_label'))).dy;
+      final completedTop = tester
+          .getTopLeft(find.byKey(const Key('bottleneck_completed_section')))
+          .dy;
+      expect(addDeadlineTop, lessThan(notesLabelTop));
+      expect(notesLabelTop, lessThan(completedTop));
       final notesLeft =
           tester.getTopLeft(find.byKey(const Key('bottleneck_notes_label'))).dx;
       final checklistBox = tester
@@ -151,14 +150,14 @@ void main() {
       expect(find.text('Delete bottleneck'), findsNothing);
       expect(find.byKey(const Key('bottleneck_delete_button')), findsNothing);
       expect(find.text('Deep Work'), findsOneWidget);
-      expect(find.text('Deadlines'), findsNothing);
       expect(find.text('+ Add deadline'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
       expect(find.text('Edited today'), findsNothing);
       await tester.tap(find.byKey(const Key('bottleneck_save_button')));
       await tester.pumpAndSettle();
 
-      // Re-open Note Editor via tapping notes and verify tapping chevron back returns straight to Home!
-      await tester.tap(find.text('Clean minimalist layout'));
+      // Re-open page with 1 tap and verify tapping chevron back returns straight to Home!
+      await tester.tap(find.byKey(Key('bottleneck_row_${bn.id}')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bottleneck_back_home_button')),
           findsOneWidget);
@@ -191,7 +190,7 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Zen 5.0.1'), findsOneWidget);
+      expect(find.text('Zen 5.0.2'), findsOneWidget);
       expect(find.byKey(const Key('settings_daily_target_tile')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -423,10 +422,8 @@ void main() {
       // Subtle hairline separator rendered between bottlenecks
       expect(find.byKey(const Key('bottleneck_separator_1')), findsOneWidget);
 
-      // Expand first bottleneck, tap its note to open Note Editor, tap Overcome
-      await tester.tap(find.byKey(Key('bottleneck_toggle_${bn1.id}')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('First note text'));
+      // Single tap first bottleneck opens its page directly -> tap Overcome
+      await tester.tap(find.byKey(Key('bottleneck_row_${bn1.id}')));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(
@@ -483,14 +480,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open chat -> Bottlenecks -> expand -> open Note Editor -> tap Archive
+      // Open chat -> Bottlenecks -> 1-tap open Bottleneck Page -> tap Archive
       await tester.tap(find.text('Deep Work'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key('bottleneck_toggle_${bn.id}')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Keep this safe in archive'));
+      await tester.tap(find.byKey(Key('bottleneck_row_${bn.id}')));
       await tester.pumpAndSettle();
 
       expect(find.text('Delete bottleneck'), findsNothing);
@@ -606,10 +601,8 @@ void main() {
       expect(find.byKey(const Key('add_bottleneck_fab')), findsNothing);
       expect(find.byKey(const Key('bottlenecks_invite_button')), findsNothing);
 
-      // Member opens Note Editor -> can Overcome, CANNOT Archive
-      await tester.tap(find.byKey(Key('bottleneck_toggle_${bn.id}')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Shared note text'));
+      // Member opens Bottleneck Page with 1 tap -> can Overcome, CANNOT Archive
+      await tester.tap(find.byKey(Key('bottleneck_row_${bn.id}')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bottleneck_overcome_button')), findsOneWidget);
       expect(find.byKey(const Key('bottleneck_archive_button')), findsNothing);
@@ -641,6 +634,191 @@ void main() {
         ZenAccountService.extractInviteToken('zen://invite/z5_xyz999'),
         'z5_xyz999',
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'Bottleneck Page Completed section interleaves Tracker notes and completed deadlines chronologically (first come first serve) and removes completed deadlines from top',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.dark);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      final bn = await db.createBottleneck(
+        habitId: 'deep_work',
+        title: 'Build Sync Engine',
+        solutionNotes: 'Design architecture\n[ ] Write unit tests',
+        milestones: const [
+          BottleneckMilestone(
+            id: 'ms_done_mid',
+            dueDateKey: '2026-12-30',
+            note: 'Shipped schema v1',
+            isCompleted: true,
+            completedAtMs: 2000,
+          ),
+          BottleneckMilestone(
+            id: 'ms_active_top',
+            dueDateKey: '2027-01-05',
+            note: 'Finish edge cases',
+            isCompleted: false,
+          ),
+        ],
+      );
+
+      // Log two focused Tracker sessions under this bottleneck with explicit tracker notes at t=1000 and t=3000
+      final s1 = await db.startTimedSession(
+        habitId: 'deep_work',
+        title: bn.title,
+        durationMinutes: 25,
+        isStopwatch: false,
+        bottleneckId: bn.id,
+      );
+      await db.setSessionBottleneckNote(
+        s1.id,
+        'First tracker block note',
+        timestampMs: 1000,
+      );
+      await db.closeSession(s1.id);
+
+      final s2 = await db.startTimedSession(
+        habitId: 'deep_work',
+        title: bn.title,
+        durationMinutes: 30,
+        isStopwatch: false,
+        bottleneckId: bn.id,
+      );
+      await db.setSessionBottleneckNote(
+        s2.id,
+        'Second tracker block note',
+        timestampMs: 3000,
+      );
+      await db.closeSession(s2.id);
+
+      final gateway = FakeCalendarGateway();
+      final initResult = DatabaseInitResult(
+        status: DatabaseStatus.ready,
+        database: db,
+        dbFilePath: ':memory:',
+        targetSchemaVersion: 1,
+      );
+
+      await tester.pumpWidget(
+        HabitChatsApp(
+          initialResult: initResult,
+          calendarGateway: gateway,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Deep Work'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat_tab_bottlenecks')));
+      await tester.pumpAndSettle();
+
+      // List shows pure title only (no inline notes, no deadlines)
+      expect(find.text('Build Sync Engine'), findsOneWidget);
+      expect(find.text('Design architecture'), findsNothing);
+      expect(find.text('Finish edge cases'), findsNothing);
+
+      // Open page directly on 1 tap
+      await tester.tap(find.byKey(Key('bottleneck_row_${bn.id}')));
+      await tester.pumpAndSettle();
+
+      // Active deadline is at top; completed deadline is NOT in top active section
+      expect(find.byKey(const Key('active_deadline_ms_active_top')), findsOneWidget);
+      expect(find.byKey(const Key('active_deadline_ms_done_mid')), findsNothing);
+
+      // Verify strict chronological (first come, first serve) order inside Completed:
+      // t=1000 (First tracker note) -> t=2000 (Shipped schema v1 deadline) -> t=3000 (Second tracker note)
+      final y1 = tester
+          .getTopLeft(find.byKey(Key('completed_entry_tracker_${s1.id}')))
+          .dy;
+      final y2 = tester
+          .getTopLeft(find.byKey(const Key('completed_entry_deadline_ms_done_mid')))
+          .dy;
+      final y3 = tester
+          .getTopLeft(find.byKey(Key('completed_entry_tracker_${s2.id}')))
+          .dy;
+      expect(y1, lessThan(y2));
+      expect(y2, lessThan(y3));
+
+      // Completing the active deadline removes it from top and moves it into Completed at the bottom
+      await tester.tap(find.byKey(const Key('deadline_toggle_ms_active_top')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('active_deadline_ms_active_top')), findsNothing);
+      expect(
+        find.byKey(const Key('completed_entry_deadline_ms_active_top')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    'Long-pressing a focus block in Tracker shows Edit Note & Delete, and Delete removes the block and records tombstone',
+    (WidgetTester tester) async {
+      AppBrand.current = AppVariant.zen;
+      AppTheme.setThemeMode(ThemeMode.dark);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.seedDefaultHabitsIfNeeded();
+      final s = await db.startTimedSession(
+        habitId: 'deep_work',
+        title: 'The Beginning of Infinit, YT',
+        durationMinutes: 633,
+        isStopwatch: false,
+      );
+      await db.closeSession(s.id);
+      final statsBefore = await db.computeHabitStats('deep_work');
+      expect(statsBefore.allTimeTotalMinutesOrReps, 633);
+      expect(statsBefore.todayTotalMinutesOrReps, 633);
+
+      final initResult = DatabaseInitResult(
+        status: DatabaseStatus.ready,
+        database: db,
+        dbFilePath: ':memory:',
+        targetSchemaVersion: 1,
+      );
+
+      await tester.pumpWidget(
+        HabitChatsApp(
+          initialResult: initResult,
+          calendarGateway: FakeCalendarGateway(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Deep Work'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('session_bubble_${s.id}')), findsOneWidget);
+
+      // Long-press the block -> two options pop up: Edit Note & Delete
+      await tester.longPress(find.byKey(Key('session_bubble_${s.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('session_action_edit_note')), findsOneWidget);
+      expect(find.text('Edit Note'), findsOneWidget);
+      expect(find.byKey(const Key('session_action_delete')), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+
+      // Tap Delete -> removes block AND all 633m tracked time from every stat + records tombstone
+      await tester.tap(find.byKey(const Key('session_action_delete')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('session_bubble_${s.id}')), findsNothing);
+      expect(await db.getSessionsForHabit('deep_work'), isEmpty);
+      final statsAfter = await db.computeHabitStats('deep_work');
+      expect(statsAfter.allTimeTotalMinutesOrReps, 0);
+      expect(statsAfter.monthlyTotalMinutesOrReps, 0);
+      expect(statsAfter.weeklyTotalMinutesOrReps, 0);
+      expect(statsAfter.todayTotalMinutesOrReps, 0);
+      final deletedSetting =
+          await db.getSetting(ZenAccountService.keyDeletedSessionIds);
+      expect(deletedSetting, contains(s.id));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await db.close();

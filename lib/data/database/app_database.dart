@@ -379,7 +379,8 @@ class AppDatabase extends _$AppDatabase {
                 ..where(
                   (st) =>
                       st.key.equals('$_sessionBottleneckPrefix${s.id}') |
-                      st.key.equals('$_sessionBottleneckNotePrefix${s.id}'),
+                      st.key.equals('$_sessionBottleneckNotePrefix${s.id}') |
+                      st.key.equals('$_sessionBottleneckNoteAtPrefix${s.id}'),
                 ))
               .go();
         }
@@ -1058,6 +1059,7 @@ class AppDatabase extends _$AppDatabase {
       await (delete(sessions)..where((s) => s.id.equals(sessionId))).go();
       await deleteSetting('$_sessionBottleneckPrefix$sessionId');
       await deleteSetting('$_sessionBottleneckNotePrefix$sessionId');
+      await deleteSetting('$_sessionBottleneckNoteAtPrefix$sessionId');
 
       final linkId = 'session:$sessionId';
       final existingLink = await (select(calendarLinks)
@@ -1347,6 +1349,7 @@ class AppDatabase extends _$AppDatabase {
   static const String _bottleneckPrefix = 'bottleneck:';
   static const String _sessionBottleneckPrefix = 'session_bottleneck:';
   static const String _sessionBottleneckNotePrefix = 'session_bn_note:';
+  static const String _sessionBottleneckNoteAtPrefix = 'session_bn_note_at:';
   static const String _lastBottleneckPrefix = 'last_bottleneck:';
 
   Future<List<BottleneckItem>> getBottlenecksForHabit(String habitId) async {
@@ -1736,9 +1739,107 @@ class AppDatabase extends _$AppDatabase {
     return note.trim();
   }
 
-  /// Saves (or clears, if empty) the note snapshot attached to a specific focus session.
-  Future<void> setSessionBottleneckNote(String sessionId, String note) async {
-    await setSetting('$_sessionBottleneckNotePrefix$sessionId', note.trim());
+  /// Saves (or clears, if empty) the note explicitly written on a Tracker focus session.
+  /// Preserves the first-written timestamp so Completed entries stay in first-come-first-serve order.
+  Future<void> setSessionBottleneckNote(
+    String sessionId,
+    String note, {
+    int? timestampMs,
+  }) async {
+    final trimmed = note.trim();
+    await setSetting('$_sessionBottleneckNotePrefix$sessionId', trimmed);
+    if (trimmed.isEmpty) {
+      await deleteSetting('$_sessionBottleneckNoteAtPrefix$sessionId');
+      return;
+    }
+    final existingAt =
+        await getSetting('$_sessionBottleneckNoteAtPrefix$sessionId');
+    if (existingAt == null || existingAt.trim().isEmpty || timestampMs != null) {
+      final ts = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+      await setSetting(
+        '$_sessionBottleneckNoteAtPrefix$sessionId',
+        ts.toString(),
+      );
+    }
+  }
+
+  /// True when the user explicitly wrote/saved a tracker note on [sessionId]
+  /// (as opposed to an automatic snapshot of the bottleneck's main notes).
+  Future<bool> hasExplicitSessionNote(String sessionId) async {
+    final raw = await getSetting('$_sessionBottleneckNoteAtPrefix$sessionId');
+    return raw != null && raw.trim().isNotEmpty;
+  }
+
+  /// Returns all user-written Tracker block notes logged under [bottleneckId],
+  /// ordered chronologically (first come, first serve).
+  Future<List<BottleneckCompletedEntry>> getTrackerNotesForBottleneck(
+    String habitId,
+    String bottleneckId,
+  ) async {
+    final bn = await getBottleneckById(habitId, bottleneckId);
+    if (bn == null) return const [];
+    final habitSessions = await getSessionsForHabit(habitId);
+    if (habitSessions.isEmpty) return const [];
+
+    final linkRows = await (select(settings)
+          ..where((t) => t.key.like('$_sessionBottleneckPrefix%')))
+        .get();
+    final linkMap = <String, String>{};
+    for (final row in linkRows) {
+      final sid = row.key.substring(_sessionBottleneckPrefix.length);
+      if (row.value.isNotEmpty) linkMap[sid] = row.value;
+    }
+
+    final noteRows = await (select(settings)
+          ..where((t) => t.key.like('$_sessionBottleneckNotePrefix%')))
+        .get();
+    final noteMap = <String, String>{};
+    for (final row in noteRows) {
+      final sid = row.key.substring(_sessionBottleneckNotePrefix.length);
+      final v = row.value.trim();
+      if (v.isNotEmpty) noteMap[sid] = v;
+    }
+
+    final noteAtRows = await (select(settings)
+          ..where((t) => t.key.like('$_sessionBottleneckNoteAtPrefix%')))
+        .get();
+    final noteAtMap = <String, int>{};
+    for (final row in noteAtRows) {
+      final sid = row.key.substring(_sessionBottleneckNoteAtPrefix.length);
+      final parsed = int.tryParse(row.value.trim());
+      if (parsed != null && parsed > 0) noteAtMap[sid] = parsed;
+    }
+
+    final bnLowerTitle = bn.title.trim().toLowerCase();
+    final bnCurrentNotes = bn.solutionNotes.trim();
+    final entries = <BottleneckCompletedEntry>[];
+
+    for (final s in habitSessions) {
+      final linkedId = linkMap[s.id];
+      final matchesBn = linkedId == bottleneckId ||
+          (linkedId == null && s.title.trim().toLowerCase() == bnLowerTitle);
+      if (!matchesBn) continue;
+
+      final noteText = noteMap[s.id];
+      if (noteText == null || noteText.isEmpty) continue;
+
+      final explicitTs = noteAtMap[s.id];
+      // Include if explicitly saved in Tracker, OR if pre-existing note differs from auto-snapshot.
+      if (explicitTs == null && noteText == bnCurrentNotes) continue;
+
+      entries.add(
+        BottleneckCompletedEntry(
+          id: 'tracker_${s.id}',
+          kind: BottleneckCompletedKind.trackerNote,
+          text: noteText,
+          timestampMs: explicitTs ?? (s.endedAt ?? s.startedAt),
+          durationMinutes: s.totalMinutes > 0 ? s.totalMinutes : null,
+        ),
+      );
+    }
+
+    entries.sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+    return entries;
   }
 
   /// Resolves the bottleneck note snapshot for each session in [habitId].

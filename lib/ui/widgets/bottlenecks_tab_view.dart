@@ -3,16 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
-import 'package:habit_chats/core/date_utils.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/ui/screens/bottleneck_page_screen.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
-import 'package:intl/intl.dart';
 
-/// Brutalistic, box-free Notion-like toggle list for a chat's bottlenecks.
-/// No bordered card boxes — only crisp 0.75px hairline dividers.
-/// Tapping any heading unfolds its interactive notes (`[ ]` checkboxes),
-/// milestones (deadlines), photos, and hairline text actions inline.
+/// Pure page-list for a chat's bottlenecks — zero toggles, zero inline preview.
+/// Shows only each bottleneck's title (plus subtle separator); tapping opens its page.
 class BottlenecksTabView extends StatefulWidget {
   final String habitName;
   final Color accentColor;
@@ -21,6 +17,8 @@ class BottlenecksTabView extends StatefulWidget {
   final String? selectedBottleneckId;
   final String? pinnedBottleneckId;
   final Future<void> Function(BottleneckItem item, bool pin)? onTogglePin;
+  final Future<List<BottleneckCompletedEntry>> Function(BottleneckItem item)?
+      loadCompletedTrackerNotes;
   final Future<void> Function(
     String title,
     String solutionNotes,
@@ -58,6 +56,7 @@ class BottlenecksTabView extends StatefulWidget {
     required this.selectedBottleneckId,
     this.pinnedBottleneckId,
     this.onTogglePin,
+    this.loadCompletedTrackerNotes,
     required this.onCreate,
     required this.onUpdate,
     required this.onToggleMilestone,
@@ -77,41 +76,16 @@ class BottlenecksTabView extends StatefulWidget {
 
 class _BottlenecksTabViewState extends State<BottlenecksTabView>
     with AutomaticKeepAliveClientMixin {
-  final Set<String> _expandedIds = <String>{};
-
   @override
   bool get wantKeepAlive => true;
 
-  void _openPhotoViewer(String path) {
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        barrierColor: Colors.black87,
-        pageBuilder: (ctx, _, __) {
-          return Scaffold(
-            backgroundColor: Colors.black,
-            appBar: AppBar(
-              backgroundColor: Colors.transparent,
-              iconTheme: const IconThemeData(color: Colors.white),
-              elevation: 0,
-            ),
-            body: Center(
-              child: InteractiveViewer(
-                minScale: 0.7,
-                maxScale: 4.0,
-                child: ZenPhotoImage(
-                  pathOrUrl: path,
-                  fit: BoxFit.contain,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Future<void> _openPageEditor({BottleneckItem? existing}) async {
+    final trackerNotes = existing != null &&
+            widget.loadCompletedTrackerNotes != null
+        ? await widget.loadCompletedTrackerNotes!(existing)
+        : const <BottleneckCompletedEntry>[];
+    if (!mounted) return;
+
     final result = await Navigator.of(context).push<BottleneckPageResult>(
       CupertinoPageRoute(
         builder: (_) => BottleneckPageScreen(
@@ -119,6 +93,8 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
           accentColor: widget.accentColor,
           existing: existing,
           canArchive: widget.canArchive,
+          canFocus: existing != null,
+          completedTrackerNotes: trackerNotes,
         ),
       ),
     );
@@ -149,37 +125,13 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
         );
       }
     }
-    if (result.navigateToHome) {
+    if (result.focusNow && existing != null) {
+      widget.onFocusNow(existing);
+    } else if (result.navigateToHome) {
       widget.onReturnHome?.call();
     } else if (result.switchToTracker) {
       widget.onSwitchToTracker?.call();
     }
-  }
-
-  Future<void> _toggleInlineNoteCheckbox(
-    BottleneckItem item,
-    int lineIndex,
-  ) async {
-    final lines = item.solutionNotes.split('\n');
-    if (lineIndex < 0 || lineIndex >= lines.length) return;
-    final line = lines[lineIndex];
-    final trimmed = line.trimLeft();
-    final indent = line.substring(0, line.length - trimmed.length);
-    if (trimmed.startsWith('[ ] ')) {
-      lines[lineIndex] = '$indent[x] ${trimmed.substring(4)}';
-    } else if (trimmed.startsWith('[x] ') || trimmed.startsWith('[X] ')) {
-      lines[lineIndex] = '$indent[ ] ${trimmed.substring(4)}';
-    } else {
-      return;
-    }
-    HapticFeedback.selectionClick();
-    await widget.onUpdate(
-      item,
-      item.title,
-      lines.join('\n'),
-      item.photoPaths,
-      item.milestones,
-    );
   }
 
   Future<void> _openBottleneckActionsSheet(BottleneckItem item) async {
@@ -258,9 +210,9 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                       ),
                     ),
                   InkWell(
-                    key: const Key('bottleneck_action_edit'),
+                    key: const Key('bottleneck_action_focus'),
                     borderRadius: BorderRadius.circular(12),
-                    onTap: () => Navigator.of(ctx).pop('edit'),
+                    onTap: () => Navigator.of(ctx).pop('focus'),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -269,13 +221,13 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                       child: Row(
                         children: [
                           Icon(
-                            CupertinoIcons.pencil,
-                            size: 18,
+                            CupertinoIcons.play_fill,
+                            size: 16,
                             color: AppTheme.labelSecondary,
                           ),
                           const SizedBox(width: 12),
                           Text(
-                            'Edit bottleneck',
+                            'Focus',
                             style: AppTheme.body,
                           ),
                         ],
@@ -293,8 +245,8 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
     if (action == 'pin' && widget.onTogglePin != null) {
       HapticFeedback.selectionClick();
       await widget.onTogglePin!(item, !isPinned);
-    } else if (action == 'edit') {
-      await _openPageEditor(existing: item);
+    } else if (action == 'focus') {
+      widget.onFocusNow(item);
     }
   }
 
@@ -341,40 +293,52 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
               ),
             ZenFadeSlideIn(
               index: i,
-              child: _BottleneckBrutalistToggle(
-                item: active[i],
-                minutes: widget.dedicatedMinutesById[active[i].id] ?? 0,
-                isExpanded: _expandedIds.contains(active[i].id),
-                isSelectedForTimer:
-                    widget.selectedBottleneckId == active[i].id,
-                isPinned: pinnedId == active[i].id,
-                accentColor: widget.accentColor,
-                onTapItem: () {
+              child: InkWell(
+                key: Key('bottleneck_row_${active[i].id}'),
+                onTap: () {
                   HapticFeedback.selectionClick();
-                  setState(() {
-                    if (_expandedIds.contains(active[i].id)) {
-                      _expandedIds.remove(active[i].id);
-                    } else {
-                      _expandedIds.add(active[i].id);
-                    }
-                  });
+                  _openPageEditor(existing: active[i]);
                 },
-                onLongPressItem: () => _openBottleneckActionsSheet(active[i]),
-                onCollapse: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _expandedIds.remove(active[i].id));
-                },
-                onToggleNoteCheckbox: (lineIdx) =>
-                    _toggleInlineNoteCheckbox(active[i], lineIdx),
-                onToggleMilestone: (m, done) =>
-                    widget.onToggleMilestone(active[i], m, done),
-                onFocusNow: () => widget.onFocusNow(active[i]),
-                onEdit: () => _openPageEditor(existing: active[i]),
-                onOpenPhoto: _openPhotoViewer,
+                onLongPress: () => _openBottleneckActionsSheet(active[i]),
+                splashColor: Colors.transparent,
+                highlightColor: AppTheme.separator.withValues(alpha: 0.25),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          active[i].title,
+                          style: AppBrand.isNow
+                              ? AppTheme.editorialItalic.copyWith(
+                                  fontSize: 30,
+                                  height: 1.2,
+                                )
+                              : AppTheme.title2.copyWith(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: -0.55,
+                                  height: 1.28,
+                                ),
+                        ),
+                      ),
+                      if (pinnedId == active[i].id) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          CupertinoIcons.pin_fill,
+                          key: Key('bottleneck_pin_icon_${active[i].id}'),
+                          size: 13,
+                          color: widget.accentColor,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
-        // Row 8 inline actions: "+ Add new bottleneck" (admin only) + subtle "Invite" (owner/admin)
+        // Inline actions: "+ Add new bottleneck" (admin only) + subtle "Invite" (owner/admin)
         if (widget.canAddBottleneck || widget.onInvite != null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 18),
@@ -425,425 +389,6 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
             ),
           ),
       ],
-    );
-  }
-}
-
-class _BottleneckBrutalistToggle extends StatelessWidget {
-  final BottleneckItem item;
-  final int minutes;
-  final bool isExpanded;
-  final bool isSelectedForTimer;
-  final bool isPinned;
-  final Color accentColor;
-  final VoidCallback onTapItem;
-  final VoidCallback onLongPressItem;
-  final VoidCallback onCollapse;
-  final ValueChanged<int> onToggleNoteCheckbox;
-  final void Function(BottleneckMilestone m, bool done) onToggleMilestone;
-  final VoidCallback onFocusNow;
-  final VoidCallback onEdit;
-  final void Function(String path) onOpenPhoto;
-
-  const _BottleneckBrutalistToggle({
-    required this.item,
-    required this.minutes,
-    required this.isExpanded,
-    required this.isSelectedForTimer,
-    required this.isPinned,
-    required this.accentColor,
-    required this.onTapItem,
-    required this.onLongPressItem,
-    required this.onCollapse,
-    required this.onToggleNoteCheckbox,
-    required this.onToggleMilestone,
-    required this.onFocusNow,
-    required this.onEdit,
-    required this.onOpenPhoto,
-  });
-
-  String _formatDateShort(String dateKey) {
-    try {
-      final d = HabitDateUtils.parseLocalDateKey(dateKey);
-      return DateFormat('MMM d').format(d);
-    } catch (_) {
-      return dateKey;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final dedicatedLabel = BottleneckItem.formatDedicatedTime(minutes);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Tight compact Row 8 toggle row: solid triangle + crisp underlined title + pin + dedicated time
-        InkWell(
-          key: Key('bottleneck_toggle_${item.id}'),
-          onTap: onTapItem,
-          onLongPress: onLongPressItem,
-          splashColor: Colors.transparent,
-          highlightColor: AppTheme.separator.withValues(alpha: 0.25),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                GestureDetector(
-                  key: Key('bottleneck_collapse_${item.id}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: isExpanded ? onCollapse : onTapItem,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 11, top: 2, bottom: 2),
-                    child: SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: Center(
-                        child: ZenToggleTriangle(
-                          color: isPinned
-                              ? accentColor
-                              : AppTheme.labelPrimary,
-                          expanded: isExpanded,
-                          size: 8.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    item.title,
-                    style: AppBrand.isNow
-                        ? AppTheme.editorialItalic.copyWith(
-                            fontSize: 24,
-                            height: 1.2,
-                          )
-                        : AppTheme.headline.copyWith(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -0.22,
-                            height: 1.45,
-                          ),
-                  ),
-                ),
-                if (isPinned) ...[
-                  const SizedBox(width: 8),
-                  Icon(
-                    CupertinoIcons.pin_fill,
-                    key: Key('bottleneck_pin_icon_${item.id}'),
-                    size: 13,
-                    color: accentColor,
-                  ),
-                ],
-                const SizedBox(width: 10),
-                Text(
-                  dedicatedLabel,
-                  key: Key('bottleneck_time_${item.id}'),
-                  style: AppTheme.caption1.copyWith(
-                    fontFamily:
-                        minutes > 0 ? AppTheme.headingFont : AppTheme.bodyFont,
-                    fontWeight: minutes > 0 ? FontWeight.w500 : FontWeight.w400,
-                    fontSize: 13,
-                    color: minutes > 0
-                        ? AppTheme.labelPrimary
-                        : AppTheme.labelSecondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 210),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: isExpanded
-              ? Padding(
-                  // Indented cleanly under title; pure whitespace separation
-                  padding: const EdgeInsets.fromLTRB(23, 10, 0, 22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      GestureDetector(
-                        key: Key('bottleneck_preview_body_${item.id}'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onEdit,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (item.solutionNotes.trim().isNotEmpty)
-                              _InteractiveNotesBlock(
-                                notes: item.solutionNotes,
-                                onToggleLine: onToggleNoteCheckbox,
-                              )
-                            else
-                              Text(
-                                'Tap here to write notes or add deadlines.',
-                                style: AppTheme.body.copyWith(
-                                  fontSize: 15,
-                                  height: 1.4,
-                                  color: AppTheme.labelSecondary,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-
-                      if (item.photoPaths.isNotEmpty) ...[
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          height: 72,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: item.photoPaths.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: 10),
-                            itemBuilder: (_, idx) {
-                              final path = item.photoPaths[idx];
-                              return GestureDetector(
-                                onTap: () => onOpenPhoto(path),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: ZenPhotoImage(
-                                    pathOrUrl: path,
-                                    width: 90,
-                                    height: 72,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-
-                      // Inline deadlines separated purely by open whitespace (zero divider lines!)
-                      if (item.milestones.isNotEmpty) ...[
-                        const SizedBox(height: 28),
-                        Text(
-                          'Deadlines',
-                          style: AppTheme.caption1.copyWith(
-                            fontSize: 12.5,
-                            color: AppTheme.labelSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        for (int mi = 0; mi < item.milestones.length; mi++) ...[
-                          if (mi > 0) const SizedBox(height: 12),
-                          Builder(
-                            builder: (_) {
-                              final m = item.milestones[mi];
-                              final days = m.daysUntilDue();
-                              final overdue = !m.isCompleted && days < 0;
-                              return GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  onToggleMilestone(m, !m.isCompleted);
-                                },
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                                  textBaseline: TextBaseline.alphabetic,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        m.note,
-                                        style: AppTheme.body.copyWith(
-                                          fontSize: 15,
-                                          color: m.isCompleted
-                                              ? AppTheme.labelSecondary
-                                              : AppTheme.labelPrimary,
-                                          decoration: m.isCompleted
-                                              ? TextDecoration.lineThrough
-                                              : TextDecoration.none,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      _formatDateShort(m.dueDateKey),
-                                      style: AppTheme.caption1.copyWith(
-                                        fontSize: 13,
-                                        color: AppTheme.labelSecondary,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    ),
-                                    if (!m.isCompleted) ...[
-                                      Text(
-                                        ' · ',
-                                        style: AppTheme.caption1.copyWith(
-                                          fontSize: 13,
-                                          color: AppTheme.labelSecondary,
-                                        ),
-                                      ),
-                                      Text(
-                                        BottleneckMilestone.formatDaysLabel(
-                                          days,
-                                        ),
-                                        style: AppTheme.caption1.copyWith(
-                                          fontFamily: AppTheme.headingFont,
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 13,
-                                          color: overdue
-                                              ? AppTheme.systemRed
-                                              : AppTheme.labelPrimary,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-
-                      // Plain text action: Focus only
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          _InlineActionLink(
-                            key: Key('bottleneck_focus_${item.id}'),
-                            label: 'Focus',
-                            isPrimary: true,
-                            color: AppBrand.isNow
-                                ? AppTheme.nowOrange
-                                : AppTheme.labelPrimary,
-                            onTap: onFocusNow,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-      ],
-    );
-  }
-}
-
-class _InteractiveNotesBlock extends StatelessWidget {
-  final String notes;
-  final ValueChanged<int> onToggleLine;
-
-  const _InteractiveNotesBlock({
-    required this.notes,
-    required this.onToggleLine,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final lines = notes.split('\n');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (int i = 0; i < lines.length; i++) _buildLine(lines[i], i),
-      ],
-    );
-  }
-
-  Widget _buildLine(String raw, int index) {
-    final trimmed = raw.trimLeft();
-    final isUnchecked = trimmed.startsWith('[ ] ');
-    final isChecked = trimmed.startsWith('[x] ') || trimmed.startsWith('[X] ');
-
-    if (isUnchecked || isChecked) {
-      final text = trimmed.substring(4);
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onToggleLine(index),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 11),
-                child: Icon(
-                  isChecked
-                      ? CupertinoIcons.check_mark_circled_solid
-                      : CupertinoIcons.circle,
-                  size: 16,
-                  color: isChecked
-                      ? AppTheme.labelPrimary
-                      : AppTheme.labelSecondary,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  text,
-                  style: AppTheme.body.copyWith(
-                    fontSize: 15,
-                    color: isChecked
-                        ? AppTheme.labelSecondary
-                        : AppTheme.labelPrimary,
-                    decoration: isChecked
-                        ? TextDecoration.lineThrough
-                        : TextDecoration.none,
-                    height: 1.38,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (raw.isEmpty) return const SizedBox(height: 10);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        raw,
-        style: AppTheme.body.copyWith(
-          fontSize: 15,
-          color: AppTheme.labelPrimary,
-          height: 1.4,
-        ),
-      ),
-    );
-  }
-}
-
-class _InlineActionLink extends StatelessWidget {
-  final String label;
-  final Color color;
-  final bool isPrimary;
-  final VoidCallback onTap;
-
-  const _InlineActionLink({
-    super.key,
-    required this.label,
-    required this.color,
-    this.isPrimary = false,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ZenPressable(
-      onTap: onTap,
-      pressedScale: 0.94,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Text(
-          label,
-          style: AppTheme.subheadline.copyWith(
-            fontFamily: isPrimary ? AppTheme.headingFont : AppTheme.bodyFont,
-            fontSize: 14,
-            fontWeight: isPrimary ? FontWeight.w500 : FontWeight.w400,
-            color: color,
-          ),
-        ),
-      ),
     );
   }
 }

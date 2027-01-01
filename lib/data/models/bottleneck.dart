@@ -296,3 +296,28 @@ class BottleneckItem {
     return '${minutes}m';
   }
 }
+
+enum BottleneckCompletedKind {
+  trackerNote,
+  deadline,
+}
+
+/// An uneditable chronological entry shown in a Bottleneck page's "Completed" section.
+/// Holds either a note logged in the Tracker under this bottleneck or a completed deadline.
+class BottleneckCompletedEntry {
+  final String id;
+  final BottleneckCompletedKind kind;
+  final String text;
+  final int timestampMs;
+  final int? durationMinutes;
+  final String? dueDateKey;
+
+  const BottleneckCompletedEntry({
+    required this.id,
+    required this.kind,
+    required this.text,
+    required this.timestampMs,
+    this.durationMinutes,
+    this.dueDateKey,
+  });
+}
