@@ -17,7 +17,7 @@ Future<void> main() async {
   AppBrand.current = AppVariant.zen;
   await NotificationService.instance.initialize();
   final initResult = await DatabaseManager.initialize();
-  AppTheme.setThemeMode(ThemeMode.dark);
+  AppTheme.setThemeMode(ThemeMode.light);
   bool showOnboarding = false;
   if (initResult.isReady && initResult.database != null) {
     final db = initResult.database!;
@@ -25,6 +25,10 @@ Future<void> main() async {
         double.tryParse((await db.getSetting(AppTheme.textScaleSettingKey)) ?? '');
     if (savedScale != null) {
       AppTheme.setTextScale(savedScale);
+    }
+    final savedAc = await db.getSetting(AppTheme.autocorrectSettingKey);
+    if (savedAc != null) {
+      AppTheme.setAutocorrect(savedAc != '0');
     }
     final completed = await db.getSetting('onboarding_completed');
     if (completed != '1') {
@@ -109,13 +113,18 @@ class _HabitChatsAppState extends State<HabitChatsApp> {
           saved == 'dark' ? ThemeMode.dark : ThemeMode.light,
         );
       } else {
-        AppTheme.setThemeMode(ThemeMode.dark);
+        AppTheme.setThemeMode(ThemeMode.light);
       }
       final savedScaleRaw =
           await db.getSetting(AppTheme.textScaleSettingKey) as String?;
       final parsedScale = double.tryParse(savedScaleRaw ?? '');
       if (parsedScale != null) {
         AppTheme.setTextScale(parsedScale);
+      }
+      final savedAc =
+          await db.getSetting(AppTheme.autocorrectSettingKey) as String?;
+      if (savedAc != null) {
+        AppTheme.setAutocorrect(savedAc != '0');
       }
     } catch (_) {}
   }

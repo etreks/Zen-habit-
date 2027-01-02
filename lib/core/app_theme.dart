@@ -4,21 +4,25 @@ import 'package:flutter/services.dart';
 import 'package:habit_chats/core/app_brand.dart';
 
 /// Unified brand-aware Design System:
-/// - **Zen**: Helvetica Neue + Helvetica, Swiss brutalist monochrome (`#09090B` / `#F7F7F5`)
-/// - **Now**: Inter + Cormorant Garamond Italic, warm off-white paper (`#F6F1E8`) &
-///   deep meditative sanctuary (`#070707` / `#FFEED4` / `#FF6700`) drawn directly
-///   from `index_story.html`.
+/// - **Zen v6 (Galerie Chroma)**: Pure gallery white (`#FFFFFF`), crisp ink (`#09090B`),
+///   soft-white stadium pills (`#F4F4F5`), vivid Bauhaus color squares, and exact
+///   editorial typography (`GalerieText` + `ROMWide` + `TgnSoftRound` + `NectoMono`).
+/// - **Now**: Inter + Cormorant Garamond Italic warm paper / dark sanctuary.
 class AppTheme {
   static const String themeModeSettingKey = 'theme_mode';
   static const String textScaleSettingKey = 'ui_text_scale';
+  static const String autocorrectSettingKey = 'autocorrect_enabled';
 
   static final ValueNotifier<ThemeMode> modeNotifier =
-      ValueNotifier<ThemeMode>(ThemeMode.dark);
+      ValueNotifier<ThemeMode>(ThemeMode.light);
   static final ValueNotifier<double> textScaleNotifier =
       ValueNotifier<double>(1.0);
+  static final ValueNotifier<bool> autocorrectNotifier =
+      ValueNotifier<bool>(true);
 
-  static bool get isDark => !isNow || modeNotifier.value != ThemeMode.light;
   static bool get isNow => AppBrand.isNow;
+  static bool get isDark => isNow && modeNotifier.value == ThemeMode.dark;
+  static bool get autocorrectEnabled => autocorrectNotifier.value;
 
   static void setTextScale(double scale) {
     final clamped = scale.clamp(0.85, 1.35).toDouble();
@@ -27,8 +31,14 @@ class AppTheme {
     }
   }
 
+  static void setAutocorrect(bool enabled) {
+    if (autocorrectNotifier.value != enabled) {
+      autocorrectNotifier.value = enabled;
+    }
+  }
+
   static void setThemeMode(ThemeMode mode) {
-    final effective = isNow ? mode : ThemeMode.dark;
+    final effective = isNow ? mode : ThemeMode.light;
     if (modeNotifier.value != effective) {
       modeNotifier.value = effective;
     }
@@ -36,34 +46,29 @@ class AppTheme {
 
   static void toggleThemeMode() {
     if (!isNow) {
-      setThemeMode(ThemeMode.dark);
+      setThemeMode(ThemeMode.light);
       return;
     }
     setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
   }
 
-  static Color adaptiveAccent(Color color) {
-    if (isNow) {
-      // Keep warm orange glow harmony while staying crisp on warm paper
-      if (isDark) return Color.lerp(color, nowOrange, 0.25)!;
-      final hsl = HSLColor.fromColor(color);
-      return hsl
-          .withLightness((hsl.lightness - 0.14).clamp(0.26, 0.48))
-          .toColor();
-    }
-    if (isDark) return color;
-    final hsl = HSLColor.fromColor(color);
-    return hsl
-        .withLightness((hsl.lightness - 0.16).clamp(0.28, 0.50))
-        .withSaturation((hsl.saturation + 0.05).clamp(0.0, 1.0))
-        .toColor();
-  }
+  static Color adaptiveAccent(Color color) => color;
 
-  // Now signature accent tokens (from index_story.html)
+  // Now signature accent tokens
   static const Color nowOrange = Color(0xFFFF6700);
   static const Color nowPeach = Color(0xFFFFAB6F);
   static const Color nowGlowLight = Color(0xFFFFB681);
   static const Color nowCream = Color(0xFFFFEED4);
+
+  // Version 5 (Galerie Chroma) specific tokens
+  static const Color pillFill = Color(0xFFF4F4F5);
+  static const Color pillHover = Color(0xFFEAEAEF);
+  static const Color doneCardBg = Color(0xFFE4E4E7);
+  static const Color doneCardInk = Color(0xFF63636A);
+  static const Color backCardBg = Color(0xFF000000);
+  static const Color backCardInk = Color(0xFFFFFFFF);
+  static const Color chromaDanger = Color(0xFFFF3B1F);
+  static const Color chromaGreen = Color(0xFF00C853);
 
   static SystemUiOverlayStyle get systemOverlayStyle {
     final bg = systemBackground;
@@ -86,7 +91,19 @@ class AppTheme {
           );
   }
 
-  // ── Zen palette (Row 8: Pure Black & White · Lineless Swiss Minimal) ────────
+  // ── Zen v6 Galerie Chroma palette (Pure White + Crisp Ink + #F4F4F5 Pills) ──
+  static const Color _zenLightBg = Color(0xFFFFFFFF);
+  static const Color _zenLightSurface = Color(0xFFFFFFFF);
+  static const Color _zenLightSurfaceElevated = Color(0xFFF4F4F5);
+  static const Color _zenLightQuaternary = Color(0xFFEAEAEF);
+  static const Color _zenLightBorder = Color(0x1409090B);
+  static const Color _zenLightBorderStrong = Color(0x2809090B);
+  static const Color _zenLightGlass = Color(0xEBFFFFFF);
+  static const Color _zenLightSeparator = Color(0x1409090B);
+  static const Color _zenLightLabelPrimary = Color(0xFF09090B);
+  static const Color _zenLightLabelSecondary = Color(0xFF767676);
+  static const Color _zenLightLabelTertiary = Color(0xFF94949B);
+
   static const Color _zenDarkBg = Color(0xFF000000);
   static const Color _zenDarkSurface = Color(0xFF0E0E0E);
   static const Color _zenDarkSurfaceElevated = Color(0xFF161616);
@@ -99,19 +116,7 @@ class AppTheme {
   static const Color _zenDarkLabelSecondary = Color(0xFF8A8A8A);
   static const Color _zenDarkLabelTertiary = Color(0xFF5A5A5A);
 
-  static const Color _zenLightBg = Color(0xFFFFFFFF);
-  static const Color _zenLightSurface = Color(0xFFFFFFFF);
-  static const Color _zenLightSurfaceElevated = Color(0xFFF5F5F5);
-  static const Color _zenLightQuaternary = Color(0xFFE8E8E8);
-  static const Color _zenLightBorder = Color(0x12000000);
-  static const Color _zenLightBorderStrong = Color(0x24000000);
-  static const Color _zenLightGlass = Color(0xEBFFFFFF);
-  static const Color _zenLightSeparator = Color(0x12000000);
-  static const Color _zenLightLabelPrimary = Color(0xFF000000);
-  static const Color _zenLightLabelSecondary = Color(0xFF767676);
-  static const Color _zenLightLabelTertiary = Color(0xFF767676);
-
-  // ── Now palette (warm off-white paper & index_story.html dark sanctuary) ───
+  // ── Now palette ────────────────────────────────────────────────────────────
   static const Color _nowDarkBg = Color(0xFF070707);
   static const Color _nowDarkSurface = Color(0xFF111012);
   static const Color _nowDarkSurfaceElevated = Color(0xFF1A171B);
@@ -182,224 +187,222 @@ class AppTheme {
   static Color get textSecondary => labelSecondary;
 
   static Color get systemBlue =>
-      isDark ? const Color(0xFFE4E4E7) : const Color(0xFF18181B);
+      isDark ? const Color(0xFFE4E4E7) : const Color(0xFF0047FF);
   static Color get systemGreen => isNow
       ? (isDark ? nowPeach : const Color(0xFFD45500))
-      : (isDark ? const Color(0xFF34D399) : const Color(0xFF16A34A));
+      : chromaGreen;
   static Color get systemIndigo =>
-      isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5);
+      isDark ? const Color(0xFF818CF8) : const Color(0xFF6D28FF);
   static Color get systemOrange =>
-      isNow ? nowOrange : (isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706));
-  static Color get systemRed =>
-      isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+      isNow ? nowOrange : const Color(0xFFFF5E0F);
+  static Color get systemRed => chromaDanger;
 
   static Color get accent => isNow ? nowOrange : labelPrimary;
   static Color get accentSoft =>
-      isDark ? const Color(0x14FFFFFF) : const Color(0x0D000000);
+      isDark ? const Color(0x14FFFFFF) : const Color(0x0D09090B);
   static Color get bubbleOutgoing => tertiarySystemBackground;
   static Color get bubbleIncoming => secondarySystemBackground;
 
-  // Dynamic font families:
-  // - Zen: Helvetica Neue Medium + Helvetica Regular
-  // - Now: Inter (variable) + Cormorant Garamond Italic (editorial moments)
-  static String get headingFont => isNow ? 'Inter' : 'HelveticaNeue';
-  static String get bodyFont => isNow ? 'Inter' : 'Helvetica';
-  static const String editorialFont = 'CormorantGaramond';
-  static const String monoFont = 'HeimatMono';
+  // ── Exact Version 5 Font Families ──────────────────────────────────────────
+  static String get displayFont => isNow ? 'Inter' : 'GalerieText';
+  static String get headingFont => isNow ? 'Inter' : 'GalerieText';
+  static String get bodyFont => isNow ? 'Inter' : 'GalerieText';
+  static const String kickerFont = 'ROMWide';
+  static const String buttonFont = 'TgnSoftRound';
+  static const String codeFont = 'NectoMono';
+  static const String editorialFont = 'GalerieText';
+  static const String monoFont = 'ROMWide';
 
   static TextStyle get editorialItalic => TextStyle(
-        fontFamily: editorialFont,
+        fontFamily: displayFont,
         fontStyle: FontStyle.italic,
         fontWeight: FontWeight.w400,
-        fontVariations: const [FontVariation('wght', 400)],
-        letterSpacing: -0.3,
-        height: 1.15,
-        color: labelPrimary,
-      );
-
-  static TextStyle get largeTitle => TextStyle(
-        fontFamily: headingFont,
-        fontSize: isNow ? 32 : 27,
-        fontWeight: FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: isNow ? -0.8 : -0.75,
+        letterSpacing: -0.35,
         height: 1.12,
         color: labelPrimary,
       );
 
-  static TextStyle get title2 => TextStyle(
-        fontFamily: headingFont,
-        fontSize: 24,
-        fontWeight: FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.55,
+  /// Uppercase ROM Wide museum kicker (used for dates, hours, group headers, card metadata)
+  static TextStyle get kicker => TextStyle(
+        fontFamily: kickerFont,
+        fontSize: 10.5,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 1.0,
+        height: 1.25,
+        color: labelSecondary,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
+  /// Button / preset / focus-note font (`tgn-soft-round`)
+  static TextStyle get buttonText => TextStyle(
+        fontFamily: buttonFont,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0.0,
         height: 1.2,
         color: labelPrimary,
       );
 
+  /// Focus block note text (matches 10m / 20m / 30m / 40m / Stopwatch font per Satyam's spec)
+  static TextStyle get focusNote => TextStyle(
+        fontFamily: buttonFont,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0.0,
+        height: 1.48,
+        color: labelSecondary,
+      );
+
+  static TextStyle get largeTitle => TextStyle(
+        fontFamily: displayFont,
+        fontSize: 30,
+        fontWeight: FontWeight.w400,
+        letterSpacing: -0.6,
+        height: 1.1,
+        color: labelPrimary,
+      );
+
+  static TextStyle get title2 => TextStyle(
+        fontFamily: displayFont,
+        fontSize: 23,
+        fontWeight: FontWeight.w400,
+        letterSpacing: -0.4,
+        height: 1.16,
+        color: labelPrimary,
+      );
+
   static TextStyle get title3 => TextStyle(
-        fontFamily: headingFont,
-        fontSize: 16.5,
-        fontWeight: FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.3,
-        height: 1.24,
+        fontFamily: displayFont,
+        fontSize: 18,
+        fontWeight: FontWeight.w400,
+        letterSpacing: -0.2,
+        height: 1.22,
         color: labelPrimary,
       );
 
   static TextStyle get headline => TextStyle(
-        fontFamily: headingFont,
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.22,
-        height: 1.28,
+        fontFamily: displayFont,
+        fontSize: 16,
+        fontWeight: FontWeight.w400,
+        letterSpacing: -0.15,
+        height: 1.26,
         color: labelPrimary,
       );
 
   static TextStyle get body => TextStyle(
         fontFamily: bodyFont,
-        fontSize: 15,
+        fontSize: 16,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
-        letterSpacing: -0.1,
-        height: 1.4,
+        letterSpacing: -0.05,
+        height: 1.46,
         color: labelPrimary,
       );
 
   static TextStyle get callout => TextStyle(
         fontFamily: bodyFont,
-        fontSize: 15,
+        fontSize: 15.5,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
-        letterSpacing: -0.1,
-        height: 1.4,
+        letterSpacing: -0.05,
+        height: 1.44,
         color: labelPrimary,
       );
 
   static TextStyle get subheadline => TextStyle(
-        fontFamily: bodyFont,
-        fontSize: 13.5,
+        fontFamily: buttonFont,
+        fontSize: 13,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: 0.0,
         height: 1.4,
         color: labelSecondary,
       );
 
   static TextStyle get footnote => TextStyle(
-        fontFamily: bodyFont,
+        fontFamily: buttonFont,
         fontSize: 12.5,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: 0.0,
         height: 1.35,
         color: labelSecondary,
       );
 
-  static TextStyle get eyebrow => TextStyle(
-        fontFamily: isNow ? monoFont : bodyFont,
-        fontSize: isNow ? 10.5 : 12.5,
-        fontWeight: isNow ? FontWeight.w600 : FontWeight.w400,
-        letterSpacing: isNow ? 1.6 : 0.0,
-        height: 1.25,
-        color: labelSecondary,
-      );
+  static TextStyle get eyebrow => kicker;
 
   static TextStyle get caption1 => TextStyle(
-        fontFamily: bodyFont,
+        fontFamily: buttonFont,
         fontSize: 12,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
         letterSpacing: 0.0,
         height: 1.3,
         color: labelSecondary,
       );
 
   static TextStyle get caption2 => TextStyle(
-        fontFamily: bodyFont,
-        fontSize: 11,
+        fontFamily: kickerFont,
+        fontSize: 10.5,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
-        letterSpacing: 0.05,
+        letterSpacing: 0.7,
         height: 1.2,
-        color: labelTertiary,
+        color: labelSecondary,
       );
 
   static TextStyle get timerDisplay => TextStyle(
-        fontFamily: headingFont,
-        fontSize: 42,
-        fontWeight: isNow ? FontWeight.w600 : FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 600)] : null,
-        letterSpacing: -1.2,
+        fontFamily: displayFont,
+        fontSize: 38,
+        fontWeight: FontWeight.w400,
+        letterSpacing: -0.8,
         height: 1.05,
         fontFeatures: const [FontFeature.tabularFigures()],
         color: labelPrimary,
       );
 
-  // ── Unified Zen Type Scale (strict 4-tier consistency across every screen) ─
-  /// 18px Medium — Top bar & screen navigation titles everywhere.
+  /// 19px GalerieText — Top bar & screen navigation titles (italic on editorial sub-pages).
   static TextStyle get navTitle => TextStyle(
-        fontFamily: headingFont,
-        fontSize: 18,
-        fontWeight: FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.32,
-        height: 1.22,
+        fontFamily: displayFont,
+        fontStyle: FontStyle.italic,
+        fontSize: 20,
+        fontWeight: FontWeight.w400,
+        letterSpacing: -0.25,
+        height: 1.18,
         color: labelPrimary,
       );
 
-  /// 17px Regular — Primary reading text: Notes, Checklists, Deadlines, Focus notes, Settings rows.
+  /// 17px GalerieText — Primary reading text: Notes, Checklists, Deadlines, Settings rows.
   static TextStyle get reading => TextStyle(
         fontFamily: bodyFont,
         fontSize: 17,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
-        letterSpacing: -0.1,
-        height: 1.4,
-        color: labelPrimary,
-      );
-
-  /// 15px Medium — Interactive actions, tabs, buttons, and group headings.
-  static TextStyle get action => TextStyle(
-        fontFamily: headingFont,
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
-        letterSpacing: -0.2,
-        height: 1.3,
-        color: labelPrimary,
-      );
-
-  /// 14px Medium secondary — Section labels (Notes, Deadlines, Completed, Account, Chats).
-  static TextStyle get sectionLabel => TextStyle(
-        fontFamily: headingFont,
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-        fontVariations: isNow ? const [FontVariation('wght', 500)] : null,
         letterSpacing: -0.05,
-        height: 1.3,
-        color: labelSecondary,
+        height: 1.46,
+        color: labelPrimary,
       );
 
-  /// 14px Regular secondary — Subtitles, dates, durations, timestamps, footers.
-  static TextStyle get meta => TextStyle(
-        fontFamily: bodyFont,
-        fontSize: 14,
+  /// 14.5px TgnSoftRound — Interactive actions, pills, buttons.
+  static TextStyle get action => TextStyle(
+        fontFamily: buttonFont,
+        fontSize: 14.5,
         fontWeight: FontWeight.w400,
-        fontVariations: isNow ? const [FontVariation('wght', 400)] : null,
+        letterSpacing: 0.0,
+        height: 1.25,
+        color: labelPrimary,
+      );
+
+  /// 11px ROMWide — Section labels (Account, Chats, Deadlines, Completed, etc.).
+  static TextStyle get sectionLabel => kicker;
+
+  /// 13px TgnSoftRound — Subtitles, dates, durations, timestamps, footers.
+  static TextStyle get meta => TextStyle(
+        fontFamily: buttonFont,
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
         letterSpacing: 0.0,
         height: 1.35,
         color: labelSecondary,
       );
 
-  /// Exact scaled height of a single line of [style] under the active
-  /// Accessibility Text Size scale, so leading circles, dots, and icons stay
-  /// centered on line 1 at every text scale (`85%`–`130%`).
   static double firstLineHeight(BuildContext context, TextStyle style) {
     final scaledFontSize =
         MediaQuery.textScalerOf(context).scale(style.fontSize ?? 17);
-    return scaledFontSize * (style.height ?? 1.4);
+    return scaledFontSize * (style.height ?? 1.45);
   }
 
   static BoxDecoration obsidianCardDecoration({
@@ -414,6 +417,17 @@ class AppTheme {
         color: accentBorderColor ?? cardBorder,
         width: 1,
       ),
+    );
+  }
+
+  /// Soft-white (`#F4F4F5`) stadium pill decoration matching Galerie Chroma buttons.
+  static BoxDecoration pillDecoration({
+    Color? color,
+    bool solidDark = false,
+  }) {
+    return BoxDecoration(
+      color: solidDark ? labelPrimary : (color ?? pillFill),
+      borderRadius: BorderRadius.circular(999),
     );
   }
 
@@ -454,62 +468,59 @@ class AppTheme {
     final tertiaryInk = now
         ? (dark ? _nowDarkLabelTertiary : _nowLightLabelTertiary)
         : (dark ? _zenDarkLabelTertiary : _zenLightLabelTertiary);
-    final statusGreen = now
-        ? (dark ? nowPeach : const Color(0xFFD45500))
-        : (dark ? const Color(0xFF34D399) : const Color(0xFF16A34A));
-    final hFont = now ? 'Inter' : 'HelveticaNeue';
-    final bFont = now ? 'Inter' : 'Helvetica';
+    final hFont = now ? 'Inter' : 'GalerieText';
+    final bFont = now ? 'Inter' : 'GalerieText';
 
     final bodyStyle = TextStyle(
       fontFamily: bFont,
-      fontSize: 15.5,
+      fontSize: 16,
       fontWeight: FontWeight.w400,
-      letterSpacing: -0.1,
-      height: 1.38,
+      letterSpacing: -0.05,
+      height: 1.46,
       color: primaryInk,
     );
     final headlineStyle = TextStyle(
       fontFamily: hFont,
-      fontSize: 15.5,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.25,
-      height: 1.28,
+      fontSize: 16,
+      fontWeight: FontWeight.w400,
+      letterSpacing: -0.15,
+      height: 1.26,
       color: primaryInk,
     );
     final title2Style = TextStyle(
       fontFamily: hFont,
-      fontSize: 22,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.5,
-      height: 1.2,
+      fontSize: 23,
+      fontWeight: FontWeight.w400,
+      letterSpacing: -0.4,
+      height: 1.16,
       color: primaryInk,
     );
     final title3Style = TextStyle(
       fontFamily: hFont,
       fontSize: 18,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.35,
-      height: 1.24,
+      fontWeight: FontWeight.w400,
+      letterSpacing: -0.2,
+      height: 1.22,
       color: primaryInk,
     );
     final largeTitleStyle = TextStyle(
       fontFamily: hFont,
-      fontSize: 32,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.8,
-      height: 1.12,
+      fontSize: 30,
+      fontWeight: FontWeight.w400,
+      letterSpacing: -0.6,
+      height: 1.1,
       color: primaryInk,
     );
     final subheadlineStyle = TextStyle(
-      fontFamily: bFont,
-      fontSize: 13.5,
+      fontFamily: buttonFont,
+      fontSize: 13,
       fontWeight: FontWeight.w400,
       letterSpacing: 0.0,
       height: 1.4,
       color: secondaryInk,
     );
     final captionStyle = TextStyle(
-      fontFamily: bFont,
+      fontFamily: buttonFont,
       fontSize: 12,
       fontWeight: FontWeight.w400,
       letterSpacing: 0.0,
@@ -532,17 +543,20 @@ class AppTheme {
         headlineSmall: title3Style,
         titleLarge: title3Style,
         titleMedium: headlineStyle,
-        titleSmall: headlineStyle.copyWith(fontSize: 14),
+        titleSmall: headlineStyle.copyWith(fontSize: 14.5),
         bodyLarge: bodyStyle,
-        bodyMedium: subheadlineStyle.copyWith(color: primaryInk),
+        bodyMedium: bodyStyle.copyWith(fontSize: 15),
         bodySmall: captionStyle,
-        labelLarge: headlineStyle.copyWith(fontSize: 14.5),
+        labelLarge: TextStyle(
+          fontFamily: buttonFont,
+          fontSize: 14,
+          color: primaryInk,
+        ),
         labelMedium: captionStyle,
         labelSmall: captionStyle.copyWith(fontSize: 11),
       ),
-      splashColor: (dark ? Colors.white : Colors.black).withValues(alpha: 0.04),
-      highlightColor:
-          (dark ? Colors.white : Colors.black).withValues(alpha: 0.025),
+      splashColor: primaryInk.withValues(alpha: 0.04),
+      highlightColor: primaryInk.withValues(alpha: 0.025),
       cupertinoOverrideTheme: CupertinoThemeData(
         brightness: brightness,
         primaryColor: primaryInk,
@@ -558,7 +572,7 @@ class AppTheme {
       colorScheme: dark
           ? ColorScheme.dark(
               primary: primaryInk,
-              secondary: statusGreen,
+              secondary: chromaGreen,
               surface: surf,
               onPrimary: bg,
               onSecondary: bg,
@@ -566,10 +580,10 @@ class AppTheme {
             )
           : ColorScheme.light(
               primary: primaryInk,
-              secondary: statusGreen,
+              secondary: chromaGreen,
               surface: surf,
-              onPrimary: surf,
-              onSecondary: surf,
+              onPrimary: bg,
+              onSecondary: bg,
               onSurface: primaryInk,
             ),
       appBarTheme: AppBarTheme(
@@ -578,7 +592,7 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: true,
-        titleTextStyle: headlineStyle,
+        titleTextStyle: navTitle,
       ),
       dividerColor: sep,
       cardTheme: CardThemeData(
@@ -586,7 +600,7 @@ class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: border, width: 1),
         ),
       ),
@@ -597,40 +611,38 @@ class AppTheme {
           fontFamily: bFont,
           fontWeight: FontWeight.w400,
           color: tertiaryInk,
-          fontSize: 14.5,
-          letterSpacing: 0.0,
+          fontSize: 15,
         ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 11,
+          horizontal: 16,
+          vertical: 12,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: border, width: 1),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: border, width: 1),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: borderStrong, width: 1.2),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: borderStrong, width: 1),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: elev,
-        contentTextStyle: subheadlineStyle.copyWith(color: primaryInk),
+        backgroundColor: primaryInk,
+        contentTextStyle: subheadlineStyle.copyWith(color: bg),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: border, width: 1),
+          borderRadius: BorderRadius.circular(999),
         ),
       ),
     );
   }
 }
 
-/// Calm flat section container with subtle 1px hairline border.
+/// Calm lineless section container for Galerie Chroma.
 class CupertinoInsetGroupedSection extends StatelessWidget {
   final String? header;
   final String? footer;
@@ -642,28 +654,12 @@ class CupertinoInsetGroupedSection extends StatelessWidget {
     this.header,
     this.footer,
     required this.children,
-    this.margin = const EdgeInsets.symmetric(horizontal: 16),
+    this.margin = const EdgeInsets.symmetric(horizontal: 20),
   });
 
   @override
   Widget build(BuildContext context) {
     Theme.of(context);
-    final separatedChildren = <Widget>[];
-    for (int i = 0; i < children.length; i++) {
-      separatedChildren.add(children[i]);
-      if (i < children.length - 1) {
-        separatedChildren.add(
-          Divider(
-            height: 0.75,
-            thickness: 0.75,
-            indent: 16,
-            endIndent: 16,
-            color: AppTheme.separator,
-          ),
-        );
-      }
-    }
-
     return Padding(
       padding: margin,
       child: Column(
@@ -671,32 +667,24 @@ class CupertinoInsetGroupedSection extends StatelessWidget {
         children: [
           if (header != null)
             Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              padding: const EdgeInsets.only(bottom: 10),
               child: Text(
-                header!,
-                style: AppTheme.footnote.copyWith(
-                  fontFamily: AppTheme.headingFont,
-                  fontWeight: FontWeight.w500,
-                  color: AppTheme.labelTertiary,
-                ),
+                header!.toUpperCase(),
+                style: AppTheme.kicker,
               ),
             ),
-          Container(
-            width: double.infinity,
-            decoration: AppTheme.obsidianCardDecoration(radius: 16),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: separatedChildren,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
           ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.only(left: 4, right: 4, top: 8),
+              padding: const EdgeInsets.only(top: 8),
               child: Text(
                 footer!,
                 style: AppTheme.caption1.copyWith(
-                  color: AppTheme.labelTertiary,
+                  color: AppTheme.labelSecondary,
+                  height: 1.45,
                 ),
               ),
             ),

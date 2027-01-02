@@ -3,7 +3,7 @@ description: "Zen — A calm, minimalist conscious time tracker with customizabl
 publish_to: 'none'
 
 # Track app version (versionName+versionCode) separately from Drift schemaVersion.
-version: 5.1.1+60
+version: 6.0.0+61
 
 environment:
   sdk: ^3.5.0
@@ -45,7 +45,27 @@ flutter:
     - assets/images/zen_lotus.png
     - assets/images/zen_settings_emblem.png
     - assets/images/zen_gradient_bg.png
+    - assets/images/zen_icon_v5.png
   fonts:
+    - family: GalerieText
+      fonts:
+        - asset: assets/fonts/GalerieText-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/GalerieText-Italic.ttf
+          weight: 400
+          style: italic
+    - family: ROMWide
+      fonts:
+        - asset: assets/fonts/ROMWide-Regular.ttf
+          weight: 400
+    - family: TgnSoftRound
+      fonts:
+        - asset: assets/fonts/TgnSoftRound-Regular.ttf
+          weight: 400
+    - family: NectoMono
+      fonts:
+        - asset: assets/fonts/NectoMono-Regular.ttf
+          weight: 400
     - family: HelveticaNeue
       fonts:
         - asset: assets/fonts/HelveticaNeue-Medium.ttf

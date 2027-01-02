@@ -29,7 +29,7 @@ enum ApkInstallStatus {
 }
 
 class AppUpdateService {
-  static const String currentVersionFallback = '5.1.1';
+  static const String currentVersionFallback = '6.0.0';
   static const String githubLatestReleaseUrl =
       'https://api.github.com/repos/etreks/Zen-habit-/releases/latest';
   static const String netlifyReleaseFallbackUrl =

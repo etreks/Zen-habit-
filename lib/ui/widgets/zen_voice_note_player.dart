@@ -44,38 +44,54 @@ class ZenVoiceNotePlayer extends StatelessWidget {
             vertical: compact ? 8 : 10,
           ),
           decoration: BoxDecoration(
-            color: AppTheme.secondarySystemBackground,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: AppTheme.isDark
-                  ? Colors.white.withValues(alpha: 0.09)
-                  : Colors.black.withValues(alpha: 0.08),
-              width: 0.6,
-            ),
+            color: AppTheme.pillFill,
+            borderRadius: BorderRadius.circular(999),
           ),
           child: Row(
             children: [
-              ZenPressable(
-                pressedScale: 0.9,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  unawaited(VoiceNoteService.instance.togglePlay(path));
+              ValueListenableBuilder<String?>(
+                valueListenable: VoiceNoteService.instance.loadingPath,
+                builder: (context, loading, _) {
+                  final isLoading = loading == path;
+                  return ZenPressable(
+                    pressedScale: 0.9,
+                    onTap: () async {
+                      HapticFeedback.selectionClick();
+                      final ok = await VoiceNoteService.instance.togglePlay(path);
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Could not play voice message yet — wait a moment or check connection.'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    },
+                    child: Container(
+                      width: compact ? 30 : 34,
+                      height: compact ? 30 : 34,
+                      decoration: BoxDecoration(
+                        color: AppTheme.labelPrimary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: isLoading
+                          ? Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: AppTheme.systemBackground,
+                              ),
+                            )
+                          : Icon(
+                              isPlaying
+                                  ? CupertinoIcons.pause_fill
+                                  : CupertinoIcons.play_fill,
+                              size: compact ? 13 : 14,
+                              color: AppTheme.systemBackground,
+                            ),
+                    ),
+                  );
                 },
-                child: Container(
-                  width: compact ? 30 : 34,
-                  height: compact ? 30 : 34,
-                  decoration: BoxDecoration(
-                    color: AppTheme.labelPrimary,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    isPlaying
-                        ? CupertinoIcons.pause_fill
-                        : CupertinoIcons.play_fill,
-                    size: compact ? 13 : 14,
-                    color: AppTheme.systemBackground,
-                  ),
-                ),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -59,6 +59,19 @@ class ZenWidgetService {
     }
   }
 
+  /// Requests Android OS to pin a live Zen widget onto the phone home screen.
+  static Future<bool> requestPinWidget(String widgetType) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'requestPinWidget',
+        widgetType,
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Checks if the app was cold-launched by tapping any chat's Zen home screen widget.
   static Future<ZenWidgetAction?> consumePendingWidgetAction() async {
     try {

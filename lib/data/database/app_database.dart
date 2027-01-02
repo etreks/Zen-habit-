@@ -1664,6 +1664,7 @@ class AppDatabase extends _$AppDatabase {
       if (m.id != milestoneId) return m;
       return m.copyWith(
         isCompleted: completed,
+        notCompleted: false,
         completedAtMs: completed ? nowMs : null,
         updatedAtMs: nowMs,
         clearCompletedAt: !completed,
@@ -1677,8 +1678,119 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<BottleneckItem?> setBottleneckMilestoneNotCompleted({
+    required String habitId,
+    required String bottleneckId,
+    required String milestoneId,
+    required bool notCompleted,
+    DateTime? now,
+  }) async {
+    final existing = await getBottleneckById(habitId, bottleneckId);
+    if (existing == null) return null;
+    final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final updatedMilestones = existing.milestones.map((m) {
+      if (m.id != milestoneId) return m;
+      return m.copyWith(
+        isCompleted: false,
+        notCompleted: notCompleted,
+        updatedAtMs: nowMs,
+        clearCompletedAt: true,
+      );
+    }).toList();
+    return updateBottleneck(
+      habitId: habitId,
+      bottleneckId: bottleneckId,
+      milestones: updatedMilestones,
+      now: now,
+    );
+  }
+
+  /// Returns all today/overdue milestones across active bottlenecks, INCLUDING
+  /// ones completed today (so Today's 3D deck turns them neutral gray in place),
+  /// while excluding milestones moved to `notCompleted`.
+  Future<List<UpcomingMilestoneEntry>> getTodayMilestones({
+    DateTime? now,
+  }) async {
+    final localNow = (now ?? DateTime.now()).toLocal();
+    final todayKey = HabitDateUtils.toLocalDateKey(localNow);
+    final topHabits = await getTopLevelHabits();
+    final entries = <UpcomingMilestoneEntry>[];
+
+    for (final habit in topHabits) {
+      final bottlenecks = await getBottlenecksForHabit(habit.id);
+      for (final bn in bottlenecks) {
+        if (!bn.isActive) continue;
+        for (final m in bn.milestones) {
+          if (m.notCompleted || m.dueDateKey.trim().isEmpty) continue;
+          final days = m.daysUntilDue(now: localNow);
+          if (days > 0) continue;
+          if (m.isCompleted) {
+            // Keep completed today's deadlines visible on the Today deck (turned gray)
+            final completedToday = m.completedAtMs != null &&
+                HabitDateUtils.toLocalDateKey(
+                      DateTime.fromMillisecondsSinceEpoch(m.completedAtMs!),
+                    ) ==
+                    todayKey;
+            if (!completedToday && days < 0) continue;
+          }
+          entries.add(
+            UpcomingMilestoneEntry(
+              habit: habit,
+              bottleneck: bn,
+              milestone: m,
+              daysUntilDue: days,
+            ),
+          );
+        }
+      }
+    }
+
+    entries.sort((a, b) {
+      // Active first, then completed (gray), then due date, then chat order
+      if (a.milestone.isCompleted != b.milestone.isCompleted) {
+        return a.milestone.isCompleted ? 1 : -1;
+      }
+      final cmp = a.milestone.dueDateKey.compareTo(b.milestone.dueDateKey);
+      if (cmp != 0) return cmp;
+      return a.habit.sortOrder.compareTo(b.habit.sortOrder);
+    });
+    return entries;
+  }
+
+  /// Returns all milestones explicitly moved to "Not completed" (left-swiped).
+  Future<List<UpcomingMilestoneEntry>> getNotCompletedMilestones({
+    DateTime? now,
+  }) async {
+    final localNow = (now ?? DateTime.now()).toLocal();
+    final topHabits = await getTopLevelHabits();
+    final entries = <UpcomingMilestoneEntry>[];
+
+    for (final habit in topHabits) {
+      final bottlenecks = await getBottlenecksForHabit(habit.id);
+      for (final bn in bottlenecks) {
+        if (!bn.isActive) continue;
+        for (final m in bn.milestones) {
+          if (!m.notCompleted || m.isCompleted || m.dueDateKey.trim().isEmpty) {
+            continue;
+          }
+          entries.add(
+            UpcomingMilestoneEntry(
+              habit: habit,
+              bottleneck: bn,
+              milestone: m,
+              daysUntilDue: m.daysUntilDue(now: localNow),
+            ),
+          );
+        }
+      }
+    }
+
+    entries.sort((a, b) => a.milestone.dueDateKey.compareTo(b.milestone.dueDateKey));
+    return entries;
+  }
+
   /// Returns all uncompleted milestones across all active (non-overcome)
-  /// bottlenecks sorted chronologically (overdue first).
+  /// bottlenecks sorted chronologically (overdue first), excluding `notCompleted`.
   Future<List<UpcomingMilestoneEntry>> getUpcomingMilestones({
     DateTime? now,
   }) async {
@@ -1691,7 +1803,9 @@ class AppDatabase extends _$AppDatabase {
       for (final bn in bottlenecks) {
         if (!bn.isActive) continue;
         for (final m in bn.milestones) {
-          if (m.isCompleted || m.dueDateKey.trim().isEmpty) continue;
+          if (m.isCompleted || m.notCompleted || m.dueDateKey.trim().isEmpty) {
+            continue;
+          }
           entries.add(
             UpcomingMilestoneEntry(
               habit: habit,

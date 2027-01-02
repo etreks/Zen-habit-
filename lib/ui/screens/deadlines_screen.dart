@@ -13,6 +13,7 @@ import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/bottleneck_page_screen.dart';
 import 'package:habit_chats/ui/screens/habit_chat_screen.dart';
+import 'package:habit_chats/ui/widgets/galerie_chroma_widgets.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 import 'package:habit_chats/ui/widgets/zen_voice_note_player.dart';
 import 'package:intl/intl.dart';
@@ -52,6 +53,8 @@ class DeadlinesScreen extends StatefulWidget {
 
 class _DeadlinesScreenState extends State<DeadlinesScreen> {
   List<UpcomingMilestoneEntry> _upcoming = const [];
+  List<UpcomingMilestoneEntry> _notCompleted = const [];
+  bool _deckMode = true;
   bool _loading = true;
 
   @override
@@ -63,10 +66,12 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
   Future<void> _load() async {
     final now = DateTime.now();
     final upcoming = await widget.db.getUpcomingMilestones(now: now);
+    final notComp = await widget.db.getNotCompletedMilestones(now: now);
 
     if (mounted) {
       setState(() {
         _upcoming = upcoming;
+        _notCompleted = notComp;
         _loading = false;
       });
     }
@@ -329,14 +334,6 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
   @override
   Widget build(BuildContext context) {
     final sections = _buildSections();
-    final overdueCount = _upcoming.where((e) => e.daysUntilDue < 0).length;
-    final todayCount = _upcoming.where((e) => e.daysUntilDue == 0).length;
-
-    final summaryParts = <String>[
-      '${_upcoming.length} ${_upcoming.length == 1 ? 'deadline' : 'deadlines'}',
-      if (overdueCount > 0) '$overdueCount overdue',
-      if (todayCount > 0) '$todayCount today',
-    ];
 
     return Scaffold(
       backgroundColor: AppTheme.systemBackground,
@@ -351,78 +348,89 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                   parent: BouncingScrollPhysics(),
                 ),
                 slivers: [
-                  // Minimal Swiss top bar
+                  // Version 5 (Galerie Chroma) top bar with Deck / List pill toggle
                   SliverToBoxAdapter(
-                    child: ZenGlassContainer(
-                      borderRadius: BorderRadius.zero,
-                      blurSigma: 22,
-                      borderColor: Colors.transparent,
-                      child: SafeArea(
-                        bottom: false,
-                        child: SizedBox(
-                          height: 52,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                IconButton(
-                                  key: const Key('deadlines_back_button'),
-                                  icon: Icon(
-                                    CupertinoIcons.chevron_back,
-                                    size: 21,
-                                    color: AppTheme.labelPrimary,
-                                  ),
-                                  onPressed: () => Navigator.of(context).pop(),
-                                ),
-                                Expanded(
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.baseline,
-                                    textBaseline: TextBaseline.alphabetic,
-                                    children: [
-                                      Text(
-                                        'Deadlines',
-                                        key:
-                                            const Key('deadlines_screen_title'),
-                                        style: AppTheme.navTitle.copyWith(
-                                          height: 1.0,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Text(
-                                          summaryParts.join(' · '),
-                                          key: const Key(
-                                            'deadlines_summary_inline',
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: AppTheme.action.copyWith(
-                                            height: 1.0,
-                                            fontWeight: FontWeight.w400,
-                                            color: overdueCount > 0
-                                                ? AppTheme.systemRed
-                                                : AppTheme.labelSecondary,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                              ],
+                    child: SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                        child: Row(
+                          children: [
+                            ChromaPillButton(
+                              key: const Key('deadlines_back_button'),
+                              iconOnly: true,
+                              onTap: () => Navigator.of(context).pop(),
+                              child: const Icon(
+                                CupertinoIcons.chevron_back,
+                                size: 17,
+                              ),
                             ),
-                          ),
+                            Expanded(
+                              child: Text(
+                                'Deadlines',
+                                key: const Key('deadlines_screen_title'),
+                                textAlign: TextAlign.center,
+                                style: AppTheme.navTitle,
+                              ),
+                            ),
+                            ChromaPillButton(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 7,
+                              ),
+                              minHeight: 34,
+                              onTap: () =>
+                                  setState(() => _deckMode = !_deckMode),
+                              child: Text(
+                                _deckMode ? 'List' : 'Deck',
+                                style: AppTheme.buttonText
+                                    .copyWith(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
 
-                  if (sections.isEmpty)
+                  if (_deckMode)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
+                        child: ChromaDeadlineDeck(
+                          entries: _upcoming,
+                          tall: true,
+                          onToggleComplete: (entry, completed) async {
+                            await widget.db.toggleBottleneckMilestone(
+                              habitId: entry.habit.id,
+                              bottleneckId: entry.bottleneck.id,
+                              milestoneId: entry.milestone.id,
+                              completed: completed,
+                            );
+                            await _load();
+                            if (widget.onChanged != null) {
+                              unawaited(widget.onChanged!());
+                            }
+                          },
+                          onMarkNotCompleted: (entry) async {
+                            await widget.db.setBottleneckMilestoneNotCompleted(
+                              habitId: entry.habit.id,
+                              bottleneckId: entry.bottleneck.id,
+                              milestoneId: entry.milestone.id,
+                              notCompleted: true,
+                            );
+                            await _load();
+                            if (widget.onChanged != null) {
+                              unawaited(widget.onChanged!());
+                            }
+                          },
+                          onOpen: (entry) =>
+                              _openBottleneck(entry.habit, entry.bottleneck),
+                          onReschedule: _changeDate,
+                        ),
+                      ),
+                    )
+                  else if (sections.isEmpty && _notCompleted.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: Center(
@@ -437,13 +445,10 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                                 color: AppTheme.labelSecondary,
                               ),
                               const SizedBox(height: 12),
-                              Text(
-                                'All clear',
-                                style: AppTheme.title3,
-                              ),
+                              Text('All clear', style: AppTheme.title3),
                               const SizedBox(height: 6),
                               Text(
-                                'No upcoming bottleneck deadlines. Add a date inside any bottleneck to see it here.',
+                                'No upcoming bottleneck deadlines.',
                                 textAlign: TextAlign.center,
                                 style: AppTheme.subheadline,
                               ),
@@ -453,6 +458,65 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                       ),
                     )
                   else ...[
+                    if (_notCompleted.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Not completed',
+                                style: AppTheme.editorialItalic.copyWith(
+                                  fontSize: 20,
+                                  color: AppTheme.labelSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              for (final e in _notCompleted)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 6),
+                                  child: Row(
+                                    children: [
+                                      GestureDetector(
+                                        onTap: () async {
+                                          await widget.db
+                                              .setBottleneckMilestoneNotCompleted(
+                                            habitId: e.habit.id,
+                                            bottleneckId: e.bottleneck.id,
+                                            milestoneId: e.milestone.id,
+                                            notCompleted: false,
+                                          );
+                                          await _load();
+                                          if (widget.onChanged != null) {
+                                            unawaited(widget.onChanged!());
+                                          }
+                                        },
+                                        child: const Padding(
+                                          padding: EdgeInsets.only(right: 10),
+                                          child: Icon(
+                                            CupertinoIcons.xmark_circle,
+                                            size: 18,
+                                            color: AppTheme.chromaDanger,
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          e.milestone.displayLabel,
+                                          style: AppTheme.reading.copyWith(
+                                            color: AppTheme.labelSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     // Dated sections: Overdue -> Today -> Tomorrow -> This Week -> Upcoming
                     for (final section in sections)
                       SliverToBoxAdapter(

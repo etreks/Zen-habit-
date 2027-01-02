@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/core/date_utils.dart';
@@ -18,7 +17,7 @@ import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/habit_info_screen.dart';
 import 'package:habit_chats/ui/widgets/bottlenecks_tab_view.dart';
-import 'package:habit_chats/ui/widgets/now_playing_orb.dart';
+import 'package:habit_chats/ui/widgets/galerie_chroma_widgets.dart';
 import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/zen_auto_list_formatter.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
@@ -64,6 +63,8 @@ class _HabitChatScreenState extends State<HabitChatScreen>
   late TextEditingController _sessionTitleController;
   int _selectedPreset = 10;
   Timer? _ticker;
+  Timer? _sharedPollTimer;
+  bool _sharedPollInFlight = false;
   String? _selectedSubHabitId;
   bool _isSubmittingTimedAction = false;
 
@@ -82,12 +83,32 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _onTick();
     });
+    _sharedPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_sharedLink != null && !_sharedPollInFlight) {
+        unawaited(_pollSharedChatLive());
+      }
+    });
+  }
+
+  Future<void> _pollSharedChatLive() async {
+    final habit = _habit;
+    if (habit == null || _sharedLink == null || _sharedPollInFlight) return;
+    _sharedPollInFlight = true;
+    try {
+      final updatedSpace = await _accountService.pullSharedSpaceNow(habit.id);
+      if (updatedSpace != null && mounted) {
+        await _refreshMessages();
+      }
+    } finally {
+      _sharedPollInFlight = false;
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
+    _sharedPollTimer?.cancel();
     _sessionTitleController.dispose();
     _scrollController.dispose();
     _sectionPageController.dispose();
@@ -695,109 +716,78 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     final habitColor = colorSpec.color;
     final unit = habit.type == 'timed' ? 'min' : 'reps';
 
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyle,
+      child: Scaffold(
       backgroundColor: AppTheme.systemBackground,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Row 8 Lineless top bar: chevron-only back | centered chat title | minimalist Stats icon
-          ZenGlassContainer(
-            borderRadius: BorderRadius.zero,
-            blurSigma: 24,
-            borderColor: Colors.transparent,
-            tintColor: AppTheme.glassFill,
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: 52,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            key: const Key('chat_back_button'),
-                            tooltip: 'Back',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 40,
-                              minHeight: 40,
-                            ),
-                            icon: Icon(
-                              CupertinoIcons.chevron_back,
-                              color: AppTheme.labelPrimary,
-                              size: 21,
-                            ),
-                            onPressed: () => Navigator.of(context).maybePop(),
-                          ),
-                          Expanded(
-                            child: Text(
-                              habit.name,
-                              key: const Key('chat_header_title'),
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppBrand.isNow
-                                  ? AppTheme.editorialItalic.copyWith(
-                                      fontSize: 24,
-                                      height: 1.1,
-                                    )
-                                  : AppTheme.navTitle,
-                            ),
-                          ),
-                          ZenPressable(
-                            key: const Key('chat_info_button'),
-                            pressedScale: 0.88,
-                            onTap: () async {
-                              final deleted =
-                                  await Navigator.of(context).push<bool>(
-                                CupertinoPageRoute(
-                                  builder: (_) => HabitInfoScreen(
-                                    db: widget.db,
-                                    habitId: habit.id,
-                                  ),
-                                ),
-                              );
-                              if (deleted == true && context.mounted) {
-                                Navigator.of(context).pop();
-                                return;
-                              }
-                              await _loadInitial();
-                            },
-                            child: SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: Center(
-                                child: ZenStatsBarsIcon(
-                                  color: AppTheme.labelPrimary,
-                                  size: 18,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+          // Version 5 (Galerie Chroma) top bar: NO chat title when opened!
+          // Left: soft-white ‹ pill | Right: 3-bar Stats pill opening floating blurred Stats window
+          SafeArea(
+            bottom: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      ChromaPillButton(
+                        key: const Key('chat_back_button'),
+                        iconOnly: true,
+                        onTap: () => Navigator.of(context).maybePop(),
+                        child: const Icon(
+                          CupertinoIcons.chevron_back,
+                          size: 17,
+                        ),
+                      ),
+                      ChromaPillButton(
+                        key: const Key('chat_info_button'),
+                        iconOnly: true,
+                        onTap: () async {
+                          final deleted = await showFloatingHabitStatsOverlay(
+                            context: context,
+                            db: widget.db,
+                            habitId: habit.id,
+                          );
+                          if (deleted == true && context.mounted) {
+                            Navigator.of(context).pop();
+                            return;
+                          }
+                          await _loadInitial();
+                        },
+                        child: const ChromaStatsBarsIcon(size: 16),
+                      ),
+                    ],
+                  ),
+                ),
+                // Centered upright Tracker & Bottlenecks pills + subtle 1px hairline below
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 15),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: Color(0x1409090B),
+                        width: 1,
                       ),
                     ),
                   ),
-                  // Clean boxless 2-section switcher: Tracker ▲ | Bottlenecks (no divider line!)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
-                    child: _ZenSlidingSectionSwitcher(
-                      pageController: _sectionPageController,
-                      fallbackIndex: _section.index,
-                      trackerLabel: 'Tracker',
-                      bottlenecksLabel: 'Bottlenecks',
-                      onSelectTracker: () =>
-                          _switchSection(_ChatSection.tracker),
-                      onSelectBottlenecks: () =>
-                          _switchSection(_ChatSection.bottlenecks),
-                    ),
+                  child: _ZenSlidingSectionSwitcher(
+                    pageController: _sectionPageController,
+                    fallbackIndex: _section.index,
+                    trackerLabel: 'Tracker',
+                    bottlenecksLabel: 'Bottlenecks',
+                    onSelectTracker: () =>
+                        _switchSection(_ChatSection.tracker),
+                    onSelectBottlenecks: () =>
+                        _switchSection(_ChatSection.bottlenecks),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
 
@@ -813,45 +803,38 @@ class _HabitChatScreenState extends State<HabitChatScreen>
               },
               children: [
                 _KeepAliveTabPage(
-                  child: Column(
+                  child: Stack(
                     children: [
-                      _buildDailyGoalProgressStrip(habit, habitColor, unit),
-                      if (AppBrand.isNow &&
-                          habit.type == 'timed' &&
-                          _activeSession != null &&
-                          (_activeSession!.status == 'running' ||
-                              _activeSession!.status == 'awaiting_keep_going'))
-                        Expanded(
-                          child: Center(
-                            child: SingleChildScrollView(
-                              child: _buildNowPlayingHero(habit, habitColor),
+                      Column(
+                        children: [
+                          _buildDailyGoalProgressStrip(habit, habitColor, unit),
+                          Expanded(
+                            child: Container(
+                              key: const Key('chat_tracker_feed_bg'),
+                              color: AppTheme.systemBackground,
+                              child: habit.type == 'timed'
+                                  ? _buildTimedMessagesList(
+                                      habit,
+                                      habitColor,
+                                      unit,
+                                    )
+                                  : _buildCountedMessagesList(
+                                      habit,
+                                      habitColor,
+                                      unit,
+                                    ),
                             ),
                           ),
-                        )
-                      else ...[
-                        Expanded(
-                          child: Container(
-                            key: const Key('chat_tracker_feed_bg'),
-                            color: AppTheme.isDark
-                                ? const Color(0xFF1A1A1A)
-                                : const Color(0xFFF2F2F0),
-                            child: habit.type == 'timed'
-                                ? _buildTimedMessagesList(
-                                    habit,
-                                    habitColor,
-                                    unit,
-                                  )
-                                : _buildCountedMessagesList(
-                                    habit,
-                                    habitColor,
-                                    unit,
-                                  ),
-                          ),
-                        ),
-                        habit.type == 'timed'
+                        ],
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: habit.type == 'timed'
                             ? _buildTimedBottomBar(habit, habitColor)
                             : _buildCountedBottomBar(habit, habitColor),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -864,6 +847,13 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                   pinnedBottleneckId: _pinnedBottleneckId,
                   canAddBottleneck: !(_sharedLink?.isMember ?? false),
                   canArchive: !(_sharedLink?.isMember ?? false),
+                  onPollRemote: _sharedLink != null
+                      ? (item) async {
+                          await _accountService.pullSharedSpaceNow(habit.id);
+                          await _refreshMessages();
+                          return widget.db.getBottleneckById(habit.id, item.id);
+                        }
+                      : null,
                   onInvite: (_sharedLink == null || _sharedLink!.isAdmin)
                       ? () async {
                           final created = await showCreateSharedInviteSheet(
@@ -1014,6 +1004,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -1026,54 +1017,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
       return m == 0 ? '${h}h' : '${h}h ${m}m';
     }
     return '${safe}m';
-  }
-
-  Widget _buildNowPlayingHero(Habit habit, Color habitColor) {
-    final active = _activeSession!;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final awaiting = active.status == 'awaiting_keep_going';
-
-    String timerText;
-    double progress = 0.0;
-    if (active.isStopwatch && !awaiting) {
-      final startMs = _activeStopwatchBlockStartMs ?? active.startedAt;
-      final elapsedSec =
-          ((nowMs - startMs) / 1000).clamp(0, 86400 * 10).toInt();
-      final hh = elapsedSec ~/ 3600;
-      final mm = ((elapsedSec % 3600) ~/ 60).toString().padLeft(2, '0');
-      final ss = (elapsedSec % 60).toString().padLeft(2, '0');
-      timerText = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
-    } else if (!awaiting) {
-      final endMs = active.activeBlockEndAt ?? nowMs;
-      final blockStartMs = _activeStopwatchBlockStartMs ?? active.startedAt;
-      final totalMs = (endMs - blockStartMs).clamp(1, 86400000);
-      final elapsedMs = (nowMs - blockStartMs).clamp(0, totalMs);
-      progress = elapsedMs / totalMs;
-      final remSec = ((endMs - nowMs) / 1000).ceil().clamp(0, 86400);
-      final hh = remSec ~/ 3600;
-      final mm = ((remSec % 3600) ~/ 60).toString().padLeft(2, '0');
-      final ss = (remSec % 60).toString().padLeft(2, '0');
-      timerText = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
-    } else {
-      timerText = _formatCompactMinutes(active.totalMinutes);
-      progress = 1.0;
-    }
-
-    return NowPlayingSessionHero(
-      trackTitle: active.title,
-      artistName: habit.name,
-      chatColor: habitColor,
-      timerText: timerText,
-      progress: progress,
-      isStopwatch: active.isStopwatch,
-      awaitingKeepGoing: awaiting,
-      onKeepGoing10: awaiting ? () => _handleKeepGoing(10) : null,
-      onStopOrFinish: awaiting
-          ? _handleCloseKeepGoingSession
-          : (active.isStopwatch
-              ? _handleFinishStopwatch
-              : _handleStopGymSession),
-    );
   }
 
   Widget _buildDailyGoalProgressStrip(
@@ -1101,8 +1044,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
     }
 
     final goal = habit.goal > 0 ? habit.goal : 1;
-    final ratio = (todayDone / goal).clamp(0.0, 1.0);
-    final visualRatio = todayDone > 0 && ratio < 0.025 ? 0.025 : ratio;
     final remaining = (goal - todayDone).clamp(0, goal);
     final goalMet = todayDone >= goal;
 
@@ -1115,111 +1056,26 @@ class _HabitChatScreenState extends State<HabitChatScreen>
 
     return Container(
       key: const Key('chat_daily_goal_progress'),
-      decoration: BoxDecoration(
-        color: AppTheme.isDark
-            ? const Color(0xFF0B0B0D)
-            : AppTheme.systemBackground,
-        border: Border(
-          bottom: BorderSide(
-            color: AppTheme.isDark
-                ? Colors.white.withValues(alpha: 0.11)
-                : Colors.black.withValues(alpha: 0.09),
-            width: 0.75,
+      color: AppTheme.systemBackground,
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            doneLabel.toUpperCase(),
+            style: AppTheme.kicker.copyWith(
+              fontSize: 10.5,
+              color: AppTheme.labelPrimary,
+            ),
           ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black
-                .withValues(alpha: AppTheme.isDark ? 0.34 : 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+          Text(
+            goalMet ? 'GOAL MET' : '${remainingLabel.toUpperCase()} LEFT',
+            style: AppTheme.kicker.copyWith(
+              fontSize: 10.5,
+              color: goalMet ? AppTheme.chromaGreen : AppTheme.labelSecondary,
+            ),
           ),
         ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 10, 22, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Expanded(
-                  child: Text(
-                    doneLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.headline.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: -0.2,
-                      color: AppTheme.labelPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                if (goalMet)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        CupertinoIcons.checkmark_alt,
-                        size: 13.5,
-                        color: AppTheme.systemGreen,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        'Goal met',
-                        style: AppTheme.caption1.copyWith(
-                          fontSize: 13,
-                          color: AppTheme.systemGreen,
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  Text(
-                    '$remainingLabel left',
-                    style: AppTheme.caption1.copyWith(
-                      fontSize: 13,
-                      color: AppTheme.labelSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(100),
-              child: Container(
-                height: 2.5,
-                width: double.infinity,
-                color: AppTheme.quaternarySystemFill,
-                alignment: Alignment.centerLeft,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(end: visualRatio),
-                  duration: const Duration(milliseconds: 380),
-                  curve: Curves.easeOutCubic,
-                  builder: (context, value, _) {
-                    return FractionallySizedBox(
-                      widthFactor: value,
-                      heightFactor: 1,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: habitColor,
-                          borderRadius: BorderRadius.circular(100),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1498,7 +1354,7 @@ class _HabitChatScreenState extends State<HabitChatScreen>
                         ),
                       )
                     : Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 152),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -1566,7 +1422,6 @@ class _HabitChatScreenState extends State<HabitChatScreen>
 
   Widget _buildFloatingMinimalDock({
     required Widget child,
-    Color? borderColor,
     double? topProgress,
     Color? progressColor,
   }) {
@@ -1605,500 +1460,84 @@ class _HabitChatScreenState extends State<HabitChatScreen>
 
   Widget _buildTimedBottomBar(Habit habit, Color habitColor) {
     final active = _activeSession;
+    final presets = _parsePresets(habit.presetsJson);
+    final dockDurations = <int>[
+      for (final p in presets)
+        p == DefaultHabits.stopwatchPresetValue ? 0 : p,
+    ];
+    final normalizedDurations =
+        dockDurations.isEmpty ? const [10, 20, 30, 40, 0] : dockDurations;
+    final selectedDockMin =
+        _selectedPreset == DefaultHabits.stopwatchPresetValue
+            ? 0
+            : _selectedPreset;
+    final selectedBn = _selectedBottleneck;
 
-    // 1. Running session
-    if (active != null && active.status == 'running') {
+    final isRunningOrKeep = active != null &&
+        (active.status == 'running' || active.status == 'awaiting_keep_going');
+
+    String runningClock = '00:00';
+    double runningProg = 0.0;
+    if (isRunningOrKeep) {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-
       if (active.isStopwatch) {
-        final blockStartMs = _activeStopwatchBlockStartMs ?? active.startedAt;
-        final elapsedSec =
-            ((nowMs - blockStartMs) / 1000).clamp(0, 86400 * 10).toInt();
-        final hh = elapsedSec ~/ 3600;
-        final mm = ((elapsedSec % 3600) ~/ 60).toString().padLeft(2, '0');
-        final ss = (elapsedSec % 60).toString().padLeft(2, '0');
-        final formattedElapsed = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
-        final titleLabel = active.totalMinutes > 0
-            ? '${active.title} (+${active.totalMinutes} min prior)'
-            : active.title;
-
-        return _buildFloatingMinimalDock(
-          borderColor: AppTheme.systemGreen.withValues(alpha: 0.35),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 6.5,
-                          height: 6.5,
-                          decoration: BoxDecoration(
-                            color: AppTheme.systemGreen,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            titleLabel,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTheme.footnote.copyWith(
-                              color: AppTheme.systemGreen,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      formattedElapsed,
-                      key: const Key('stopwatch_elapsed_display'),
-                      style: AppTheme.timerDisplay,
-                    ),
-                  ],
-                ),
-              ),
-              CupertinoButton(
-                key: const Key('finish_stopwatch_button'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 11,
-                ),
-                color: AppTheme.labelPrimary,
-                borderRadius: BorderRadius.circular(100),
-                onPressed: _handleFinishStopwatch,
-                child: Text(
-                  'Finish',
-                  style: AppTheme.headline.copyWith(
-                    color: AppTheme.systemBackground,
-                    fontSize: 15,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
+        final startMs = _activeStopwatchBlockStartMs ?? active.startedAt;
+        final sec = ((nowMs - startMs) / 1000).clamp(0, 86400 * 10).toInt();
+        final hh = sec ~/ 3600;
+        final mm = ((sec % 3600) ~/ 60).toString().padLeft(2, '0');
+        final ss = (sec % 60).toString().padLeft(2, '0');
+        runningClock = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
+      } else if (active.status == 'awaiting_keep_going') {
+        runningClock = '00:00';
+        runningProg = 1.0;
       } else {
-        final targetEndMs = active.activeBlockEndAt ?? nowMs;
-        final blockStartMs = _activeStopwatchBlockStartMs ?? active.startedAt;
-        final totalBlockMs = (targetEndMs - blockStartMs).clamp(1, 86400000);
-        final elapsedMs = (nowMs - blockStartMs).clamp(0, totalBlockMs);
-        final progress = elapsedMs / totalBlockMs;
-        final remainingSec =
-            ((targetEndMs - nowMs) / 1000).ceil().clamp(0, 86400);
-        final hh = remainingSec ~/ 3600;
-        final mm = ((remainingSec % 3600) ~/ 60).toString().padLeft(2, '0');
-        final ss = (remainingSec % 60).toString().padLeft(2, '0');
-        final formattedRemaining = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
-        final isFixedBlock = DefaultHabits.isSingleFixedBlock(
-          _parsePresets(habit.presetsJson),
-        );
-
-        return _buildFloatingMinimalDock(
-          borderColor: AppTheme.cardBorderStrong,
-          topProgress: progress,
-          progressColor: habitColor,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 6.5,
-                          height: 6.5,
-                          decoration: BoxDecoration(
-                            color: habitColor,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            active.title,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTheme.footnote,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      formattedRemaining,
-                      key: const Key('countdown_timer_display'),
-                      style: isFixedBlock
-                          ? AppTheme.timerDisplay.copyWith(fontSize: 36)
-                          : AppTheme.timerDisplay,
-                    ),
-                  ],
-                ),
-              ),
-              if (isFixedBlock)
-                CupertinoButton(
-                  key: const Key('stop_gym_session_button'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  color: AppTheme.systemRed.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(100),
-                  onPressed: _handleStopGymSession,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        CupertinoIcons.stop_fill,
-                        size: 12,
-                        color: AppTheme.systemRed,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Stop',
-                        style: AppTheme.headline.copyWith(
-                          color: AppTheme.systemRed,
-                          fontSize: 14.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        );
+        final endMs = active.activeBlockEndAt ?? nowMs;
+        final startMs = _activeStopwatchBlockStartMs ?? active.startedAt;
+        final totalMs = (endMs - startMs).clamp(1, 86400000);
+        runningProg = ((nowMs - startMs) / totalMs).clamp(0.0, 1.0);
+        final remSec = ((endMs - nowMs) / 1000).ceil().clamp(0, 86400);
+        final hh = remSec ~/ 3600;
+        final mm = ((remSec % 3600) ~/ 60).toString().padLeft(2, '0');
+        final ss = (remSec % 60).toString().padLeft(2, '0');
+        runningClock = hh > 0 ? '$hh:$mm:$ss' : '$mm:$ss';
       }
     }
 
-    // 2. Block finished: Keep going window
-    if (active != null && active.status == 'awaiting_keep_going') {
-      const keepGoingOptions = [10, 20, 30, 40];
-      return _buildFloatingMinimalDock(
-        borderColor: AppTheme.cardBorderStrong,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Total this session: ${active.totalMinutes} min',
-                  key: const Key('session_total_banner'),
-                  style: AppTheme.headline,
-                ),
-                CupertinoButton(
-                  key: const Key('close_keep_going_button'),
-                  padding: EdgeInsets.zero,
-                  minSize: 28,
-                  onPressed: _handleCloseKeepGoingSession,
-                  child: Text(
-                    'Done',
-                    style: AppTheme.headline.copyWith(
-                      color: habitColor,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text('Keep going', style: AppTheme.footnote),
-            const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  ...keepGoingOptions.map((mins) {
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: CupertinoButton(
-                        key: Key('keep_going_$mins'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 15,
-                          vertical: 9,
-                        ),
-                        color: AppTheme.tertiarySystemBackground,
-                        borderRadius: BorderRadius.circular(100),
-                        onPressed: () => _handleKeepGoing(mins),
-                        child: Text(
-                          '+$mins',
-                          style: AppTheme.headline.copyWith(
-                            fontSize: 15,
-                            color: AppTheme.labelPrimary,
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                  CupertinoButton(
-                    key: const Key('keep_going_stopwatch'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 15,
-                      vertical: 9,
-                    ),
-                    color: AppTheme.tertiarySystemBackground,
-                    borderRadius: BorderRadius.circular(100),
-                    onPressed: () => _handleKeepGoing(0, isStopwatch: true),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          CupertinoIcons.stopwatch,
-                          size: 14,
-                          color: AppTheme.labelPrimary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Stopwatch',
-                          style: AppTheme.headline.copyWith(
-                            fontSize: 15,
-                            color: AppTheme.labelPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // 3. Idle state: minimal Zen dock with Bottleneck picker + presets + Start
-    final presets = _parsePresets(habit.presetsJson);
-    final selectedBottleneck = _selectedBottleneck;
-    final activeBottlenecks = _bottlenecks.where((b) => b.isActive).toList();
-
-    return _buildFloatingMinimalDock(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Bottleneck selector row (lineless Row 8 — NO total bottleneck time shown in dock!)
-          if (selectedBottleneck != null || activeBottlenecks.isNotEmpty) ...[
-            ZenPressable(
-              key: const Key('bottleneck_picker_chip'),
-              onTap: () => _openBottleneckPickerSheet(habitColor),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selectedBottleneck != null
-                            ? habitColor
-                            : AppTheme.labelTertiary,
-                      ),
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Text(
-                        selectedBottleneck != null
-                            ? selectedBottleneck.title
-                            : 'Select a bottleneck',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTheme.headline.copyWith(
-                          fontSize: 14.5,
-                          fontWeight: selectedBottleneck != null
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                          color: selectedBottleneck != null
-                              ? AppTheme.labelPrimary
-                              : AppTheme.labelSecondary,
-                        ),
-                      ),
-                    ),
-                    if (selectedBottleneck != null) ...[
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        key: const Key('clear_bottleneck_button'),
-                        onTap: () => _selectBottleneck(null),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            CupertinoIcons.xmark,
-                            size: 13,
-                            color: AppTheme.labelSecondary,
-                          ),
-                        ),
-                      ),
-                    ] else
-                      Icon(
-                        CupertinoIcons.chevron_down,
-                        size: 13,
-                        color: AppTheme.labelSecondary,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-          ],
-
-          // Boxless duration presets with crisp ▲ triangle indicator
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: presets.map((preset) {
-                  final isStopwatch =
-                      preset == DefaultHabits.stopwatchPresetValue;
-                  final isSelected = _selectedPreset == preset;
-                  final String label;
-                  if (isStopwatch) {
-                    label = 'Stopwatch';
-                  } else if (preset >= 60) {
-                    final hours = preset ~/ 60;
-                    final mins = preset % 60;
-                    label = mins == 0 ? '${hours}h' : '${hours}h ${mins}m';
-                  } else {
-                    label = '${preset}m';
-                  }
-
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 18),
-                    child: GestureDetector(
-                      key: Key(
-                        isStopwatch ? 'preset_stopwatch' : 'preset_$preset',
-                      ),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() {
-                          _selectedPreset = preset;
-                        });
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 160),
-                              style: AppTheme.body.copyWith(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w400,
-                                color: isSelected
-                                    ? AppTheme.labelPrimary
-                                    : AppTheme.labelSecondary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                              child: Text(label),
-                            ),
-                            const SizedBox(height: 4),
-                            AnimatedOpacity(
-                              opacity: isSelected ? 1.0 : 0.0,
-                              duration: const Duration(milliseconds: 160),
-                              child: ZenTriangleIndicator(
-                                color: AppTheme.labelPrimary,
-                                width: 6,
-                                height: 4,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // Start row (shows title input when no bottleneck is pinned; 1-tap full Start when bottleneck is selected!)
-          Row(
-            children: [
-              if (selectedBottleneck == null) ...[
-                Expanded(
-                  child: TextField(
-                    key: const Key('session_title_input'),
-                    controller: _sessionTitleController,
-                    style: AppTheme.callout,
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: AppTheme.isDark
-                          ? const Color(0x16FFFFFF)
-                          : const Color(0x0A111113),
-                      hintText: habit.defaultSessionTitle.isEmpty
-                          ? 'Session title'
-                          : habit.defaultSessionTitle,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(
-                          color: AppTheme.cardBorderStrong,
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                flex: selectedBottleneck != null ? 1 : 0,
-                child: ZenPressable(
-                  onTap: _handleStartTimedSession,
-                  pressedScale: 0.96,
-                  child: Container(
-                    key: const Key('start_timed_session_button'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 12.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.labelPrimary,
-                      borderRadius: BorderRadius.circular(100),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          CupertinoIcons.play_fill,
-                          size: 12,
-                          color: AppTheme.systemBackground,
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          selectedBottleneck != null ? 'Start focus' : 'Start',
-                          style: AppTheme.headline.copyWith(
-                            color: AppTheme.systemBackground,
-                            fontSize: 14.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+    return ChromaFloatingBottomDock(
+      bottleneckLabel: selectedBn?.title ?? habit.name,
+      chatColor: habitColor,
+      selectedMinutes: selectedDockMin,
+      durationOptions: normalizedDurations,
+      showPlusButton: false,
+      onPickBottleneck: () => _openBottleneckPickerSheet(habitColor),
+      onStart: _handleStartTimedSession,
+      onSelectDuration: (mins) {
+        HapticFeedback.selectionClick();
+        setState(() {
+          _selectedPreset =
+              mins == 0 ? DefaultHabits.stopwatchPresetValue : mins;
+        });
+      },
+      isRunning: isRunningOrKeep,
+      isStopwatch: active?.isStopwatch ?? false,
+      isAwaitingKeepGoing: active?.status == 'awaiting_keep_going',
+      runningLabel: active?.title ?? habit.name,
+      runningClockText: runningClock,
+      progressFraction: runningProg,
+      onPlus10: (isRunningOrKeep && !(active.isStopwatch))
+          ? () => _handleKeepGoing(10)
+          : null,
+      onFinish: !isRunningOrKeep
+          ? null
+          : () {
+              if (active.status == 'awaiting_keep_going') {
+                _handleCloseKeepGoingSession();
+              } else if (active.isStopwatch) {
+                _handleFinishStopwatch();
+              } else {
+                _handleStopGymSession();
+              }
+            },
     );
   }
 
@@ -2201,61 +1640,55 @@ class _ZenSlidingSectionSwitcher extends StatelessWidget {
           )!;
 
           return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              GestureDetector(
+              ZenPressable(
                 key: const Key('chat_tab_tracker'),
-                behavior: HitTestBehavior.opaque,
+                pressedScale: 0.97,
                 onTap: onSelectTracker,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      trackerLabel,
-                      style: AppTheme.action.copyWith(
-                        fontWeight:
-                            progress < 0.5 ? FontWeight.w500 : FontWeight.w400,
-                        color: trackerColor,
-                      ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.pillFill,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    trackerLabel,
+                    style: AppTheme.body.copyWith(
+                      fontSize: 16.5,
+                      fontStyle: FontStyle.normal,
+                      height: 1.0,
+                      color: trackerColor,
                     ),
-                    const SizedBox(height: 5),
-                    Opacity(
-                      opacity: (1.0 - progress).clamp(0.0, 1.0),
-                      child: ZenTriangleIndicator(
-                        color: AppTheme.labelPrimary,
-                        width: 7,
-                        height: 4.5,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 24),
-              GestureDetector(
+              const SizedBox(width: 10),
+              ZenPressable(
                 key: const Key('chat_tab_bottlenecks'),
-                behavior: HitTestBehavior.opaque,
+                pressedScale: 0.97,
                 onTap: onSelectBottlenecks,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      bottlenecksLabel,
-                      style: AppTheme.action.copyWith(
-                        fontWeight:
-                            progress >= 0.5 ? FontWeight.w500 : FontWeight.w400,
-                        color: bottlenecksColor,
-                      ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.pillFill,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    bottlenecksLabel,
+                    style: AppTheme.body.copyWith(
+                      fontSize: 16.5,
+                      fontStyle: FontStyle.normal,
+                      height: 1.0,
+                      color: bottlenecksColor,
                     ),
-                    const SizedBox(height: 5),
-                    Opacity(
-                      opacity: progress.clamp(0.0, 1.0),
-                      child: ZenTriangleIndicator(
-                        color: AppTheme.labelPrimary,
-                        width: 7,
-                        height: 4.5,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -2274,11 +1707,14 @@ class _DateHeaderChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
+      padding: const EdgeInsets.symmetric(vertical: 16),
       child: Center(
         child: Text(
-          HabitDateUtils.formatDayHeader(localDateKey),
-          style: AppTheme.meta,
+          HabitDateUtils.formatDayHeader(localDateKey).toUpperCase(),
+          style: AppTheme.kicker.copyWith(
+            fontSize: 10.5,
+            color: AppTheme.labelSecondary,
+          ),
         ),
       ),
     );
@@ -2335,30 +1771,21 @@ class _TimedSessionBubble extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.headline.copyWith(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w500,
-                          height: 1.3,
-                          letterSpacing: -0.25,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w400,
+                          height: 1.24,
                           color: AppTheme.labelPrimary,
                         ),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      durationLabel,
-                      style: AppTheme.meta.copyWith(
-                        fontFamily: AppTheme.headingFont,
-                        fontWeight: FontWeight.w500,
+                      '$durationLabel · $startTime',
+                      style: AppTheme.buttonText.copyWith(
+                        fontSize: 12.5,
                         color: isRunning
-                            ? AppTheme.systemGreen
-                            : AppTheme.labelPrimary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '· $startTime',
-                      style: AppTheme.meta.copyWith(
+                            ? AppTheme.chromaGreen
+                            : AppTheme.labelSecondary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -2370,8 +1797,8 @@ class _TimedSessionBubble extends StatelessWidget {
                     child: Text.rich(
                       buildZenFormattedTextSpan(
                         cleanNote,
-                        AppTheme.reading.copyWith(
-                          color: AppTheme.labelPrimary.withValues(alpha: 0.84),
+                        AppTheme.focusNote.copyWith(
+                          color: AppTheme.labelPrimary.withValues(alpha: 0.78),
                         ),
                       ),
                       key: Key('session_note_body_${session.id}'),
@@ -2574,21 +2001,23 @@ class _SessionNoteEditorSheetState extends State<_SessionNoteEditorSheet> {
               key: const Key('session_note_editor_input'),
               controller: _ctrl,
               autofocus: true,
+              autocorrect: AppTheme.autocorrectEnabled,
+              enableSuggestions: AppTheme.autocorrectEnabled,
               minLines: 4,
               maxLines: 10,
               keyboardType: TextInputType.multiline,
               textCapitalization: TextCapitalization.sentences,
               inputFormatters: const [ZenAutoListTextInputFormatter()],
-              style: AppTheme.body.copyWith(
-                fontSize: 17,
-                height: 1.45,
+              style: AppTheme.focusNote.copyWith(
+                fontSize: 15.5,
+                height: 1.5,
                 color: AppTheme.labelPrimary,
               ),
               decoration: InputDecoration(
                 hintText: 'Write notes for this focus session…',
-                hintStyle: AppTheme.body.copyWith(
-                  fontSize: 17,
-                  height: 1.45,
+                hintStyle: AppTheme.focusNote.copyWith(
+                  fontSize: 15.5,
+                  height: 1.5,
                   color: AppTheme.labelSecondary,
                 ),
                 border: InputBorder.none,

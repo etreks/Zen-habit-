@@ -9,6 +9,7 @@ class BottleneckMilestone {
   final String dueDateKey; // yyyy-MM-dd
   final String note;
   final bool isCompleted;
+  final bool notCompleted;
   final int? completedAtMs;
   final int? updatedAtMs;
   final String? completedBy;
@@ -20,6 +21,7 @@ class BottleneckMilestone {
     required this.dueDateKey,
     required this.note,
     this.isCompleted = false,
+    this.notCompleted = false,
     this.completedAtMs,
     this.updatedAtMs,
     this.completedBy,
@@ -45,6 +47,7 @@ class BottleneckMilestone {
     String? dueDateKey,
     String? note,
     bool? isCompleted,
+    bool? notCompleted,
     int? completedAtMs,
     int? updatedAtMs,
     String? completedBy,
@@ -58,6 +61,7 @@ class BottleneckMilestone {
       dueDateKey: dueDateKey ?? this.dueDateKey,
       note: note ?? this.note,
       isCompleted: isCompleted ?? this.isCompleted,
+      notCompleted: notCompleted ?? this.notCompleted,
       completedAtMs:
           clearCompletedAt ? null : (completedAtMs ?? this.completedAtMs),
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
@@ -73,6 +77,7 @@ class BottleneckMilestone {
         'dueDateKey': dueDateKey,
         'note': note,
         'isCompleted': isCompleted,
+        if (notCompleted) 'notCompleted': true,
         if (completedAtMs != null) 'completedAtMs': completedAtMs,
         if (updatedAtMs != null) 'updatedAtMs': updatedAtMs,
         if (completedBy != null && completedBy!.isNotEmpty)
@@ -87,6 +92,7 @@ class BottleneckMilestone {
       dueDateKey: (json['dueDateKey'] as String?) ?? '',
       note: (json['note'] as String?) ?? '',
       isCompleted: json['isCompleted'] == true,
+      notCompleted: json['notCompleted'] == true,
       completedAtMs: (json['completedAtMs'] as num?)?.toInt(),
       updatedAtMs: (json['updatedAtMs'] as num?)?.toInt(),
       completedBy: json['completedBy'] as String?,

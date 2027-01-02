@@ -2,6 +2,8 @@ package com.zen.generalized
 
 import android.Manifest
 import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -111,6 +113,30 @@ class MainActivity : FlutterActivity() {
                     ZenHomeWidgets.updateAll(this)
                     ZenShareShortcutsHelper.publishChatShortcuts(this, chatsJson)
                     result.success(null)
+                }
+                "requestPinWidget" -> {
+                    val widgetType = call.arguments as? String ?: "deadline-deck"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val mgr = AppWidgetManager.getInstance(this)
+                        if (mgr.isRequestPinAppWidgetSupported) {
+                            val providerClass = when (widgetType) {
+                                "today-hours" -> ZenTodayWidgetProvider::class.java
+                                "quick-focus" -> ZenWidgetProvider::class.java
+                                "chats-grid" -> ZenChatsGridWidgetProvider::class.java
+                                else -> ZenDeadlinesWidgetProvider::class.java
+                            }
+                            val ok = mgr.requestPinAppWidget(
+                                ComponentName(this, providerClass),
+                                null,
+                                null
+                            )
+                            result.success(ok)
+                        } else {
+                            result.success(false)
+                        }
+                    } else {
+                        result.success(false)
+                    }
                 }
                 else -> result.notImplemented()
             }

@@ -590,7 +590,8 @@ class ZenAccountService {
       final bns = await db.getBottlenecksForHabit(h.id);
       if (sharedLink == null || sharedLink.isAdmin) {
         for (final bn in bns) {
-          bottlenecksJson.add(bn.toJson());
+          final prepared = await _ensureBottleneckMediaUploaded(bn);
+          bottlenecksJson.add(prepared.toJson());
         }
       }
 
@@ -936,26 +937,39 @@ class ZenAccountService {
     return trimmed;
   }
 
-  /// Uploads a local photo file to Zen cloud media so it loads on Web, iOS,
-  /// and every member's device inside a shared bottleneck.
-  Future<String?> uploadMediaPhoto(String localFilePath) async {
-    if (localFilePath.startsWith('http://') ||
-        localFilePath.startsWith('https://')) {
-      return localFilePath;
+  static final Map<String, String> _uploadedMediaCache = <String, String>{};
+
+  static String _mimeForMediaPath(String filePath) {
+    final lower = filePath.toLowerCase();
+    if (lower.endsWith('.m4a') || lower.endsWith('.mp4')) return 'audio/mp4';
+    if (lower.endsWith('.aac')) return 'audio/aac';
+    if (lower.endsWith('.mp3')) return 'audio/mpeg';
+    if (lower.endsWith('.webm')) return 'audio/webm';
+    if (lower.endsWith('.ogg')) return 'audio/ogg';
+    if (lower.endsWith('.wav')) return 'audio/wav';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
+  }
+
+  /// Uploads any local photo OR voice audio file to Zen cloud media so it
+  /// loads and plays immediately on Web, iOS, and every collaborator's phone.
+  Future<String?> uploadMediaFile(String localFilePath) async {
+    final trimmed = localFilePath.trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
     }
+    final cached = _uploadedMediaCache[trimmed];
+    if (cached != null) return cached;
     final session = await getSession();
     if (session == null) return null;
     try {
-      final file = File(localFilePath);
+      final file = File(trimmed);
       if (!file.existsSync()) return null;
       final bytes = await file.readAsBytes();
-      if (bytes.isEmpty || bytes.length > 3500000) return null;
-      final lower = localFilePath.toLowerCase();
-      final contentType = lower.endsWith('.png')
-          ? 'image/png'
-          : lower.endsWith('.webp')
-              ? 'image/webp'
-              : 'image/jpeg';
+      if (bytes.isEmpty || bytes.length > 6000000) return null;
+      final contentType = _mimeForMediaPath(trimmed);
       final res = await _client
           .post(
             Uri.parse('$baseUrl/api/media/upload'),
@@ -968,40 +982,138 @@ class ZenAccountService {
               'contentType': contentType,
             }),
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 30));
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final map = _tryDecodeMap(res.body);
         final url = map?['url']?.toString().trim();
-        if (url != null && url.isNotEmpty) return url;
+        if (url != null && url.isNotEmpty) {
+          _uploadedMediaCache[trimmed] = url;
+          return url;
+        }
       }
     } catch (_) {}
     return null;
   }
 
-  Future<BottleneckItem> _ensureSharedPhotosUploaded(BottleneckItem bn) async {
-    if (bn.photoPaths.isEmpty) return bn;
+  Future<String?> uploadMediaPhoto(String localFilePath) =>
+      uploadMediaFile(localFilePath);
+
+  /// Uploads every local photo AND voice note (in `photoPaths`, inline
+  /// `[photo:...]` / `[voice:...]` note lines, and `milestones[].audioPath`)
+  /// so collaborators can see and play audio in real time across devices.
+  Future<BottleneckItem> _ensureBottleneckMediaUploaded(
+    BottleneckItem bn,
+  ) async {
+    bool photosChanged = false;
+    bool notesChanged = false;
+    bool milestonesChanged = false;
+
+    // 1. Legacy/structured photoPaths
     final nextPaths = <String>[];
-    bool changed = false;
     for (final p in bn.photoPaths) {
       if (p.startsWith('http://') || p.startsWith('https://')) {
         nextPaths.add(p);
       } else {
-        final uploaded = await uploadMediaPhoto(p);
+        final uploaded = await uploadMediaFile(p);
         if (uploaded != null) {
           nextPaths.add(uploaded);
-          changed = true;
+          photosChanged = true;
         } else {
           nextPaths.add(p);
         }
       }
     }
-    if (!changed) return bn;
+
+    // 2. Inline [photo:path] and [voice:dur:path] lines inside solutionNotes
+    final rawLines = bn.solutionNotes.split('\n');
+    final nextLines = <String>[];
+    for (final line in rawLines) {
+      final voice = BottleneckVoiceMarker.tryParseLine(line);
+      if (voice != null &&
+          !voice.path.startsWith('http://') &&
+          !voice.path.startsWith('https://')) {
+        final uploaded = await uploadMediaFile(voice.path);
+        if (uploaded != null) {
+          nextLines.add(BottleneckVoiceMarker.encode(voice.durationSec, uploaded));
+          notesChanged = true;
+          continue;
+        }
+      }
+      final photo = BottleneckPhotoMarker.tryParseLine(line);
+      if (photo != null &&
+          !photo.path.startsWith('http://') &&
+          !photo.path.startsWith('https://')) {
+        final uploaded = await uploadMediaFile(photo.path);
+        if (uploaded != null) {
+          nextLines.add(BottleneckPhotoMarker.encode(uploaded));
+          notesChanged = true;
+          continue;
+        }
+      }
+      nextLines.add(line);
+    }
+
+    // 3. Voice deadlines (milestones[].audioPath)
+    final nextMilestones = <BottleneckMilestone>[];
+    for (final m in bn.milestones) {
+      final ap = m.audioPath?.trim() ?? '';
+      if (ap.isNotEmpty &&
+          !ap.startsWith('http://') &&
+          !ap.startsWith('https://')) {
+        final uploaded = await uploadMediaFile(ap);
+        if (uploaded != null) {
+          nextMilestones.add(
+            m.copyWith(
+              audioPath: uploaded,
+              updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+          milestonesChanged = true;
+          continue;
+        }
+      }
+      nextMilestones.add(m);
+    }
+
+    if (!photosChanged && !notesChanged && !milestonesChanged) return bn;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final updated = bn.copyWith(
       photoPaths: nextPaths,
-      photosUpdatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      solutionNotes: notesChanged ? nextLines.join('\n') : bn.solutionNotes,
+      milestones: nextMilestones,
+      updatedAtMs: nowMs,
+      photosUpdatedAtMs: photosChanged ? nowMs : bn.photosUpdatedAtMs,
+      notesUpdatedAtMs: notesChanged ? nowMs : bn.notesUpdatedAtMs,
     );
     await db.saveBottleneckRaw(updated);
     return updated;
+  }
+
+  /// Fast single-space pull for real-time collab refresh (every few seconds
+  /// while a shared chat or bottleneck page is open).
+  Future<SharedChatSpace?> pullSharedSpaceNow(String habitId) async {
+    final link = await db.getSharedChatLink(habitId);
+    if (link == null) return null;
+    final session = await getSession();
+    if (session == null) return null;
+    try {
+      final res = await _client
+          .get(
+            Uri.parse('$baseUrl/api/shared/spaces/${link.spaceId}'),
+            headers: {'Authorization': 'Bearer ${session.token}'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = _tryDecodeMap(res.body);
+        final rawSpace = body?['space'] as Map<String, dynamic>?;
+        if (rawSpace != null) {
+          final space = SharedChatSpace.fromJson(rawSpace);
+          await _applySingleSharedSpace(space);
+          return space;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<({bool ok, SharedInviteCreated? invite, String? error})>
@@ -1030,7 +1142,7 @@ class ZenAccountService {
       final selectedIds = selectedBottlenecks.map((b) => b.id).toSet();
       for (final bn in allHabitBottlenecks) {
         if (selectedIds.contains(bn.id)) {
-          preparedAll.add(await _ensureSharedPhotosUploaded(bn));
+          preparedAll.add(await _ensureBottleneckMediaUploaded(bn));
         } else {
           preparedAll.add(bn);
         }
@@ -1202,7 +1314,7 @@ class ZenAccountService {
     if (session == null) return (ok: false, error: 'Not signed in.');
 
     try {
-      final prepared = await _ensureSharedPhotosUploaded(bottleneck);
+      final prepared = await _ensureBottleneckMediaUploaded(bottleneck);
       final res = await _client
           .post(
             Uri.parse(

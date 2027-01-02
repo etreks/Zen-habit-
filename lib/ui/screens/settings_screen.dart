@@ -11,18 +11,18 @@ import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/core/calendar_colors.dart';
 import 'package:habit_chats/data/database/app_database.dart';
 import 'package:habit_chats/data/services/app_update_service.dart';
-import 'package:habit_chats/data/services/bottleneck_media_service.dart';
 import 'package:habit_chats/data/services/export_import_service.dart';
 import 'package:habit_chats/data/services/google_calendar_service.dart';
 import 'package:habit_chats/data/services/notification_service.dart';
 import 'package:habit_chats/data/services/zen_account_service.dart';
 import 'package:habit_chats/data/services/zen_widget_service.dart';
 import 'package:habit_chats/ui/screens/archived_bottlenecks_screen.dart';
+import 'package:habit_chats/ui/screens/widgets_screen.dart';
 import 'package:habit_chats/ui/widgets/account_auth_sheet.dart';
 import 'package:habit_chats/ui/widgets/chat_editor_sheet.dart';
+import 'package:habit_chats/ui/widgets/galerie_chroma_widgets.dart';
 import 'package:habit_chats/ui/widgets/shared_invite_sheet.dart';
 import 'package:habit_chats/ui/widgets/update_dialog.dart';
-import 'package:habit_chats/ui/widgets/zen_glass.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -50,8 +50,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _lastAccountSyncIso;
   String? _googleEmail;
   int _dailyTargetMinutes = 240;
-  String? _headerImagePath;
-  String _headerLabel = '';
   bool _busy = false;
   String? _statusMessage;
   String _installedVersion = AppUpdateService.currentVersionFallback;
@@ -81,8 +79,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final lastSync = await _accountService.getLastSyncedIso();
     final email = await widget.calendarService.getPersistedAccountEmail();
     final dailyTarget = await widget.db.getDailyZenTargetMinutes();
-    final headerImg = await widget.db.getSetting('settings_header_image_path');
-    final headerLbl = await widget.db.getSetting('settings_header_label');
 
     if (mounted) {
       setState(() {
@@ -91,295 +87,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _lastAccountSyncIso = lastSync;
         _googleEmail = email;
         _dailyTargetMinutes = dailyTarget;
-        _headerImagePath =
-            (headerImg != null && headerImg.trim().isNotEmpty) ? headerImg.trim() : null;
-        _headerLabel = (headerLbl ?? '').trim();
       });
     }
-  }
-
-  Future<void> _openEditHeaderButtonSheet() async {
-    HapticFeedback.selectionClick();
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      builder: (ctx) {
-        final hasCustom =
-            _headerImagePath != null || _headerLabel.trim().isNotEmpty;
-        return ZenGlassContainer(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          blurSigma: 26,
-          topBorderOnly: true,
-          showShadow: true,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 34,
-                      height: 3.5,
-                      decoration: BoxDecoration(
-                        color: AppTheme.quaternarySystemFill,
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  InkWell(
-                    key: const Key('settings_emblem_change_image'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => Navigator.of(ctx).pop('image'),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 14,
-                      ),
-                      child: Text(
-                        'Change image',
-                        style: AppTheme.body.copyWith(fontSize: 15.5),
-                      ),
-                    ),
-                  ),
-                  InkWell(
-                    key: const Key('settings_emblem_edit_label'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => Navigator.of(ctx).pop('label'),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 14,
-                      ),
-                      child: Text(
-                        _headerLabel.isEmpty ? 'Add name' : 'Edit name',
-                        style: AppTheme.body.copyWith(fontSize: 15.5),
-                      ),
-                    ),
-                  ),
-                  if (hasCustom)
-                    InkWell(
-                      key: const Key('settings_emblem_reset'),
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => Navigator.of(ctx).pop('reset'),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 14,
-                        ),
-                        child: Text(
-                          'Reset to default',
-                          style: AppTheme.body.copyWith(
-                            fontSize: 15.5,
-                            color: AppTheme.systemRed,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    if (!mounted || action == null) return;
-    if (action == 'image') {
-      final picked = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        allowMultiple: false,
-      );
-      final srcPath = picked?.files.firstOrNull?.path;
-      if (srcPath != null && srcPath.isNotEmpty) {
-        final saved = await BottleneckMediaService.persistPhotoFromPath(srcPath);
-        if (saved != null) {
-          await widget.db.setSetting('settings_header_image_path', saved);
-          if (mounted) setState(() => _headerImagePath = saved);
-        }
-      }
-    } else if (action == 'label') {
-      final ctrl = TextEditingController(text: _headerLabel);
-      final updated = await showModalBottomSheet<String>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        barrierColor: Colors.black.withValues(alpha: 0.45),
-        builder: (ctx) {
-          final bottom = MediaQuery.of(ctx).viewInsets.bottom;
-          return ZenGlassContainer(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            blurSigma: 26,
-            topBorderOnly: true,
-            showShadow: true,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(22, 18, 22, 22 + bottom),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Name', style: AppTheme.title3),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: ctrl,
-                      autofocus: true,
-                      textCapitalization: TextCapitalization.words,
-                      style: AppTheme.body.copyWith(fontSize: 16),
-                      decoration: const InputDecoration(
-                        hintText: 'Your name or title…',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(null),
-                          child: Text(
-                            'Cancel',
-                            style: AppTheme.footnote
-                                .copyWith(color: AppTheme.labelSecondary),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: () =>
-                              Navigator.of(ctx).pop(ctrl.text.trim()),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.labelPrimary,
-                            foregroundColor: AppTheme.systemBackground,
-                            shape: const StadiumBorder(),
-                          ),
-                          child: Text(
-                            'Save',
-                            style: AppTheme.headline.copyWith(
-                              fontSize: 13.5,
-                              color: AppTheme.systemBackground,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      );
-      ctrl.dispose();
-      if (updated != null && mounted) {
-        await widget.db.setSetting('settings_header_label', updated);
-        setState(() => _headerLabel = updated);
-      }
-    } else if (action == 'reset') {
-      await widget.db.deleteSetting('settings_header_image_path');
-      await widget.db.deleteSetting('settings_header_label');
-      if (mounted) {
-        setState(() {
-          _headerImagePath = null;
-          _headerLabel = '';
-        });
-      }
-    }
-  }
-
-  Widget _buildEditableHeaderButton() {
-    final hasLocalFile = _headerImagePath != null &&
-        _headerImagePath!.isNotEmpty &&
-        File(_headerImagePath!).existsSync();
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ZenPressable(
-            key: const Key('settings_editable_emblem_button'),
-            pressedScale: 0.94,
-            onTap: _openEditHeaderButtonSheet,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: AppTheme.isDark
-                          ? Colors.white.withValues(alpha: 0.14)
-                          : Colors.black.withValues(alpha: 0.10),
-                      width: 0.8,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(23.2),
-                    child: hasLocalFile
-                        ? Image.file(
-                            File(_headerImagePath!),
-                            width: 88,
-                            height: 88,
-                            fit: BoxFit.cover,
-                            filterQuality: FilterQuality.high,
-                          )
-                        : Image.asset(
-                            'assets/images/zen_settings_emblem.png',
-                            width: 88,
-                            height: 88,
-                            fit: BoxFit.cover,
-                            filterQuality: FilterQuality.high,
-                          ),
-                  ),
-                ),
-                Positioned(
-                  right: -4,
-                  bottom: -4,
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: AppTheme.tertiarySystemBackground,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppTheme.systemBackground,
-                        width: 2,
-                      ),
-                    ),
-                    child: Icon(
-                      CupertinoIcons.pencil,
-                      size: 11.5,
-                      color: AppTheme.labelPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_headerLabel.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              _headerLabel,
-              style: AppTheme.headline.copyWith(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
   }
 
   Future<void> _handleAccountSignIn() async {
@@ -659,6 +368,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         key: const Key('feedback_message_input'),
                         controller: messageCtrl,
                         autofocus: true,
+                        autocorrect: AppTheme.autocorrectEnabled,
+                        enableSuggestions: AppTheme.autocorrectEnabled,
                         minLines: 4,
                         maxLines: 6,
                         textCapitalization: TextCapitalization.sentences,
@@ -1175,53 +886,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _googleEmail != null && _googleEmail!.isNotEmpty;
     final isSignedIn = _accountSession != null;
 
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyle,
+      child: Scaffold(
       backgroundColor: AppTheme.systemBackground,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Row 8 Lineless top bar: chevron-only back | Settings | version
-          ZenGlassContainer(
-            borderRadius: BorderRadius.zero,
-            blurSigma: 24,
-            borderColor: Colors.transparent,
-            tintColor: AppTheme.glassFill,
-            child: SafeArea(
-              bottom: false,
-              child: SizedBox(
-                height: 52,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        icon: Icon(
-                          CupertinoIcons.chevron_back,
-                          size: 21,
-                          color: AppTheme.labelPrimary,
-                        ),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Settings',
-                          textAlign: TextAlign.center,
-                          style: AppTheme.navTitle,
-                        ),
-                      ),
-                      SizedBox(
-                        width: 48,
-                        child: Text(
-                          _installedVersion,
-                          textAlign: TextAlign.right,
-                          style: AppTheme.meta.copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ],
+          // Version 5 (Galerie Chroma) top bar: soft-white ‹ pill | italic Settings | version
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+              child: Row(
+                children: [
+                  ChromaPillButton(
+                    iconOnly: true,
+                    onTap: () => Navigator.of(context).pop(),
+                    child: const Icon(CupertinoIcons.chevron_back, size: 17),
                   ),
-                ),
+                  Expanded(
+                    child: Text(
+                      'Settings',
+                      textAlign: TextAlign.center,
+                      style: AppTheme.navTitle,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      _installedVersion,
+                      textAlign: TextAlign.right,
+                      style: AppTheme.kicker.copyWith(fontSize: 10.5),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1230,13 +929,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 56),
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 56),
               children: [
                 if (_statusMessage != null) ...[
-                  ZenGlassContainer(
-                    borderRadius: BorderRadius.circular(16),
-                    blurSigma: 16,
+                  Container(
                     padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.pillFill,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                     child: Row(
                       children: [
                         Expanded(
@@ -1261,18 +962,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
                 ],
 
-                // 0. Editable profile emblem button at the very top of Settings
-                _buildEditableHeaderButton(),
-                const SizedBox(height: 30),
-
-                // 1. Account & Sync
+                // 1. ACCOUNT (Profile emblem removed per Version 5 spec)
                 _M3SettingsGroup(
-                  title: 'Account',
-                  footer:
-                      'Sign in to sync chats, bottlenecks, and stats with zen-focus-app.netlify.app.',
+                  title: 'ACCOUNT',
                   children: [
                     _M3SettingsTile(
                       key: const Key('settings_account_button'),
@@ -1292,8 +987,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             Container(
                               width: 7,
                               height: 7,
-                              decoration: BoxDecoration(
-                                color: AppTheme.systemGreen,
+                              decoration: const BoxDecoration(
+                                color: AppTheme.chromaGreen,
                                 shape: BoxShape.circle,
                               ),
                             ),
@@ -1301,81 +996,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ],
                           Text(
                             isSignedIn ? 'Sign out' : 'Sign in',
-                            style: AppTheme.body.copyWith(
-                              fontSize: 15,
+                            style: AppTheme.buttonText.copyWith(
+                              fontSize: 13.5,
                               color: isSignedIn
-                                  ? AppTheme.systemRed
+                                  ? AppTheme.chromaDanger
                                   : AppTheme.labelPrimary,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    if (isSignedIn)
-                      _M3SettingsTile(
-                        key: const Key('settings_account_sync_now'),
-                        title: 'Sync now',
-                        subtitle: _lastAccountSyncIso != null
-                            ? 'Active two-way sync enabled'
-                            : 'Tap to sync with Web & iOS',
-                        onTap: _busy ? null : () => _handleAccountSyncNow(),
-                        trailing: Icon(
-                          CupertinoIcons.chevron_right,
-                          size: 15,
-                          color: AppTheme.labelSecondary,
-                        ),
-                      ),
                   ],
                 ),
 
-                const SizedBox(height: 36),
+                const SizedBox(height: 32),
 
-                // 2. Google Calendar
+                // 2. CHATS (Exact order: Add new chat + -> Chats -> Join shared chat ↗)
                 _M3SettingsGroup(
-                  title: 'Google Calendar',
-                  footer:
-                      'Focus blocks sync directly into Google Calendar in each chat\'s color.',
+                  title: 'CHATS',
                   children: [
                     _M3SettingsTile(
-                      key: const Key('connect_calendar_button'),
-                      title: isCalendarConnected
-                          ? 'Google Calendar'
-                          : 'Connect Google Calendar',
-                      subtitle: _googleEmail ?? 'Tap to allow calendar access',
-                      onTap: _busy
-                          ? null
-                          : (isCalendarConnected
-                              ? _handleDisconnectCalendar
-                              : _handleConnectCalendar),
-                      trailing: Text(
-                        isCalendarConnected ? 'Disconnect' : 'Connect',
-                        style: AppTheme.body.copyWith(
-                          fontSize: 15,
-                          color: isCalendarConnected
-                              ? AppTheme.systemRed
-                              : AppTheme.labelPrimary,
-                        ),
+                      key: const Key('settings_add_chat_button'),
+                      title: 'Add new chat',
+                      subtitle: 'Create a custom focus chat',
+                      onTap: _handleAddChat,
+                      trailing: Icon(
+                        CupertinoIcons.plus,
+                        size: 16,
+                        color: AppTheme.labelPrimary,
                       ),
                     ),
-                  ],
-                ),
-
-                const SizedBox(height: 36),
-
-                // 3. Chats (NO "5 active" label!)
-                _M3SettingsGroup(
-                  title: 'Chats',
-                  children: [
                     ..._topHabits.map((habit) {
                       final colorSpec =
                           GoogleCalendarColors.byId(habit.calendarColorId);
                       return _M3SettingsTile(
                         leadingWidget: Container(
-                          width: 11,
-                          height: 11,
+                          width: 12,
+                          height: 12,
                           decoration: BoxDecoration(
                             color: colorSpec.color,
-                            shape: BoxShape.circle,
+                            borderRadius: BorderRadius.circular(1.5),
                           ),
                         ),
                         title: habit.name,
@@ -1388,17 +1048,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       );
                     }),
-                    _M3SettingsTile(
-                      key: const Key('settings_add_chat_button'),
-                      title: 'Add new chat',
-                      subtitle: 'Create a custom focus chat',
-                      onTap: _handleAddChat,
-                      trailing: Icon(
-                        CupertinoIcons.plus,
-                        size: 16,
-                        color: AppTheme.labelPrimary,
-                      ),
-                    ),
                     _M3SettingsTile(
                       key: const Key('settings_join_shared_button'),
                       title: 'Join shared chat',
@@ -1415,20 +1064,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           });
                         }
                       },
+                      trailing: Text(
+                        '↗',
+                        style: AppTheme.kicker.copyWith(fontSize: 14),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 32),
+
+                // 3. GOOGLE CALENDAR
+                _M3SettingsGroup(
+                  title: 'GOOGLE CALENDAR',
+                  footer:
+                      'Focus blocks sync directly into Google Calendar in each chat\'s color.',
+                  children: [
+                    _M3SettingsTile(
+                      key: const Key('connect_calendar_button'),
+                      title: isCalendarConnected
+                          ? 'Google Calendar'
+                          : 'Connect Google Calendar',
+                      subtitle: _googleEmail ?? 'Tap to allow calendar access',
+                      onTap: _busy
+                          ? null
+                          : (isCalendarConnected
+                              ? _handleDisconnectCalendar
+                              : _handleConnectCalendar),
+                      trailing: Text(
+                        isCalendarConnected ? 'Disconnect' : 'Connect',
+                        style: AppTheme.buttonText.copyWith(
+                          fontSize: 13.5,
+                          color: isCalendarConnected
+                              ? AppTheme.chromaDanger
+                              : AppTheme.labelPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 28),
+
+                // 4. SYNC NOW (directly under Google Calendar per Version 5 spec)
+                _M3SettingsGroup(
+                  title: '',
+                  footer:
+                      'Sign in to sync chats, bottlenecks, and stats with zen-focus-app.netlify.app.',
+                  children: [
+                    _M3SettingsTile(
+                      key: const Key('settings_account_sync_now'),
+                      title: 'Sync now',
+                      subtitle: _lastAccountSyncIso != null || isSignedIn
+                          ? 'Active two-way sync enabled'
+                          : 'Tap to sign in & sync',
+                      onTap: _busy ? null : () => _handleAccountSyncNow(),
                       trailing: Icon(
-                        CupertinoIcons.link,
-                        size: 15.5,
+                        CupertinoIcons.chevron_right,
+                        size: 15,
                         color: AppTheme.labelSecondary,
                       ),
                     ),
                   ],
                 ),
 
-                const SizedBox(height: 36),
+                const SizedBox(height: 32),
 
-                // 4. Archive
+                // 5. WIDGETS (opens dedicated Widgets page — Android OS Home Screen widgets)
                 _M3SettingsGroup(
-                  title: 'Archive',
+                  title: 'WIDGETS',
+                  children: [
+                    _M3SettingsTile(
+                      key: const Key('settings_widgets_button'),
+                      title: 'Widgets',
+                      subtitle: 'Add live widgets to your phone home screen',
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          CupertinoPageRoute(
+                            builder: (_) => WidgetsScreen(db: widget.db),
+                          ),
+                        );
+                      },
+                      trailing: Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 15,
+                        color: AppTheme.labelSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 32),
+
+                // 6. ARCHIVE
+                _M3SettingsGroup(
+                  title: 'ARCHIVE',
                   children: [
                     _M3SettingsTile(
                       key: const Key('settings_archive_button'),
@@ -1452,11 +1182,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
 
-                const SizedBox(height: 36),
+                const SizedBox(height: 32),
 
-                // 5. Backup & restore
+                // 7. BACKUP
                 _M3SettingsGroup(
-                  title: 'Backup',
+                  title: 'BACKUP',
                   children: [
                     _M3SettingsTile(
                       key: const Key('export_json_button'),
@@ -1483,11 +1213,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
 
-                const SizedBox(height: 36),
+                const SizedBox(height: 32),
 
-                // 5. Accessibility (Global Text Scale Slider)
+                // 8. ACCESSIBILITY (6-Stop Text Size Slider + Whole-App Autocorrect Toggle)
                 _M3SettingsGroup(
-                  title: 'Accessibility',
+                  title: 'ACCESSIBILITY',
                   children: [
                     ValueListenableBuilder<double>(
                       valueListenable: AppTheme.textScaleNotifier,
@@ -1578,7 +1308,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     'A',
                                     style: AppTheme.body.copyWith(
                                       fontSize: 21,
-                                      fontWeight: FontWeight.w500,
                                       color: AppTheme.labelPrimary,
                                     ),
                                   ),
@@ -1589,14 +1318,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         );
                       },
                     ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: AppTheme.autocorrectNotifier,
+                      builder: (context, acEnabled, _) {
+                        return _M3SettingsTile(
+                          key: const Key('settings_autocorrect_toggle'),
+                          title: 'Autocorrect',
+                          subtitle:
+                              'Auto-fix spelling & capitalization everywhere',
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            final next = !acEnabled;
+                            AppTheme.setAutocorrect(next);
+                            unawaited(
+                              widget.db.setSetting(
+                                AppTheme.autocorrectSettingKey,
+                                next ? '1' : '0',
+                              ),
+                            );
+                          },
+                          trailing: Text(
+                            acEnabled ? 'On' : 'Off',
+                            style: AppTheme.buttonText.copyWith(
+                              color: acEnabled
+                                  ? AppTheme.labelPrimary
+                                  : AppTheme.labelSecondary,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 ),
 
-                const SizedBox(height: 36),
+                const SizedBox(height: 32),
 
-                // 6. About
+                // 9. ABOUT
                 _M3SettingsGroup(
-                  title: 'About',
+                  title: 'ABOUT',
                   children: [
                     _M3SettingsTile(
                       key: const Key('settings_daily_target_tile'),
@@ -1656,6 +1415,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }
@@ -1676,13 +1436,14 @@ class _M3SettingsGroup extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Text(
-            title,
-            style: AppTheme.sectionLabel,
+        if (title.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              title,
+              style: AppTheme.sectionLabel,
+            ),
           ),
-        ),
         for (int i = 0; i < children.length; i++) ...[
           children[i],
           if (i < children.length - 1) const SizedBox(height: 4),

@@ -1,19 +1,20 @@
-const CACHE_NAME = "zen-pwa-v17";
+const CACHE_NAME = "zen-pwa-v60";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
   "/manifest.json",
-  "/assets/fonts/HelveticaNeue-Medium.ttf",
-  "/assets/fonts/Helvetica-Regular.ttf",
-  "/assets/images/zen_lotus.png",
+  "/assets/fonts/Galerie-Text-Regular.woff2",
+  "/assets/fonts/Galerie-Text-Italic.woff2",
+  "/assets/fonts/ROM-Wide-Regular.woff2",
+  "/assets/fonts/tgn-soft-round.woff2",
+  "/assets/fonts/NectoMono-Regular.woff2",
   "/assets/images/zen_wordmark.png",
-  "/assets/images/zen_settings_emblem.png",
-  "/assets/images/zen_gradient_bg.png",
-  "/assets/images/apple-touch-icon.png",
-  "/assets/images/icon-192.png",
-  "/assets/images/icon-512.png"
+  "/assets/images/zen_icon_v5.png",
+  "/assets/icons/apple-touch-icon.png",
+  "/assets/icons/icon-192.png",
+  "/assets/icons/icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {

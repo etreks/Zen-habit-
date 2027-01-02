@@ -1,10 +1,10 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:habit_chats/core/app_brand.dart';
 import 'package:habit_chats/core/app_theme.dart';
 import 'package:habit_chats/data/models/bottleneck.dart';
 import 'package:habit_chats/ui/screens/bottleneck_page_screen.dart';
+import 'package:habit_chats/ui/widgets/galerie_chroma_widgets.dart';
 import 'package:habit_chats/ui/widgets/zen_glass.dart';
 
 /// Pure page-list for a chat's bottlenecks — zero toggles, zero inline preview.
@@ -46,6 +46,7 @@ class BottlenecksTabView extends StatefulWidget {
   final bool canAddBottleneck;
   final bool canArchive;
   final VoidCallback? onInvite;
+  final Future<BottleneckItem?> Function(BottleneckItem item)? onPollRemote;
 
   const BottlenecksTabView({
     super.key,
@@ -68,6 +69,7 @@ class BottlenecksTabView extends StatefulWidget {
     this.canAddBottleneck = true,
     this.canArchive = true,
     this.onInvite,
+    this.onPollRemote,
   });
 
   @override
@@ -96,6 +98,9 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
           canArchive: widget.canArchive,
           canFocus: existing != null,
           completedTrackerNotes: trackerNotes,
+          onPollRemote: existing != null && widget.onPollRemote != null
+              ? () => widget.onPollRemote!(liveItem ?? existing)
+              : null,
           onAutoSave: (title, solutionNotes, photoPaths, milestones) async {
             final cleanTitle = title.trim();
             if (cleanTitle.isEmpty) return;
@@ -305,15 +310,6 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
           )
         else
           for (int i = 0; i < active.length; i++) ...[
-            if (i > 0)
-              Divider(
-                key: Key('bottleneck_separator_$i'),
-                height: 1,
-                thickness: 0.5,
-                color: AppTheme.isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.06),
-              ),
             ZenFadeSlideIn(
               index: i,
               child: InkWell(
@@ -326,52 +322,44 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
                 splashColor: Colors.transparent,
                 highlightColor: AppTheme.separator.withValues(alpha: 0.25),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         child: Text(
                           active[i].title,
-                          style: AppBrand.isNow
-                              ? AppTheme.editorialItalic.copyWith(
-                                  fontSize: 26,
-                                  height: 1.2,
-                                )
-                              : AppTheme.title2.copyWith(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: -0.4,
-                                  height: 1.28,
-                                ),
+                          style: AppTheme.title2.copyWith(
+                            fontSize: 20.5,
+                            height: 1.24,
+                          ),
                         ),
                       ),
                       if (pinnedId == active[i].id) ...[
                         const SizedBox(width: 8),
-                        Icon(
-                          CupertinoIcons.pin_fill,
+                        Container(
                           key: Key('bottleneck_pin_icon_${active[i].id}'),
-                          size: 13,
-                          color: widget.accentColor,
+                          width: 6.5,
+                          height: 6.5,
+                          decoration: BoxDecoration(
+                            color: widget.accentColor,
+                            borderRadius: BorderRadius.circular(1),
+                          ),
                         ),
                       ],
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Builder(
                         builder: (_) {
                           final mins =
                               widget.dedicatedMinutesById[active[i].id] ?? 0;
                           return Text(
-                            BottleneckItem.formatDedicatedTime(mins),
+                            BottleneckItem.formatDedicatedTime(mins).toUpperCase(),
                             key: Key('bottleneck_time_${active[i].id}'),
-                            style: AppTheme.meta.copyWith(
-                              fontWeight:
-                                  mins > 0 ? FontWeight.w500 : FontWeight.w400,
+                            style: AppTheme.kicker.copyWith(
+                              fontSize: 10.5,
                               color: mins > 0
                                   ? AppTheme.labelPrimary
                                   : AppTheme.labelTertiary,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
                             ),
                           );
                         },
@@ -382,50 +370,25 @@ class _BottlenecksTabViewState extends State<BottlenecksTabView>
               ),
             ),
           ],
-        // Inline actions: "+ Add new bottleneck" (admin only) + subtle "Invite" (owner/admin)
+        // Clean soft-white #F4F4F5 pills for + Add bottleneck & Invite
         if (widget.canAddBottleneck || widget.onInvite != null)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18),
+            padding: const EdgeInsets.symmetric(vertical: 20),
             child: Row(
               children: [
                 if (widget.canAddBottleneck)
-                  ZenPressable(
+                  ChromaPillButton(
                     key: const Key('add_bottleneck_fab'),
                     onTap: () => _openPageEditor(),
-                    pressedScale: 0.97,
-                    child: Text(
-                      '+ Add new bottleneck',
-                      style: AppTheme.action.copyWith(
-                        fontWeight: FontWeight.w400,
-                        color: AppTheme.labelSecondary,
-                      ),
-                    ),
+                    child: const Text('+ Add bottleneck'),
                   ),
                 if (widget.canAddBottleneck && widget.onInvite != null)
                   const Spacer(),
                 if (widget.onInvite != null)
-                  ZenPressable(
+                  ChromaPillButton(
                     key: const Key('bottlenecks_invite_button'),
                     onTap: widget.onInvite,
-                    pressedScale: 0.95,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          CupertinoIcons.person_badge_plus,
-                          size: 14.5,
-                          color: AppTheme.labelSecondary,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          'Invite',
-                          style: AppTheme.action.copyWith(
-                            fontWeight: FontWeight.w400,
-                            color: AppTheme.labelSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: const Text('Invite'),
                   ),
               ],
             ),

@@ -160,28 +160,53 @@ function isUntouchedStarterPayload(payload) {
 function mergeMilestones(baseList, incList, deletedIds) {
   const delSet = new Set(Array.isArray(deletedIds) ? deletedIds : []);
   const map = new Map();
+  const isRemoteUrl = (s) => typeof s === "string" && /^https?:\/\//i.test(s.trim());
+  const normalizeM = (m) => ({
+    id: String(m.id),
+    dueDateKey: String(m.dueDateKey || ""),
+    note: String(m.note || ""),
+    isCompleted: Boolean(m.isCompleted),
+    ...(m.notCompleted ? { notCompleted: true } : {}),
+    ...(m.completedAtMs ? { completedAtMs: Number(m.completedAtMs) } : {}),
+    ...(m.updatedAtMs ? { updatedAtMs: Number(m.updatedAtMs) } : {}),
+    ...(m.completedBy ? { completedBy: String(m.completedBy) } : {}),
+    ...(m.audioPath && String(m.audioPath).trim()
+      ? { audioPath: String(m.audioPath).trim() }
+      : {}),
+    ...(m.audioDurationSec != null && Number(m.audioDurationSec) > 0
+      ? { audioDurationSec: Number(m.audioDurationSec) }
+      : {}),
+  });
   const put = (m) => {
     if (!m || !m.id || delSet.has(m.id)) return;
     const prev = map.get(m.id);
+    const norm = normalizeM(m);
     if (!prev) {
-      map.set(m.id, {
-        id: String(m.id),
-        dueDateKey: String(m.dueDateKey || ""),
-        note: String(m.note || ""),
-        isCompleted: Boolean(m.isCompleted),
-        ...(m.completedAtMs ? { completedAtMs: Number(m.completedAtMs) } : {}),
-        ...(m.updatedAtMs ? { updatedAtMs: Number(m.updatedAtMs) } : {}),
-        ...(m.completedBy ? { completedBy: String(m.completedBy) } : {}),
-      });
+      map.set(m.id, norm);
       return;
     }
     const prevTs = Number(prev.updatedAtMs || prev.completedAtMs || 0);
-    const nextTs = Number(m.updatedAtMs || m.completedAtMs || 0);
+    const nextTs = Number(norm.updatedAtMs || norm.completedAtMs || 0);
+    // Prefer cloud https:// audio URL over a device-local path so collaborators always get playable audio
+    const bestAudioPath = isRemoteUrl(norm.audioPath)
+      ? norm.audioPath
+      : isRemoteUrl(prev.audioPath)
+        ? prev.audioPath
+        : (norm.audioPath || prev.audioPath);
+    const bestAudioDur = norm.audioDurationSec || prev.audioDurationSec;
     if (nextTs >= prevTs) {
       map.set(m.id, {
         ...prev,
-        ...m,
-        isCompleted: Boolean(m.isCompleted),
+        ...norm,
+        isCompleted: Boolean(norm.isCompleted),
+        ...(bestAudioPath ? { audioPath: bestAudioPath } : {}),
+        ...(bestAudioDur ? { audioDurationSec: bestAudioDur } : {}),
+      });
+    } else if (bestAudioPath && bestAudioPath !== prev.audioPath) {
+      map.set(m.id, {
+        ...prev,
+        audioPath: bestAudioPath,
+        ...(bestAudioDur ? { audioDurationSec: bestAudioDur } : {}),
       });
     }
   };
@@ -624,7 +649,7 @@ export default async (req, context) => {
       return json({
         ok: true,
         service: "zen-focus-app",
-        version: "5.1.1",
+        version: "6.0.0",
         otpEnabled: Boolean(getEnv("RESEND_API_KEY")),
         sharedChatsEnabled: true,
       });
@@ -699,8 +724,8 @@ export default async (req, context) => {
       if (ghRelease) return json(ghRelease);
 
       return json({
-        version: "5.1.1",
-        notes: "Zen 5.1.1",
+        version: "6.0.0",
+        notes: "Zen 6.0.0 — Galerie Chroma",
         downloadUrl: "",
         channel,
         source: "netlify",
@@ -744,7 +769,7 @@ export default async (req, context) => {
     const mediaStore = getStore("zen-media");
 
     // -----------------------------------------------------------------------
-    // Shared Media Upload & Serve (so bottleneck photos sync across devices/members)
+    // Shared Media Upload & Serve (photos + voice audio sync across devices/members)
     // -----------------------------------------------------------------------
     if (path === "/api/media/upload" && req.method === "POST") {
       const claims = getAuthUser(req);
@@ -752,11 +777,11 @@ export default async (req, context) => {
       const body = await req.json();
       const rawB64 = String(body.dataBase64 || "").trim();
       const contentType = String(body.contentType || "image/jpeg").trim();
-      if (!rawB64) return json({ error: "Missing image data." }, 400);
+      if (!rawB64) return json({ error: "Missing media data." }, 400);
       const cleanB64 = rawB64.includes(",") ? rawB64.split(",").pop() : rawB64;
       const buf = Buffer.from(cleanB64, "base64");
-      if (buf.length === 0 || buf.length > 3.5 * 1024 * 1024) {
-        return json({ error: "Photo must be under 3.5 MB." }, 400);
+      if (buf.length === 0 || buf.length > 6 * 1024 * 1024) {
+        return json({ error: "Media file must be under 6 MB." }, 400);
       }
       const mediaId = crypto.randomBytes(12).toString("hex");
       await mediaStore.set(`img:${mediaId}`, buf, {
@@ -770,7 +795,7 @@ export default async (req, context) => {
     }
 
     const mediaMatch = path.match(/^\/api\/media\/([a-zA-Z0-9_-]+)$/);
-    if (mediaMatch && req.method === "GET") {
+    if (mediaMatch && (req.method === "GET" || req.method === "HEAD")) {
       const mediaId = mediaMatch[1];
       const entry = await mediaStore.getWithMetadata(`img:${mediaId}`, {
         type: "arrayBuffer",
@@ -779,10 +804,40 @@ export default async (req, context) => {
         return new Response("Not found", { status: 404, headers: CORS_HEADERS });
       }
       const contentType = entry.metadata?.contentType || "image/jpeg";
-      return new Response(entry.data, {
+      const total = entry.data.byteLength;
+      const rangeHeader = req.headers.get("range");
+      if (rangeHeader && rangeHeader.startsWith("bytes=")) {
+        const [startStr, endStr] = rangeHeader.replace("bytes=", "").split("-");
+        const start = Math.max(0, parseInt(startStr, 10) || 0);
+        const end = endStr ? Math.min(total - 1, parseInt(endStr, 10)) : total - 1;
+        if (start >= total || end < start) {
+          return new Response(null, {
+            status: 416,
+            headers: {
+              "Content-Range": `bytes */${total}`,
+              "Access-Control-Allow-Origin": "*",
+            },
+          });
+        }
+        const chunk = entry.data.slice(start, end + 1);
+        return new Response(req.method === "HEAD" ? null : chunk, {
+          status: 206,
+          headers: {
+            "Content-Type": contentType,
+            "Content-Length": String(chunk.byteLength),
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
+      }
+      return new Response(req.method === "HEAD" ? null : entry.data, {
         status: 200,
         headers: {
           "Content-Type": contentType,
+          "Content-Length": String(total),
+          "Accept-Ranges": "bytes",
           "Cache-Control": "public, max-age=31536000, immutable",
           "Access-Control-Allow-Origin": "*",
         },
@@ -1204,6 +1259,18 @@ export default async (req, context) => {
       if (!claims) return json({ error: "Unauthorized" }, 401);
       const spaces = await listFilteredSpacesForUser(sharedStore, claims.sub);
       return json({ ok: true, spaces });
+    }
+
+    // 4b. Fetch a single shared space for fast real-time collab polling
+    const singleSpaceMatch = path.match(/^\/api\/shared\/spaces\/([a-zA-Z0-9_-]+)$/);
+    if (singleSpaceMatch && req.method === "GET") {
+      const claims = getAuthUser(req);
+      if (!claims) return json({ error: "Unauthorized" }, 401);
+      const space = await sharedStore.get(`space:${singleSpaceMatch[1]}`, { type: "json" });
+      if (!space) return json({ error: "Shared chat not found." }, 404);
+      const filtered = filterSpaceForUser(space, claims.sub);
+      if (!filtered) return json({ error: "Forbidden" }, 403);
+      return json({ ok: true, space: filtered });
     }
 
     // 5. Piece-level update/create/delete a bottleneck in a shared space
